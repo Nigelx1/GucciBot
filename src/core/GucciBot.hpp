@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-i (Render presets: a preset file with thousands of settings in it is refused)"
+    "2026-11-29-j (Text from a player's file that isn't UTF-8 can't close the game on Windows)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

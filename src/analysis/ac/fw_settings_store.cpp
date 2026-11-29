@@ -7,6 +7,7 @@
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/ac/lstar.hpp"
 #include "tools/json_parse.hpp"
+#include "tools/utf8.hpp"
 
 #include <Geode/Geode.hpp>
 #include <matjson.hpp>
@@ -272,9 +273,10 @@ namespace gucci::fwstore {
                 c = std::isfinite(c) ? std::clamp(c, 0.f, 1.f) : 1.f;
             // A group is a short name. (Not trimmed here: this runs after
             // every keystroke in the menu, and would eat the space typed
-            // between two words.)
-            if (t.group.size() > 40)
-                t.group.resize(40);
+            // between two words.) Cut where a character starts, so a name
+            // with an accent or an emoji at the cut stays UTF-8 (loadTiers
+            // would empty it otherwise).
+            utf8::cut(t.group, 40);
             int const shape = std::clamp(static_cast<int>(t.style.shape), 0, 3);
             int const fill = std::clamp(static_cast<int>(t.style.fill), 0, 2);
             t.style.shape = static_cast<gbshape::Shape>(shape);
@@ -327,8 +329,10 @@ namespace gucci::fwstore {
                 // numbers, those and decimal edges both come back.
                 t.minWindow = static_cast<float>(jreal(j, "min", def.minWindow));
                 t.maxWindow = static_cast<float>(jreal(j, "max", def.maxWindow));
-                t.text = jstr(j, "text", "");
-                t.audioPath = jstr(j, "audio", "");
+                // Each string empty unless it's UTF-8 (fwio::bandText: the
+                // sound and the picture become file paths).
+                t.text = fwio::bandText(jstr(j, "text", ""));
+                t.audioPath = fwio::bandText(jstr(j, "audio", ""));
                 t.showInHud = jbool(j, "hud", true);
                 t.style.shape = static_cast<gbshape::Shape>(jint(j, "shape", static_cast<int>(def.style.shape)));
                 t.style.fill = static_cast<gbshape::Fill>(jint(j, "fill", static_cast<int>(def.style.fill)));
@@ -341,7 +345,7 @@ namespace gucci::fwstore {
                 t.color[1] = static_cast<float>(jreal(j, "g", 1.0));
                 t.color[2] = static_cast<float>(jreal(j, "b", 1.0));
                 t.color[3] = static_cast<float>(jreal(j, "a", 1.0));
-                t.imagePath = jstr(j, "image", "");
+                t.imagePath = fwio::bandText(jstr(j, "image", ""));
                 t.pulseMarker = jbool(j, "pulsemarker", def.pulseMarker);
                 t.pulseText = jbool(j, "pulsetext", def.pulseText);
                 t.pulseScale = static_cast<float>(jreal(j, "pulsescale", def.pulseScale));
@@ -352,7 +356,7 @@ namespace gucci::fwstore {
                 t.pulseColor[0] = static_cast<float>(jreal(j, "pulser", def.pulseColor[0]));
                 t.pulseColor[1] = static_cast<float>(jreal(j, "pulseg", def.pulseColor[1]));
                 t.pulseColor[2] = static_cast<float>(jreal(j, "pulseb", def.pulseColor[2]));
-                t.group = jstr(j, "group", "");
+                t.group = fwio::bandText(jstr(j, "group", ""));
                 clampTier(t);
                 tiers.push_back(std::move(t));
             }

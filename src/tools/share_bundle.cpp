@@ -1,6 +1,7 @@
 // A shared macro with its windows, as one .zip (tools/share_bundle.hpp).
 
 #include "tools/share_bundle.hpp"
+#include "tools/utf8.hpp"
 
 #include <zlib.h>
 
@@ -84,29 +85,6 @@ namespace gucci::bundle {
             inflateEnd(&zs);
             out.resize(static_cast<size_t>(size));
             return ok;
-        }
-
-        bool utf8Valid(std::string_view s) {
-            size_t i = 0;
-            while (i < s.size()) {
-                unsigned char const c = static_cast<unsigned char>(s[i]);
-                size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
-                if (n == 0 || i + n > s.size())
-                    return false;
-                uint32_t cp = n == 1 ? c : n == 2 ? (c & 0x1F) : n == 3 ? (c & 0x0F) : (c & 0x07);
-                for (size_t k = 1; k < n; ++k) {
-                    unsigned char const d = static_cast<unsigned char>(s[i + k]);
-                    if ((d & 0xC0) != 0x80)
-                        return false;
-                    cp = cp << 6 | (d & 0x3F);
-                }
-                // Overlong forms, surrogates and past U+10FFFF aren't UTF-8.
-                if ((n == 2 && cp < 0x80) || (n == 3 && cp < 0x800) || (n == 4 && cp < 0x10000) || cp > 0x10FFFF ||
-                    (cp >= 0xD800 && cp <= 0xDFFF))
-                    return false;
-                i += n;
-            }
-            return true;
         }
 
         void jsonString(std::string& out, std::string_view s) {
@@ -351,7 +329,7 @@ namespace gucci::bundle {
             if (c < 0x20 || c == 0x7F || std::string_view("\\/:*?\"<>|").find(ch) != std::string_view::npos)
                 return false;
         }
-        return utf8Valid(name) && !reservedOnWindows(name);
+        return gucci::utf8::valid(name) && !reservedOnWindows(name);
     }
 
     std::vector<uint8_t> writeZip(std::vector<Entry> const& entries, std::string& error) {

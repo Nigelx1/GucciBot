@@ -3,15 +3,18 @@
 // file accept and refuse (empty, not JSON, other JSON, too long), how one
 // setting is read (a missing key keeps its value, the wrong kind of value is
 // refused, a number outside the limits is clamped, a whole-number setting
-// refuses 5.5), and floats written short that read back as the same float.
+// refuses 5.5), floats written short that read back as the same float, and a
+// band's text, sound and picture emptied when they aren't UTF-8 (tools/utf8.hpp).
 #include "analysis/ac/fw_import_rules.hpp"
 
 #include <cfloat>
 #include <chrono>
+#include <filesystem>
 #include <iterator>
 #include <cstdio>
 #include <random>
 #include <string>
+#include <system_error>
 
 using namespace gucci::fwio;
 
@@ -462,6 +465,94 @@ int main() {
         // full text runs to 17 digits and more).
         CHECK(longest <= 16);
         std::printf("fwio: 200000 random floats round-trip (%d wrong), longest %zu characters\n", bad, longest);
+    }
+
+    // A band's text, group, sound and picture (loadTiers reads each through
+    // bandText): emptied when it isn't UTF-8, kept as it is when it is. A
+    // sound or picture name becomes a file path, and on Windows a path made
+    // from text that isn't UTF-8 throws std::system_error, which closed the
+    // game (an independent review's text, below).
+    {
+        cases++;
+        using gucci::utf8::valid;
+        // UTF-8: plain, accented, CJK, an emoji, the last code point, a NUL.
+        for (std::string const t : {std::string(""), std::string("Perfect"), std::string("C:\\Users\\x\\fw_1.wav"),
+                                    std::string("Vid\xC3\xA9" "o.ogg"), std::string("\xE5\xAE\x8C\xE7\x92\xA7"),
+                                    std::string("\xF0\x9F\x8E\xAF 1f"), std::string("\xF4\x8F\xBF\xBF"),
+                                    std::string("a\0b", 3)}) {
+            CHECK(valid(t));
+            CHECK(bandText(t) == t);
+        }
+        // Not UTF-8: lone surrogates (what matjson makes of the escape for
+        // one), a cut-off character, stray continuation bytes, overlong
+        // forms, past U+10FFFF, and the byte an ANSI editor writes for an
+        // accent.
+        for (std::string const t : {std::string("\xED\xB0\x80"), std::string("\xED\xA0\x80"),
+                                    std::string("\xED\xBF\xBF"), std::string("ab\xC3"), std::string("\xE2\x82"),
+                                    std::string("\x80"), std::string("x\xBFy"), std::string("\xC0\x80"),
+                                    std::string("\xC1\xBF"), std::string("\xE0\x80\x80"),
+                                    std::string("\xF0\x80\x80\x80"), std::string("\xF4\x90\x80\x80"),
+                                    std::string("\xF5\x80\x80\x80"), std::string("\xFF"),
+                                    std::string("Vid\xE9" "o.ogg")}) {
+            CHECK(!valid(t));
+            CHECK(bandText(t).empty());
+        }
+        // The review's text, pasted: it opens, and the band's sound and
+        // picture come out of matjson as ED B0 80.
+        auto const pasted =
+            open("{\"kind\":\"Calculate settings\",\"settings\":{\"fwac_tiers\":[{\"min\":0,\"max\":999,"
+                 "\"audio\":\"\\udc00\",\"image\":\"\\udc00\",\"text\":\"\\udc00 ok\",\"group\":\"\\ud83c\\udfaf\"}]}}");
+        CHECK(pasted.error == Error::None);
+        auto const& band = pasted.settings["fwac_tiers"][0];
+        std::string const audio = band["audio"].asString().unwrapOr("?");
+        CHECK(audio == "\xED\xB0\x80");
+        CHECK(band["image"].asString().unwrapOr("?") == "\xED\xB0\x80");
+        CHECK(bandText(audio).empty());
+        CHECK(bandText(band["image"].asString().unwrapOr("?")).empty());
+        CHECK(bandText(band["text"].asString().unwrapOr("?")).empty());
+        // A whole pair is an emoji: kept.
+        CHECK(bandText(band["group"].asString().unwrapOr("?")) == "\xF0\x9F\x8E\xAF");
+#if defined(_WIN32)
+        // What that did before: the path throws (MultiByteToWideChar refuses
+        // the text). After bandText, no path is made from it, and a name
+        // that passes makes one without a throw.
+        bool threw = false;
+        try {
+            std::filesystem::path const p(std::u8string(audio.begin(), audio.end()));
+        } catch (std::system_error const&) {
+            threw = true;
+        }
+        CHECK(threw);
+        bool fine = true;
+        for (std::string const t : {std::string("Vid\xC3\xA9" "o.ogg"), std::string("\xF0\x9F\x8E\xAF.png"),
+                                    std::string("C:\\Users\\x\\fw_1.wav")}) {
+            try {
+                std::string const kept = bandText(t);
+                std::filesystem::path const p(std::u8string(kept.begin(), kept.end()));
+                fine = fine && !p.empty();
+            } catch (std::system_error const&) {
+                fine = false;
+            }
+        }
+        CHECK(fine);
+#endif
+        // utf8::cut (a band's legend group is cut to 40 bytes) never splits
+        // a character, so what it cuts stays UTF-8.
+        auto cut = [](std::string s, std::size_t n) {
+            gucci::utf8::cut(s, n);
+            return s;
+        };
+        std::string const e = "abcd\xC3\xA9";  // "abcde" with an accent: 6 bytes
+        CHECK(cut(e, 6) == e && cut(e, 100) == e);
+        CHECK(cut(e, 5) == "abcd");
+        CHECK(cut(e, 4) == "abcd");
+        CHECK(cut("\xF0\x9F\x8E\xAF\xF0\x9F\x8E\xAF", 7) == "\xF0\x9F\x8E\xAF");
+        CHECK(cut("\xF0\x9F\x8E\xAF", 3).empty());
+        CHECK(cut("abc", 0).empty());
+        std::string group;
+        for (int i = 0; i < 20; i++)
+            group += "\xE5\xAE\x8C";  // 60 bytes of 3-byte characters
+        CHECK(cut(group, 40).size() == 39 && valid(cut(group, 40)));
     }
 
     if (fails) {

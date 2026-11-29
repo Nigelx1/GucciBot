@@ -7,6 +7,7 @@
 // check in front of matjson::parse (tools/json_parse.hpp) here.
 
 #include "tools/json_parse.hpp"
+#include "tools/utf8.hpp"
 
 #include <matjson.hpp>
 
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -174,6 +176,17 @@ namespace gucci::fwio {
         float const f = static_cast<float>(std::clamp(d, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX)));
         out = std::clamp(f, lo, hi);
         return f < lo || f > hi ? Got::Clamped : Got::Read;
+    }
+
+    // A band's text, legend group, sound or picture as loadTiers reads it
+    // from a settings text (or saved.json): empty when it isn't UTF-8. The
+    // sound's and the picture's names become file paths, and on Windows a
+    // path made from text that isn't UTF-8 throws and closes the game (found
+    // by an independent review: JSON's escape for half of a surrogate pair is
+    // enough, see tools/utf8.hpp). Empty is what a band without one has: the
+    // Bells, the shape, the window as its label.
+    inline std::string bandText(std::string s) {
+        return utf8::valid(s) ? s : std::string();
     }
 
     // A float as the shortest decimal that reads back as the same float

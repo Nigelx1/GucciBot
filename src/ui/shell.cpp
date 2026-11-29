@@ -6,6 +6,7 @@
 #include "tools/json_parse.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/share_bundle.hpp"
+#include "tools/utf8.hpp"
 #include "core/platform.hpp"
 #include "core/gd_version.hpp"
 #include "core/setup_check.hpp"
@@ -2867,9 +2868,17 @@ namespace gucci::ui {
             // hundreds of thousands would freeze the game (found by a review).
             constexpr std::size_t kMaxPresetKeys = 1000;
             std::size_t renderKeys = 0;
-            for (auto const& v : parsed.unwrap())
-                if (auto const key = v.getKey(); key && key->rfind("render_", 0) == 0)
-                    renderKeys++;
+            for (auto const& v : parsed.unwrap()) {
+                auto const key = v.getKey();
+                if (!key || key->rfind("render_", 0) != 0)
+                    continue;
+                renderKeys++;
+                // Its text must be UTF-8 too: the output folder becomes a
+                // path when a render starts, and on Windows a path made from
+                // anything else throws and closes the game (tools/utf8.hpp).
+                if (v.isString() && !gucci::utf8::valid(v.asString().unwrapOr("")))
+                    return "That preset file isn't valid.";
+            }
             if (renderKeys > kMaxPresetKeys)
                 return "That preset file isn't valid.";
             auto& saved = Mod::get()->getSaveContainer();
