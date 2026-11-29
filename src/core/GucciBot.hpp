@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-l (Calculate import: a band's sound or picture can only name a file in GucciBot's own folders)"
+    "2026-11-29-m (Frame pacing: the Scale with the tick rate hint says to keep GD's FPS at the monitor's refresh rate)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

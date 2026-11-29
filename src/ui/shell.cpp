@@ -2390,10 +2390,13 @@ namespace gucci::ui {
                 // Silicate's Use Visual Updates (GucciUpdater::visualUpdateFactor),
                 // on by default since 2026-11-01 (GitHub issue #30). Saved
                 // through its own setter: a missing key is on, so an off is
-                // written outright (GucciUpdater::saveVisualUpdates).
+                // written outright (GucciUpdater::saveVisualUpdates). The hint
+                // says where to keep GD's FPS: a player at 5180 TPS with GD's
+                // FPS box at the tick rate got x1 and ran at about 0.15x.
                 if (kit::SwitchRow("Scale with the tick rate",
-                                   "On by default. Multiplies the limit above by the tick rate over GD's FPS cap (x4 "
-                                   "at 240 TPS and 60 FPS), so the limit doesn't slow down a high tick rate",
+                                   "On by default. Multiplies the limit above by the tick rate over GD's FPS setting "
+                                   "(x4 at 240 TPS and 60 FPS). Keep GD's FPS at your monitor's refresh rate: "
+                                   "at or above the tick rate it multiplies by 1, and a high tick rate runs slow",
                                    &upd.m_useVisualUpdates))
                     GucciUpdater::saveVisualUpdates(upd.m_useVisualUpdates);
             } else if (pacing == 2) {
