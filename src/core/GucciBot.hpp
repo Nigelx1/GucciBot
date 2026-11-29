@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-d (Calculate: a band change while Default Look is on offers to turn Default Look off)"
+    "2026-11-29-e (Calculate: copy, paste, export and import every Calculate setting)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

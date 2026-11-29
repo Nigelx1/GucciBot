@@ -1,0 +1,211 @@
+// Calculate's settings import and export (src/analysis/ac/fw_import_rules.hpp),
+// outside the game. Run by run_tests.bat. What Paste settings and Import from
+// file accept and refuse (empty, not JSON, other JSON, too long), how one
+// setting is read (a missing key keeps its value, the wrong kind of value is
+// refused, a number outside the limits is clamped, a whole-number setting
+// refuses 5.5), and floats written short that read back as the same float.
+#include "analysis/ac/fw_import_rules.hpp"
+
+#include <cfloat>
+#include <cstdio>
+#include <random>
+#include <string>
+
+using namespace gucci::fwio;
+
+static int fails = 0;
+#define CHECK(c)                                             \
+    do {                                                     \
+        if (!(c)) {                                          \
+            std::printf("FAIL line %d: %s\n", __LINE__, #c); \
+            fails++;                                         \
+        }                                                    \
+    } while (0)
+
+static std::string wrap(std::string const& settings) {
+    return std::string("{\"kind\":\"Calculate settings\",\"format\":1,\"version\":\"v2.0.2\",\"settings\":") + settings +
+           "}";
+}
+
+static matjson::Value settingsFrom(std::string const& settings) {
+    auto o = open(wrap(settings));
+    return o.settings;
+}
+
+// A float written as exportText writes it, read back as planImport reads it.
+static float roundTrip(float f) {
+    auto s = matjson::Value::object();
+    s["x"] = matjson::Value(shortFloat(f));
+    auto root = matjson::Value::object();
+    root["kind"] = kKind;
+    root["format"] = kFormat;
+    root["settings"] = s;
+    auto const o = open(root.dump(matjson::NO_INDENTATION));
+    double d = -1.0;
+    if (o.error != Error::None || readNumber(o.settings, "x", -1e300, 1e300, false, d) != Got::Read)
+        return -12345.f;
+    return static_cast<float>(d);
+}
+
+int main() {
+    int cases = 0;
+
+    // What open() refuses, and what it takes.
+    {
+        cases++;
+        CHECK(open("").error == Error::Empty);
+        CHECK(open(" \r\n\t ").error == Error::Empty);
+        CHECK(open("\xEF\xBB\xBF").error == Error::Empty);
+        CHECK(open("hello").error == Error::NotJson);
+        CHECK(open("https://example.com/a?b=c").error == Error::NotJson);
+        // Cut off part of the way through (a Discord message that lost its end).
+        CHECK(open("{\"kind\":\"Calculate settings\",\"settings\":{\"fwac_slack\":2,").error == Error::NotJson);
+        CHECK(open("[1,2,3]").error == Error::NotSettings);
+        CHECK(open("{\"a\":1}").error == Error::NotSettings);
+        CHECK(open("\"Calculate settings\"").error == Error::NotSettings);
+        CHECK(open("{\"kind\":\"Theme\",\"settings\":{}}").error == Error::NotSettings);
+        CHECK(open("{\"kind\":\"Calculate settings\"}").error == Error::NotSettings);
+        CHECK(open("{\"kind\":\"Calculate settings\",\"settings\":[]}").error == Error::NotSettings);
+        CHECK(open("{\"kind\":\"Calculate settings\",\"settings\":\"{}\"}").error == Error::NotSettings);
+        CHECK(open("{\"kind\":1,\"settings\":{}}").error == Error::NotSettings);
+        // Far too long to be settings (checked before it's parsed).
+        std::string big = "{\"kind\":\"Calculate settings\",\"settings\":{\"x\":\"";
+        big.append(kMaxText, 'a');
+        big += "\"}}";
+        CHECK(open(big).error == Error::TooLong);
+
+        auto const ok = open(wrap("{\"fwac_slack\":3}"));
+        CHECK(ok.error == Error::None);
+        CHECK(ok.settings.isObject());
+        CHECK(ok.settings.contains("fwac_slack"));
+        // An editor's byte order mark, and spaces and lines before it.
+        CHECK(open("\xEF\xBB\xBF" + wrap("{}")).error == Error::None);
+        CHECK(open("\r\n  \t" + wrap("{}") + "\r\n").error == Error::None);
+        // Indented the way Export to file writes it.
+        auto pretty = matjson::Value::object();
+        pretty["kind"] = kKind;
+        pretty["format"] = kFormat;
+        auto inner = matjson::Value::object();
+        inner["fwac_enabled"] = true;
+        pretty["settings"] = inner;
+        CHECK(open(pretty.dump(4)).error == Error::None);
+        CHECK(open(pretty.dump(matjson::NO_INDENTATION)).error == Error::None);
+        // A later format still opens: its settings are read by key, and keys
+        // this version doesn't know are skipped by the caller.
+        CHECK(open("{\"kind\":\"Calculate settings\",\"format\":7,\"settings\":{}}").error == Error::None);
+        // A Discord message copied whole, words around the text.
+        auto const chat = open("my settings: " + wrap("{\"fwac_slack\":4}") + " have fun");
+        CHECK(chat.error == Error::None && chat.settings.contains("fwac_slack"));
+        CHECK(open("```json\n" + wrap("{}") + "\n```").error == Error::None);
+        // Words around something that isn't settings still aren't settings.
+        CHECK(open("look: {\"a\":1} ok").error == Error::NotSettings);
+        CHECK(open("look: {not json} ok").error == Error::NotJson);
+    }
+
+    // A switch.
+    {
+        cases++;
+        auto const s = settingsFrom("{\"on\":true,\"off\":false,\"yes\":\"yes\",\"one\":1,\"nothing\":null}");
+        bool b = false;
+        CHECK(readFlag(s, "on", b) == Got::Read && b);
+        CHECK(readFlag(s, "off", b) == Got::Read && !b);
+        b = true;
+        CHECK(readFlag(s, "missing", b) == Got::Missing && b);
+        CHECK(readFlag(s, "yes", b) == Got::Unreadable && b);
+        CHECK(readFlag(s, "one", b) == Got::Unreadable && b);
+        CHECK(readFlag(s, "nothing", b) == Got::Unreadable && b);
+    }
+
+    // A number: whole where the setting is, clamped to its limits, refused
+    // when it isn't a number, and left alone when it isn't there.
+    {
+        cases++;
+        auto const s = settingsFrom(
+            "{\"five\":5,\"fivePointZero\":5.0,\"fiveHalf\":5.5,\"text\":\"5\",\"flag\":true,\"big\":99,"
+            "\"neg\":-3,\"huge\":1e300,\"quarter\":0.25,\"twoHalf\":2.5,\"list\":[1],\"obj\":{}}");
+        double d = -1.0;
+        CHECK(readNumber(s, "five", 0, 20, true, d) == Got::Read && d == 5.0);
+        CHECK(readNumber(s, "fivePointZero", 0, 20, true, d) == Got::Read && d == 5.0);
+        d = -1.0;
+        CHECK(readNumber(s, "fiveHalf", 0, 20, true, d) == Got::Unreadable && d == -1.0);
+        CHECK(readNumber(s, "fiveHalf", 0, 20, false, d) == Got::Read && d == 5.5);
+        d = -1.0;
+        CHECK(readNumber(s, "text", 0, 20, true, d) == Got::Unreadable && d == -1.0);
+        CHECK(readNumber(s, "flag", 0, 20, true, d) == Got::Unreadable && d == -1.0);
+        CHECK(readNumber(s, "list", 0, 20, true, d) == Got::Unreadable && d == -1.0);
+        CHECK(readNumber(s, "obj", 0, 20, true, d) == Got::Unreadable && d == -1.0);
+        CHECK(readNumber(s, "missing", 0, 20, true, d) == Got::Missing && d == -1.0);
+        CHECK(readNumber(s, "big", 0, 20, true, d) == Got::Clamped && d == 20.0);
+        CHECK(readNumber(s, "neg", 0, 20, true, d) == Got::Clamped && d == 0.0);
+        CHECK(readNumber(s, "huge", 1.0, 1e9, false, d) == Got::Clamped && d == 1e9);
+        CHECK(readNumber(s, "quarter", 0.0, 1.0, false, d) == Got::Read && d == 0.25);
+        CHECK(readNumber(s, "twoHalf", 0.1, 2.0, false, d) == Got::Clamped && d == 2.0);
+        // The edges themselves are inside.
+        CHECK(readNumber(s, "five", 5, 5, true, d) == Got::Read && d == 5.0);
+        // The input rate (an int64 setting, 240 to 240000 at the most).
+        auto const hz = settingsFrom("{\"hz\":24000,\"low\":100}");
+        CHECK(readNumber(hz, "hz", 240, 240000, true, d) == Got::Read && d == 24000.0);
+        CHECK(readNumber(hz, "low", 240, 240000, true, d) == Got::Clamped && d == 240.0);
+    }
+
+    // Floats written short: the defaults the menu has (shim.hpp), and the
+    // text they make.
+    {
+        cases++;
+        auto text = [](float f) { return matjson::Value(shortFloat(f)).dump(matjson::NO_INDENTATION); };
+        CHECK(text(0.08f) == "0.08");
+        CHECK(text(0.12f) == "0.12");
+        CHECK(text(0.25f) == "0.25");
+        CHECK(text(1.4f) == "1.4");
+        CHECK(text(2.2f) == "2.2");
+        CHECK(text(0.6f) == "0.6");
+        CHECK(text(0.996f) == "0.996");
+        CHECK(text(0.31f) == "0.31");
+        CHECK(text(0.f) == "0");
+        CHECK(text(1.f) == "1");
+        CHECK(text(11.f) == "11");
+        CHECK(text(999.f) == "999");
+        CHECK(text(0.3f) == "0.3");
+        // Not a number at all: 0, so the text stays JSON.
+        CHECK(shortFloat(std::nanf("")) == 0.0);
+        CHECK(shortFloat(INFINITY) == 0.0);
+        for (float f : {0.08f, 0.12f, 1.4f, 2.2f, 0.6f, 0.996f, 1.f, 0.f, 60.f, 0.1f, 5.f, 4.f, 120.f})
+            CHECK(roundTrip(f) == f);
+        CHECK(roundTrip(FLT_MIN) == FLT_MIN);
+        CHECK(roundTrip(FLT_MAX) == FLT_MAX);
+        CHECK(roundTrip(-0.5f) == -0.5f);
+    }
+
+    // Every float, written short and read back, is the same float. Random
+    // ones over the ranges Calculate's settings and bands hold.
+    {
+        cases++;
+        std::mt19937 rng(20261129);
+        int bad = 0;
+        size_t longest = 0;
+        struct Range {
+            float lo, hi;
+        };
+        for (Range r : {Range{0.f, 1.f}, Range{0.f, 10.f}, Range{0.f, 1000.f}, Range{1e-6f, 1e-3f}}) {
+            std::uniform_real_distribution<float> dist(r.lo, r.hi);
+            for (int i = 0; i < 50000; i++) {
+                float const f = dist(rng);
+                if (roundTrip(f) != f)
+                    bad++;
+                longest = std::max(longest, matjson::Value(shortFloat(f)).dump(matjson::NO_INDENTATION).size());
+            }
+        }
+        CHECK(bad == 0);
+        // At most 9 significant digits, a point and an exponent (a double's
+        // full text runs to 17 digits and more).
+        CHECK(longest <= 16);
+        std::printf("fwio: 200000 random floats round-trip (%d wrong), longest %zu characters\n", bad, longest);
+    }
+
+    if (fails) {
+        std::printf("fwio: %d of the checks in %d cases FAILED\n", fails, cases);
+        return 1;
+    }
+    std::printf("fwio: all %d cases pass\n", cases);
+    return 0;
+}

@@ -588,6 +588,188 @@ namespace gucci::fwstore {
         return nullptr;
     }
 
+    // ---- Import and export (see the header)
+
+    namespace {
+
+        // Default Look, on GucciEngine (engine_core.cpp loads it, the
+        // Calculate page saves it) under 1.7's keys.
+        constexpr char const* kDefaultLookKey = "fw_default_look";
+        constexpr char const* kDefaultLookBellsKey = "fw_default_look_bells";
+
+        // A float written short (fwio::shortFloat): 0.08, not
+        // 0.07999999821186066. It reads back as the same float.
+        matjson::Value floatJson(float f) {
+            return matjson::Value(fwio::shortFloat(f));
+        }
+
+        // The bands' numbers that aren't whole are floats (dumpTiers writes
+        // them as doubles): written short, as floatJson does.
+        void shortenBandFloats(matjson::Value& bands) {
+            for (auto& band : bands) {
+                if (!band.isObject())
+                    continue;
+                std::vector<std::pair<std::string, float>> floats;
+                for (auto const& v : band) {
+                    auto const key = v.getKey();
+                    if (key && v.isNumber() && v.isExactlyDouble())
+                        floats.emplace_back(*key, static_cast<float>(v.asDouble().unwrapOr(0.0)));
+                }
+                for (auto const& [key, f] : floats)
+                    band.set(key, floatJson(f));
+            }
+        }
+
+        bool isExportKey(std::string_view key) {
+            for (auto const& f : kFlags)
+                if (key == f.key)
+                    return true;
+            for (auto const& f : kInts)
+                if (key == f.key)
+                    return true;
+            for (auto const& f : kInt64s)
+                if (key == f.key)
+                    return true;
+            for (auto const& f : kDoubles)
+                if (key == f.key)
+                    return true;
+            for (auto const& f : kFloats)
+                if (key == f.key)
+                    return true;
+            return key == kTiersKey || key == kDefaultLookKey || key == kDefaultLookBellsKey;
+        }
+
+    } // namespace
+
+    std::string exportText(int indent, int* count) {
+        // A copy, clamped as save() would, so exporting never touches the
+        // live settings.
+        FW fw = SLSettings::get()->frameWindow;
+        clampAll(fw);
+        auto s = matjson::Value::object();
+        for (auto const& f : kFlags)
+            s[f.key] = fw.*f.member;
+        for (auto const& f : kInts)
+            s[f.key] = static_cast<int64_t>(fw.*f.member);
+        for (auto const& f : kInt64s)
+            s[f.key] = fw.*f.member;
+        for (auto const& f : kDoubles)
+            s[f.key] = fw.*f.member;
+        for (auto const& f : kFloats)
+            s[f.key] = floatJson(fw.*f.member);
+        auto* gb = GucciEngine::get();
+        s[kDefaultLookKey] = gb->fwDefaultLook;
+        s[kDefaultLookBellsKey] = gb->fwDefaultLookBells;
+        // The bands as they're saved (dumpTiers, which loadTiers reads), as
+        // a list rather than one string.
+        auto bands = matjson::parse(dumpTiers(fw.tiers)).unwrapOr(matjson::Value::array());
+        shortenBandFloats(bands);
+        s[kTiersKey] = std::move(bands);
+        if (count)
+            *count = static_cast<int>(s.size());
+
+        auto root = matjson::Value::object();
+        root["kind"] = fwio::kKind;
+        root["format"] = fwio::kFormat;
+        root["version"] = Mod::get()->getVersion().toVString();
+        root["settings"] = std::move(s);
+        return root.dump(indent);
+    }
+
+    ImportPlan planImport(std::string_view text) {
+        ImportPlan p;
+        FW const& cur = SLSettings::get()->frameWindow;
+        auto* gb = GucciEngine::get();
+        p.next = cur;
+        p.defaultLook = gb->fwDefaultLook;
+        p.defaultLookBells = gb->fwDefaultLookBells;
+
+        auto const opened = fwio::open(text);
+        if (opened.error != ImportError::None) {
+            p.error = opened.error;
+            return p;
+        }
+        auto const& s = opened.settings;
+
+        // Counts what reading one setting found; true when it has a value.
+        auto took = [&](fwio::Got got) {
+            if (got == fwio::Got::Unreadable)
+                p.unreadable++;
+            else if (got == fwio::Got::Clamped)
+                p.clamped++;
+            return got == fwio::Got::Read || got == fwio::Got::Clamped;
+        };
+
+        double d = 0.0;
+        for (auto const& f : kFlags)
+            took(fwio::readFlag(s, f.key, p.next.*f.member));
+        for (auto const& f : kInts)
+            if (took(fwio::readNumber(s, f.key, f.lo, f.hi, true, d)))
+                p.next.*f.member = static_cast<int>(d);
+        for (auto const& f : kInt64s)
+            if (took(fwio::readNumber(s, f.key, static_cast<double>(f.lo), static_cast<double>(f.hi), true, d)))
+                p.next.*f.member = static_cast<int64_t>(d);
+        for (auto const& f : kDoubles)
+            if (took(fwio::readNumber(s, f.key, f.lo, f.hi, false, d)))
+                p.next.*f.member = d;
+        for (auto const& f : kFloats)
+            if (took(fwio::readNumber(s, f.key, f.lo, f.hi, false, d)))
+                p.next.*f.member = static_cast<float>(d);
+        if (s.contains(kTiersKey)) {
+            // A list, as exportText writes it; the string saved.json holds is
+            // read too.
+            auto const& v = s[kTiersKey];
+            std::string const bands = v.isArray()    ? v.dump(matjson::NO_INDENTATION)
+                                      : v.isString() ? v.asString().unwrapOr("")
+                                                     : std::string();
+            std::vector<FrameWindowTier> tiers;
+            if (!bands.empty() && loadTiers(bands, tiers))
+                p.next.tiers = std::move(tiers);
+            else
+                p.unreadable++;
+        }
+        took(fwio::readFlag(s, kDefaultLookKey, p.defaultLook));
+        took(fwio::readFlag(s, kDefaultLookBellsKey, p.defaultLookBells));
+        for (auto const& v : s)
+            if (auto const key = v.getKey(); key && !isExportKey(*key))
+                p.unknown++;
+
+        clampAll(p.next);
+
+        for (auto const& f : kFlags)
+            p.changed += p.next.*f.member != cur.*f.member;
+        for (auto const& f : kInts)
+            p.changed += p.next.*f.member != cur.*f.member;
+        for (auto const& f : kInt64s)
+            p.changed += p.next.*f.member != cur.*f.member;
+        for (auto const& f : kDoubles)
+            p.changed += p.next.*f.member != cur.*f.member;
+        for (auto const& f : kFloats)
+            p.changed += p.next.*f.member != cur.*f.member;
+        if (dumpTiers(p.next.tiers) != dumpTiers(cur.tiers)) {
+            p.changed++;
+            p.bandsChanged = true;
+        }
+        p.changed += p.defaultLook != gb->fwDefaultLook;
+        p.changed += p.defaultLookBells != gb->fwDefaultLookBells;
+        return p;
+    }
+
+    void applyImport(ImportPlan const& plan) {
+        if (plan.error != ImportError::None)
+            return;
+        SLSettings::get()->frameWindow = plan.next;
+        auto* gb = GucciEngine::get();
+        gb->fwDefaultLook = plan.defaultLook;
+        gb->fwDefaultLookBells = plan.defaultLookBells;
+        auto* mod = Mod::get();
+        mod->setSavedValue(kDefaultLookKey, plan.defaultLook);
+        mod->setSavedValue(kDefaultLookBellsKey, plan.defaultLookBells);
+        // The L* number on screen was solved with the old inputs.
+        lstar::Solver::get()->markDirty();
+        save();
+    }
+
 } // namespace gucci::fwstore
 
 $on_mod(Loaded) {

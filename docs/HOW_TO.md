@@ -230,6 +230,14 @@ If the macro has changes you haven't saved, you get the picture only, and the ca
 ![The Calculate card after a run](images/howto/calculate.png)
 *The Calculate card after a run, with Copy info and Share my windows.*
 
+### Share your settings (new in 2.0.2)
+
+The **Import and export** card on the **Calculate** page takes every setting on the page, bands included:
+
+- **Copy settings** puts them on the clipboard as text, to paste in Discord. **Paste settings** reads that text back.
+- **Export to file** saves them in the `calculate settings` folder (in GucciBot's save folder). **Import from file** reads a file like that back, and a `message.txt` from Discord too.
+- Paste and Import say how many settings would change and ask first. Your own band sounds and pictures aren't in the text: share them as a sound pack (**Bands > Export pack**).
+
 A Calculate run counts as a cheat (see section 11). Frame windows alone don't decide how hard a level is.
 
 ---

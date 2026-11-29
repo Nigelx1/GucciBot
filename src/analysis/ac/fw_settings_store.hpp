@@ -18,12 +18,14 @@
 // 2026-09-20) left fw_recovery_range, fw_tiers, fw_circle_skin and others in
 // saved.json with different meanings and formats.
 
+#include "analysis/ac/fw_import_rules.hpp"
 #include "analysis/ac/shim.hpp"
 
 #include <matjson.hpp>
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace gucci::fwstore {
 
@@ -80,5 +82,47 @@ namespace gucci::fwstore {
     // when it was set; getOne returns null for a key that isn't stored here.
     std::string setOne(std::string const& key, matjson::Value const& value);
     matjson::Value getOne(std::string const& key);
+
+    // ---- Import and export (GucciBot, 2026-11-29, Denis's ask)
+    //
+    // Every Calculate setting as one JSON text, to share (the clipboard, for
+    // Discord) or keep (a file), and back. It holds every key the tables in
+    // fw_settings_store.cpp load and save, the bands as a list, and Default
+    // Look's two switches (kept on GucciEngine, not here): everything the
+    // Calculate page saves. No mod name in it (the GBot disguise):
+    //
+    //   {"kind": "Calculate settings", "format": 1, "version": "v2.0.2",
+    //    "settings": {"fwac_enabled": true, ..., "fwac_tiers": [{...}, ...]}}
+
+    // The text. indent is matjson's: NO_INDENTATION is one line (the
+    // clipboard), 4 one setting a line (a file). count, when given, gets how
+    // many settings it holds (the bands count as one).
+    std::string exportText(int indent, int* count = nullptr);
+
+    // Why a text can't be imported (fw_import_rules.hpp, which the offline
+    // tests check): None, Empty, TooLong, NotJson, NotSettings.
+    using ImportError = fwio::Error;
+
+    // What an import would do, worked out against the settings as they are.
+    // Making one changes nothing.
+    struct ImportPlan {
+        ImportError error = ImportError::None;
+        int changed = 0;            // settings it changes (the bands count as one)
+        bool bandsChanged = false;
+        int unknown = 0;            // keys this version doesn't have: skipped
+        int unreadable = 0;         // known keys with the wrong kind of value: left as they are
+        int clamped = 0;            // numbers outside the limits: set to the nearest allowed value
+        FrameWindowSettings next;   // every setting as it would be
+        bool defaultLook = false;
+        bool defaultLookBells = false;
+    };
+
+    // Reads a text exportText made. A key it doesn't have keeps its value;
+    // a key this version doesn't know is skipped; a number is clamped to the
+    // limits load() uses, a band as load() clamps it.
+    ImportPlan planImport(std::string_view text);
+
+    // Puts a plan (one without an error) in place and saves everything.
+    void applyImport(ImportPlan const& plan);
 
 } // namespace gucci::fwstore

@@ -1,0 +1,127 @@
+#pragma once
+
+// GucciBot (2026-11-29): the rules Calculate's settings import reads a text
+// by (fwstore::exportText and planImport, fw_settings_store.cpp), apart from
+// the settings themselves, so the offline tests check them
+// (tools/run_fwio_tests.cpp). Only matjson and the standard library here.
+
+#include <matjson.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+#include <utility>
+
+namespace gucci::fwio {
+
+    // What a settings text says it is (exportText writes these). No mod name
+    // in it, for the GBot disguise.
+    inline constexpr char const* kKind = "Calculate settings";
+    inline constexpr int kFormat = 1;
+    // A settings text is a few kilobytes; anything near this is something
+    // else that was on the clipboard.
+    inline constexpr std::size_t kMaxText = std::size_t{1} << 20;
+
+    enum class Error {
+        None,
+        Empty,        // nothing but spaces
+        TooLong,      // far longer than any settings text
+        NotJson,      // not JSON, or cut off
+        NotSettings,  // JSON, but not this kind of text
+    };
+
+    struct Opened {
+        Error error = Error::None;
+        matjson::Value settings;  // the "settings" object, when error is None
+    };
+
+    // A parsed text's settings object, if it's this kind of text. root is
+    // const: operator[] on a const object never adds the key it asks for.
+    inline Opened settingsOf(matjson::Value const& root) {
+        Opened o;
+        if (!root.isObject() || root["kind"].asString().unwrapOr("") != kKind || !root["settings"].isObject()) {
+            o.error = Error::NotSettings;
+            return o;
+        }
+        o.settings = root["settings"];
+        return o;
+    }
+
+    // The settings object of a text. A byte order mark (an editor's) and
+    // spaces before it are skipped, and so are words around the braces (a
+    // Discord message copied whole: "my settings: {...}"); anything but an
+    // object of this kind that has a settings object is refused.
+    inline Opened open(std::string_view text) {
+        if (text.substr(0, 3) == "\xEF\xBB\xBF")
+            text.remove_prefix(3);
+        auto const first = text.find_first_not_of(" \t\r\n");
+        if (first == std::string_view::npos)
+            return {Error::Empty, matjson::Value()};
+        if (text.size() > kMaxText)
+            return {Error::TooLong, matjson::Value()};
+        if (auto parsed = matjson::parse(text.substr(first)); parsed.isOk())
+            return settingsOf(std::move(parsed).unwrap());
+        auto const from = text.find('{');
+        auto const to = text.rfind('}');
+        if (from != std::string_view::npos && to != std::string_view::npos && to > from) {
+            if (auto inner = matjson::parse(text.substr(from, to - from + 1)); inner.isOk())
+                return settingsOf(std::move(inner).unwrap());
+        }
+        return {Error::NotJson, matjson::Value()};
+    }
+
+    // What reading one setting found.
+    enum class Got {
+        Missing,     // not in the text: the setting keeps its value
+        Read,
+        Clamped,     // a number outside the limits, set to the nearest one inside
+        Unreadable,  // the wrong kind of value: the setting keeps its value
+    };
+
+    inline Got readFlag(matjson::Value const& settings, std::string_view key, bool& out) {
+        if (!settings.contains(key))
+            return Got::Missing;
+        auto const& v = settings[key];
+        if (!v.isBool())
+            return Got::Unreadable;
+        out = v.asBool().unwrapOr(out);
+        return Got::Read;
+    }
+
+    // A number for a setting that holds lo to hi; whole: only whole numbers
+    // (5 and 5.0, not 5.5). out is left alone unless it's Read or Clamped.
+    inline Got readNumber(matjson::Value const& settings, std::string_view key, double lo, double hi, bool whole,
+                          double& out) {
+        if (!settings.contains(key))
+            return Got::Missing;
+        auto const& v = settings[key];
+        if (!v.isNumber())
+            return Got::Unreadable;
+        double const d = v.asDouble().unwrapOr(std::nan(""));
+        if (!std::isfinite(d) || (whole && d != std::floor(d)))
+            return Got::Unreadable;
+        out = std::clamp(d, lo, hi);
+        return d < lo || d > hi ? Got::Clamped : Got::Read;
+    }
+
+    // A float as the shortest decimal that reads back as the same float
+    // (0.08, not 0.07999999821186066), so a settings text stays short.
+    // snprintf and strtod read the same decimal point whatever the locale.
+    inline double shortFloat(float f) {
+        if (!std::isfinite(f))
+            return 0.0;
+        double const d = f;
+        for (int digits = 1; digits <= 9; ++digits) {
+            char buf[48];
+            std::snprintf(buf, sizeof buf, "%.*g", digits, d);
+            double const r = std::strtod(buf, nullptr);
+            if (static_cast<float>(r) == f)
+                return r;
+        }
+        return d;
+    }
+
+} // namespace gucci::fwio

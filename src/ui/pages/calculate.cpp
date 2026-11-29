@@ -32,11 +32,19 @@
 #include "hacks/legit.hpp"
 
 #include <Geode/Geode.hpp>
+#include <Geode/utils/async.hpp>
+#include <Geode/utils/file.hpp>
 #include <Geode/utils/general.hpp>
 #include <imgui.h>
+#include <matjson.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -1528,6 +1536,277 @@ namespace gucci::ui::pages {
             kit::EndCard();
         }
 
+        // ---- Import and export (GucciBot, 2026-11-29, Denis's ask)
+        //
+        // Every setting on this page, bands included, as one text
+        // (fwstore::exportText): on the clipboard to share in Discord, or in a
+        // file under calculate settings/ in the save folder, as Share my
+        // windows and the band packs keep theirs. Reading one back works out
+        // first what it changes (fwstore::planImport) and asks, with the
+        // count; nothing changes without the press.
+
+        namespace fs = std::filesystem;
+        namespace gfile = geode::utils::file;
+
+        constexpr const char* kImportId = "##fw-import";
+        std::string g_importText;     // waiting for the confirm
+        std::string g_importFrom;     // the file it came from; "" for the clipboard
+        std::string g_importTitle;
+        std::string g_importMessage;
+        bool g_askImport = false;
+        std::string g_ioNote;         // the card's note after a copy, paste, export or import
+        Tone g_ioTone = Tone::Muted;
+
+        fs::path settingsFolder() { return gucci::stdPath(Mod::get()->getSaveDir()) / "calculate settings"; }
+
+        std::string plural(int n, char const* one, char const* many) {
+            return fmt::format("{} {}", n, n == 1 ? one : many);
+        }
+
+        // What a plan skipped or clamped, as sentences ("" for nothing).
+        std::string skippedText(fwstore::ImportPlan const& p) {
+            std::string out;
+            if (p.unknown > 0)
+                out += fmt::format(" {} this version doesn't have {} skipped.",
+                                   plural(p.unknown, "setting", "settings"), p.unknown == 1 ? "is" : "are");
+            if (p.unreadable > 0)
+                out += fmt::format(" {} couldn't be read and {} as {}.", plural(p.unreadable, "setting", "settings"),
+                                   p.unreadable == 1 ? "stays" : "stay", p.unreadable == 1 ? "it is" : "they are");
+            if (p.clamped > 0)
+                out += fmt::format(" {} out of range {} set to the nearest value allowed.",
+                                   plural(p.clamped, "number", "numbers"), p.clamped == 1 ? "is" : "are");
+            return out;
+        }
+
+        // A text read from the clipboard or a file: what it would change,
+        // then the confirm (or a note when it changes nothing or can't be read).
+        void stageImport(std::string text, std::string from) {
+            auto const plan = fwstore::planImport(text);
+            bool const pasted = from.empty();
+            std::string const where = pasted ? std::string("The clipboard") : from;
+            std::string problem;
+            switch (plan.error) {
+                case fwstore::ImportError::None:
+                    break;
+                case fwstore::ImportError::Empty:
+                    problem = pasted ? std::string("The clipboard has no text: copy the settings text first.")
+                                     : fmt::format("{} is empty.", from);
+                    break;
+                case fwstore::ImportError::TooLong:
+                    problem = fmt::format("{} is far too long to be Calculate settings.",
+                                          pasted ? std::string("The text on the clipboard") : from);
+                    break;
+                case fwstore::ImportError::NotJson:
+                    problem = fmt::format("{} doesn't hold Calculate settings: the text isn't JSON, or part of it is "
+                                          "missing.{}",
+                                          where, pasted ? " Copy all of it and try again." : "");
+                    break;
+                case fwstore::ImportError::NotSettings:
+                    problem = fmt::format("{} holds some other JSON, not Calculate settings. Copy settings and Export "
+                                          "to file make the text this reads.",
+                                          where);
+                    break;
+            }
+            if (!problem.empty()) {
+                g_ioNote = std::move(problem);
+                g_ioTone = Tone::Bad;
+                return;
+            }
+            if (plan.changed == 0) {
+                g_ioNote = (pasted ? std::string("Nothing to change: the pasted settings are the ones you have.")
+                                   : fmt::format("Nothing to change: the settings in {} are the ones you have.", from)) +
+                           skippedText(plan);
+                g_ioTone = Tone::Muted;
+                return;
+            }
+            g_importTitle = fmt::format("Change {}?", plural(plan.changed, "Calculate setting", "Calculate settings"));
+            g_importMessage = fmt::format("They come from {}{}. Settings it doesn't have stay as they are.{} To keep "
+                                          "a copy of yours, press Cancel, then Copy settings or Export to file.",
+                                          pasted ? std::string("the pasted text") : from,
+                                          plan.bandsChanged ? ", and the bands are among them" : "",
+                                          skippedText(plan));
+            g_importText = std::move(text);
+            g_importFrom = std::move(from);
+            g_askImport = true;
+        }
+
+        // Saved as "Calculate settings <date> <time>.json", never over a file
+        // already there.
+        void exportToFile() {
+            std::string const text = fwstore::exportText(4);
+            std::time_t const now = std::time(nullptr);
+            std::tm tm{};
+#if defined(_WIN32)
+            localtime_s(&tm, &now);
+#else
+            localtime_r(&now, &tm);
+#endif
+            char stamp[32];
+            std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H%M%S", &tm);
+            std::error_code ec;
+            fs::create_directories(settingsFolder(), ec);
+            fs::path out = settingsFolder() / fmt::format("Calculate settings {}.json", stamp);
+            for (int n = 2; fs::exists(out, ec) && n < 100; ++n)
+                out = settingsFolder() / fmt::format("Calculate settings {} ({}).json", stamp, n);
+            std::ofstream f(out, std::ios::binary | std::ios::trunc);
+            if (f)
+                f.write(text.data(), static_cast<std::streamsize>(text.size()));
+            f.close();
+            if (!f) {
+                g_ioNote = fmt::format("Couldn't save the file in {}.", gucci::pathToString(settingsFolder()));
+                g_ioTone = Tone::Bad;
+                return;
+            }
+            g_ioNote = fmt::format("Saved to {}. Import from file reads it back.", gucci::pathToString(out));
+            g_ioTone = Tone::Muted;
+        }
+
+        // The picker for Import from file, by the themes page's rules (after
+        // issue #1): file::pick is awaited only in an arc coroutine, a pick
+        // that's waiting is never cancelled or started twice, and the result
+        // reaches the page by value through a main-thread call.
+        struct PickedSettings {
+            bool ready = false;
+            std::optional<fs::path> path;  // nullopt: the dialog was cancelled
+            std::string error;
+        };
+        PickedSettings s_pickedSettings;
+        bool s_settingsPicking = false;
+
+        arc::Future<int> pickSettingsTask() {
+            gfile::FilePickOptions options;
+            // A Discord message this long arrives as message.txt.
+            options.filters.push_back({"Calculate settings", {"*.json", "*.txt"}});
+#if defined(GEODE_IS_DESKTOP)
+            // Opens where Export to file saves (Windows and macOS only, as the
+            // band files' picker: Android and iOS don't open at a folder).
+            std::error_code ec;
+            fs::create_directories(settingsFolder(), ec);
+            if (fs::is_directory(settingsFolder(), ec))
+                options.defaultPath = gucci::geodePath(std::optional<fs::path>(settingsFolder()));
+#endif
+            gfile::PickResult result = co_await gfile::pick(gfile::PickMode::OpenFile, options);
+            // Windows fails the whole pick, before the dialog shows, when it
+            // can't open at the folder (Geode's nfdwin.cpp): then without it.
+            if (options.defaultPath && result.isErr() && result.unwrapErr() == "Unable to set default path to dialog") {
+                options.defaultPath.reset();
+                result = co_await gfile::pick(gfile::PickMode::OpenFile, std::move(options));
+            }
+            PickedSettings got;
+            got.ready = true;
+            if (result.isOk())
+                got.path = gucci::stdPath(std::move(result).unwrap());
+            else
+                got.error = std::move(result).unwrapErr();
+            geode::queueInMainThread([got = std::move(got)]() mutable {
+                s_pickedSettings = std::move(got);
+                s_settingsPicking = false;
+            });
+            co_return 0;
+        }
+
+        void pickSettingsFile() {
+            if (s_settingsPicking)
+                return;
+            s_settingsPicking = true;
+            // The handle is a temporary: dropping it detaches the task.
+            (void)geode::async::runtime().spawn(pickSettingsTask());
+        }
+
+        // A file the picker brought back: read, then staged like a paste.
+        void takePickedSettings() {
+            if (!s_pickedSettings.ready)
+                return;
+            PickedSettings got = std::move(s_pickedSettings);
+            s_pickedSettings = PickedSettings{};
+            if (!got.error.empty()) {
+#if defined(GEODE_IS_ANDROID)
+                // Geode's launcher sends this same "Permission error" when the
+                // picker is cancelled, when the file has no real path, and when
+                // all-files access is refused (band_files.cpp's note).
+                g_ioNote = fmt::format("No file came back from the picker ({}). If you chose one, Android didn't let "
+                                       "the mod open it: open the file in another app, copy all of its text, and "
+                                       "press Paste settings.",
+                                       got.error);
+#else
+                g_ioNote = fmt::format("The file picker failed: {}. Paste settings reads the same text from the "
+                                       "clipboard.",
+                                       got.error);
+#endif
+                g_ioTone = Tone::Bad;
+                return;
+            }
+            if (!got.path)
+                return;  // cancelled
+            std::string const name = gucci::pathToString(got.path->filename());
+            std::error_code ec;
+            auto const size = fs::file_size(*got.path, ec);
+            if (ec) {
+                g_ioNote = fmt::format("Couldn't open {}.", name);
+                g_ioTone = Tone::Bad;
+                return;
+            }
+            if (size > (1u << 20)) {
+                g_ioNote = fmt::format("{} is far bigger than a Calculate settings file, so it isn't one.", name);
+                g_ioTone = Tone::Bad;
+                return;
+            }
+            std::ifstream f(*got.path, std::ios::binary);
+            if (!f.is_open()) {
+                g_ioNote = fmt::format("Couldn't open {}.", name);
+                g_ioTone = Tone::Bad;
+                return;
+            }
+            std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            stageImport(std::move(text), name);
+        }
+
+        void importExportCard() {
+            auto& fw = analyzer();
+            // Not in the search's hidden pass over the page, which would open
+            // the confirm where it can't be seen.
+            if (!search::indexing())
+                takePickedSettings();
+            kit::BeginCard("Import and export", "Every setting on this page, bands included, as text to share in "
+                                                "Discord or keep in a file.");
+            if (kit::Button("Copy settings")) {
+                int count = 0;
+                bool const ok = geode::utils::clipboard::write(fwstore::exportText(matjson::NO_INDENTATION, &count));
+                g_ioNote = ok ? fmt::format("Copied all {} settings, bands included.", count)
+                              : std::string("Couldn't write to the clipboard.");
+                g_ioTone = ok ? Tone::Muted : Tone::Bad;
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(fw.running());
+            if (kit::Button("Paste settings"))
+                stageImport(geode::utils::clipboard::read(), "");
+            ImGui::EndDisabled();
+
+            if (kit::Button("Export to file"))
+                exportToFile();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(fw.running() || s_settingsPicking);
+            if (kit::Button(s_settingsPicking ? "Choosing..." : "Import from file"))
+                pickSettingsFile();
+            ImGui::EndDisabled();
+#if defined(GEODE_IS_DESKTOP)
+            ImGui::SameLine();
+            if (kit::Button("Open folder")) {
+                std::error_code ec;
+                fs::create_directories(settingsFolder(), ec);
+                (void)gfile::openFolder(settingsFolder());
+            }
+#endif
+            if (fw.running())
+                kit::Hint("Paste and Import wait for the run to finish.");
+            kit::Hint("Paste and Import say how many settings change and ask first. Discord can send text this long "
+                      "as a file (message.txt): Import from file reads that too. Your own sound and picture files "
+                      "stay out of it: share those as a sound pack, under Bands.");
+            if (!g_ioNote.empty())
+                kit::Note(g_ioNote.c_str(), g_ioTone);
+            kit::EndCard();
+        }
+
         void advancedCard() {
             auto& s = S();
             kit::BeginCard("Advanced", "Run speed, what the screen does during a run, and debugging.");
@@ -1723,6 +2002,39 @@ namespace gucci::ui::pages {
                 g_look = true;
             }
 
+            // Paste settings and Import from file (importExportCard), with
+            // the count worked out when the text was read.
+            if (g_askImport) {
+                kit::OpenConfirm(kImportId);
+                g_askImport = false;
+            }
+            if (int const answer =
+                    kit::Confirm(kImportId, g_importTitle.c_str(), g_importMessage.c_str(), "Change them");
+                answer != 0) {
+                if (answer == 1 && analyzer().running()) {
+                    // The analyzer reads the settings while it runs.
+                    g_ioNote = "Nothing changed: Calculate is running.";
+                    g_ioTone = Tone::Warn;
+                } else if (answer == 1) {
+                    // Worked out again from the text: the settings as they
+                    // are at the press.
+                    auto const plan = fwstore::planImport(g_importText);
+                    if (plan.error == fwstore::ImportError::None) {
+                        fwstore::applyImport(plan);
+                        if (plan.bandsChanged)
+                            g_openBands.clear();
+                        g_look = true;
+                        g_ioNote = fmt::format("{}: {} changed{}.{}",
+                                               g_importFrom.empty() ? std::string("Pasted")
+                                                                    : "Imported " + g_importFrom,
+                                               plural(plan.changed, "setting", "settings"),
+                                               plan.bandsChanged ? ", the bands among them" : "", skippedText(plan));
+                        g_ioTone = Tone::Good;
+                    }
+                }
+                g_importText.clear();
+            }
+
             // The Default Look offer (kLookOfferId), once nothing is being
             // typed into, dragged or picked from: it never takes a half-typed
             // number, a slider or a color picker from under the player. Not
@@ -1771,6 +2083,7 @@ namespace gucci::ui::pages {
         overlayCard();
         bandsCard();
         precisionCard();
+        importExportCard();
         advancedCard();
         confirms();
 
