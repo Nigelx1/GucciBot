@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-b (GucciBot 2.0.2: the version number and the 2.0.2 changelog)"
+    "2026-11-29-c (Calculate: Set every window takes decimals, from 0.01 to 999 frames)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

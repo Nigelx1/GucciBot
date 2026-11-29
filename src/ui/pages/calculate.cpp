@@ -20,6 +20,7 @@
 #include "ui/pages.hpp"
 #include "ui/kit.hpp"
 #include "ui/look.hpp"
+#include "ui/probe.hpp"
 #include "ui/share.hpp"
 #include "ui/ui.hpp"
 
@@ -34,6 +35,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <string>
 
@@ -1082,8 +1084,20 @@ namespace gucci::ui::pages {
         // Every input table, each marked by hand. With the frames and macro
         // it was pressed for, kept until the confirm answers.
         constexpr const char* kSetAllId = "##fw-set-all";
-        int g_setAllFrames = 1;
-        int g_setAllPending = 0;
+        // GucciBot (2026-11-29, Nigel): decimals too, the way a row takes
+        // them (labelWith: a whole number is a whole-frame window, anything
+        // else a sub-tick one). Kept to the 2 places the table shows, from
+        // 0.01 up to the largest window a band edge or the playhead's label
+        // takes.
+        constexpr double kSetAllLowest = 0.01;
+        constexpr double kSetAllHighest = fwstore::kBandWindowMax;
+        double setAllValue(double v) {
+            if (!std::isfinite(v))
+                return 1.0;
+            return std::clamp(std::round(v * 100.0) / 100.0, kSetAllLowest, kSetAllHighest);
+        }
+        double g_setAllFrames = 1.0;
+        double g_setAllPending = 0.0;
         size_t g_setAllReplacing = 0;
         std::string g_setAllMacro;
         bool g_askSetAll = false;
@@ -1106,8 +1120,9 @@ namespace gucci::ui::pages {
         // after every window at or before its frame, so the marks of the rows
         // still to do (at or before it) stay where allInputs found them.
         // Returns how many rows it set.
-        size_t setEveryWindow(FrameWindowAnalyzer& fw, int frames, bool releases) {
-            if (fw.running() || frames < 1)
+        size_t setEveryWindow(FrameWindowAnalyzer& fw, double frames, bool releases) {
+            frames = setAllValue(frames);
+            if (fw.running())
                 return 0;
             auto rows = fw.allInputs(releases);
             std::stable_sort(rows.begin(), rows.end(),
@@ -1159,9 +1174,19 @@ namespace gucci::ui::pages {
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted("Set every window to");
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(110.f);
-                if (ImGui::InputInt("##fw-set-all-frames", &g_setAllFrames, 1, 10))
-                    g_setAllFrames = std::clamp(g_setAllFrames, 1, 999);
+                // Room for "999.00" and the - and + buttons, at any menu size.
+                ImGuiStyle const& st = ImGui::GetStyle();
+                ImGui::SetNextItemWidth(std::max(110.f, ImGui::CalcTextSize("999.00").x + st.FramePadding.x * 2.f +
+                                                            (ImGui::GetFrameHeight() + st.ItemInnerSpacing.x) * 2.f +
+                                                            8.f));
+                // The buttons step a tenth (a whole frame with Ctrl); a
+                // typed value can have 2 places.
+                if (ImGui::InputDouble("##fw-set-all-frames", &g_setAllFrames, 0.1, 1.0, "%.2f"))
+                    g_setAllFrames = setAllValue(g_setAllFrames);
+                // For the menu probe (gucci_ui lists it, gucci_ui_press types
+                // into it): a raw box with no label of its own isn't listed.
+                if (probe::on())
+                    probe::input("##fw-set-all-frames", matjson::Value(g_setAllFrames), "Set every window to");
                 ImGui::SameLine();
                 ImGui::TextUnformatted("frames");
                 ImGui::SameLine();
@@ -1173,7 +1198,7 @@ namespace gucci::ui::pages {
                     for (auto const& in : rows)
                         if (in.mark >= 0 && in.mark < static_cast<int>(results.size()))
                             (results[static_cast<size_t>(in.mark)].manual ? manual : measured).insert(in.mark);
-                    g_setAllPending = g_setAllFrames;
+                    g_setAllPending = setAllValue(g_setAllFrames);
                     g_setAllMacro = macroKey();
                     if (manual.empty() && measured.empty()) {
                         g_setAllNow = true;
@@ -1184,8 +1209,9 @@ namespace gucci::ui::pages {
                     }
                 }
                 ImGui::EndDisabled();
-                kit::Hint("Gives every input in this table that window, by hand. 1 gives placeholder 1-frame windows "
-                          "to edit one by one. Clear on a row puts Calculate's own count back.");
+                kit::Hint("Gives every input in this table that window, by hand. A decimal, like 1.5, gives sub-tick "
+                          "windows, as it does typed into a row. 1 gives placeholder 1-frame windows to edit one by "
+                          "one. Clear on a row puts Calculate's own count back.");
             }
 
             int waiting = 0;
@@ -1627,8 +1653,8 @@ namespace gucci::ui::pages {
                 g_askSetAll = false;
             }
             {
-                std::string const setAllTitle = fmt::format("Set every window to {} frame{}?", g_setAllPending,
-                                                            g_setAllPending == 1 ? "" : "s");
+                std::string const setAllTitle = fmt::format("Set every window to {:g} frame{}?", g_setAllPending,
+                                                            g_setAllPending == 1.0 ? "" : "s");
                 auto const count = [](size_t n, char const* what) {
                     return fmt::format("{} {}{}", n, what, n == 1 ? "" : "s");
                 };
