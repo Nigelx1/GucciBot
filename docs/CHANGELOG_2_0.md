@@ -6,11 +6,12 @@
 
 ## 2.0.2
 
-A small patch to 2.0.1: three Calculate changes (share your Calculate settings, decimals in Set every window, and an offer to turn off Default Look when you change a band), a truly lossless Showcase render preset, no more crash in 8K lossless renders, and the credits in groups with the whole beta team. It's two files on one release, as before.
+A small patch to 2.0.1: three Calculate changes (share your Calculate settings, decimals in Set every window, and an offer to turn off Default Look when you change a band), a truly lossless Showcase render preset, no more crash in 8K lossless renders, checks on the settings and files other players hand you, and the credits in groups with the whole beta team. It's two files on one release, as before.
 
 ### Fixes
 
 - **8K renders in lossless RGB no longer crash on the first frame.** In rgb24 and rgb0, the encoder works on each frame right where GucciBot read it back from the graphics card, and it reads a few bytes past the frame's last pixel. At 8K in rgb24 the frame filled that buffer exactly, so the read went past its end and crashed the game. Each buffer now has a little room to spare after the frame, and renders are as fast as before. *Tested by Nigel: an 8K Showcase render in GD 2.2091 on Windows ran without a crash.*
+- **Settings and files from other players are checked before GucciBot reads them.** Before, pasted or imported Calculate settings, a band pack, a custom theme, a bot or render preset, or a Share my windows file made to break GucciBot could close or freeze the game: with very deep nesting, a number too big to read (on Android, Mac, iPhone and iPad), millions of values packed into a small band pack, hundreds of thousands of bands or render settings, or text that isn't UTF-8 (on Windows). Now those are refused the way a broken file is, and a settings text brings at most 256 bands. GucciBot also never opens a band's sound or picture on another computer (a network path like `\\computer\share\x.png`), even one already in your settings: on Windows, just looking for that file connects to the other computer, and one that doesn't answer could stall the game. That sound doesn't play, and that picture draws the band's shape instead; a mapped drive letter still works. *Checked by the offline tests; not tested in a game yet; not tested on a phone.*
 
 ### New
 
@@ -22,6 +23,7 @@ A small patch to 2.0.1: three Calculate changes (share your Calculate settings, 
 - **The credits are in groups:** Code, Betatesting Team, Promo Help and Source code used, on the in-game Credits page, in README and in about.md. The whole beta team is there now: DenisGMD, khoa, Joel, Jack and Rylan are new. *Not tested in a game yet; not tested on a phone.*
 - **Set every window to [x] frames takes decimals** (Calculate > Windows by hand, at the top of **Every input**). Anything from 0.01 to 999 works: 1.5 gives every input a sub-tick window, the same as typing 1.5 into each row. The - and + buttons step 0.1 (1 with Ctrl). *Not tested in a game yet; not tested on a phone.*
 - **Changing a band while Default Look is on offers to turn Default Look off.** With Default Look on, the markers and the corner count use NaN GD's colors and legend, not your bands, so a band change seemed to do nothing. Now the first band change in a game session while it's on asks **Turn off Default Look?** **Turn it off** does what the switch on the Overlay card does; **Keep it on** changes nothing. Either way it doesn't ask again until you restart the game. *Not tested in a game yet; not tested on a phone.*
+- **Frame pacing's Scale with the tick rate says where to keep GD's FPS** (Hacks > Frame pacing). Its hint now says it multiplies the limit by the tick rate over GD's FPS setting, and to keep GD's FPS at your monitor's refresh rate: at or above the tick rate it multiplies by 1, and a high tick rate runs slow. A player at 5180 TPS with GD's FPS set to the tick rate ran at about 0.15x speed. Only the hint changed. *Not tested in a game yet; not tested on a phone.*
 
 ---
 

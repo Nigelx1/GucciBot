@@ -205,6 +205,7 @@ Calculate measures, for every input in the loaded macro, how many frames you had
 - The windows only show while a macro plays.
 - Only windows of **10 frames or less** get a marker (that's where the color bands stop), so an easy level may show just a few.
 - **Calculate > Overlay** changes how the markers look (**Default Look** draws them the way NaN GD's videos do; it's off until you turn it on), and **Bands** sets the colors for each window size.
+- While **Default Look** is on, the markers use NaN GD's colors and legend instead of your bands, so changing a band asks whether to turn Default Look off (once per launch) **(new in 2.0.2)**.
 
 ![Frame-window markers in a level](images/howto/windows.png)
 *Stereo Madness, played back after Calculate. The green ring is a click with a 5-frame window; the counts are at the top left, and that window in milliseconds at the top right.*
