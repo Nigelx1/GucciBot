@@ -6,16 +6,22 @@
 
 ## 2.0.2
 
-A small patch to 2.0.1: the Showcase render preset is truly lossless now, 8K lossless renders no longer crash, and the credits are in groups with the whole beta team. It's two files on one release, as before.
+A small patch to 2.0.1: three Calculate changes (share your Calculate settings, decimals in Set every window, and an offer to turn off Default Look when you change a band), a truly lossless Showcase render preset, no more crash in 8K lossless renders, and the credits in groups with the whole beta team. It's two files on one release, as before.
 
 ### Fixes
 
 - **8K renders in lossless RGB no longer crash on the first frame.** In rgb24 and rgb0, the encoder works on each frame right where GucciBot read it back from the graphics card, and it reads a few bytes past the frame's last pixel. At 8K in rgb24 the frame filled that buffer exactly, so the read went past its end and crashed the game. Each buffer now has a little room to spare after the frame, and renders are as fast as before. *Tested by Nigel: an 8K Showcase render in GD 2.2091 on Windows ran without a crash.*
 
+### New
+
+- **Share your Calculate settings.** A new **Import and export** card on the Calculate page takes every setting on the page, bands included. **Copy settings** puts them on the clipboard as text, to paste in Discord, and **Paste settings** reads that text back. **Export to file** saves them in the `calculate settings` folder in GucciBot's save folder, and **Import from file** reads a file like that back, or a `message.txt` from Discord. Paste and Import say how many settings would change and ask first; nothing changes until you press. Your own band sounds and pictures aren't in the text: share them as a sound pack. *The text's rules are checked by the offline tests; not tested in a game yet; not tested on a phone.*
+
 ### Changed
 
 - **The Showcase render preset is lossless RGB.** It now uses libx264rgb with rgb24 at `-qp 0`, so every pixel in the video is exactly what the game drew. Before, it used x264 in yuv444p at `-qp 0`, which is lossless only after the step from RGB to YUV, and that step rounds, so a pixel could be a shade off. The rest of the preset is the same: 8K at 60 FPS, FLAC in an .mp4. Some players, Windows' own among them, may not play it; VLC does. *Tested by Nigel: an 8K Showcase render in GD 2.2091 on Windows, checked by eye. A pixel-by-pixel check against the game's own frames hasn't been done yet.*
 - **The credits are in groups:** Code, Betatesting Team, Promo Help and Source code used, on the in-game Credits page, in README and in about.md. The whole beta team is there now: DenisGMD, khoa, Joel, Jack and Rylan are new. *Not tested in a game yet; not tested on a phone.*
+- **Set every window to [x] frames takes decimals** (Calculate > Windows by hand, at the top of **Every input**). Anything from 0.01 to 999 works: 1.5 gives every input a sub-tick window, the same as typing 1.5 into each row. The - and + buttons step 0.1 (1 with Ctrl). *Not tested in a game yet; not tested on a phone.*
+- **Changing a band while Default Look is on offers to turn Default Look off.** With Default Look on, the markers and the corner count use NaN GD's colors and legend, not your bands, so a band change seemed to do nothing. Now the first band change in a game session while it's on asks **Turn off Default Look?** **Turn it off** does what the switch on the Overlay card does; **Keep it on** changes nothing. Either way it doesn't ask again until you restart the game. *Not tested in a game yet; not tested on a phone.*
 
 ---
 
