@@ -11,6 +11,7 @@
 #include <matjson.hpp>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -110,6 +111,26 @@ namespace gucci::fwio {
             return Got::Unreadable;
         out = std::clamp(d, lo, hi);
         return d < lo || d > hi ? Got::Clamped : Got::Read;
+    }
+
+    // A number for a float setting that holds lo to hi, compared as the float
+    // it becomes. The text holds a float written short (0.1 for 0.1f), and the
+    // double 0.1 is a hair under the float 0.1f, so a double compare called a
+    // setting at its 0.1 minimum out of range (found by an independent review).
+    inline Got readFloat(matjson::Value const& settings, std::string_view key, float lo, float hi, float& out) {
+        if (!settings.contains(key))
+            return Got::Missing;
+        auto const& v = settings[key];
+        if (!v.isNumber())
+            return Got::Unreadable;
+        double const d = v.asDouble().unwrapOr(std::nan(""));
+        if (!std::isfinite(d))
+            return Got::Unreadable;
+        // Past a float's range is past any limit: brought inside it first, as
+        // a double to float cast of a bigger number isn't defined.
+        float const f = static_cast<float>(std::clamp(d, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX)));
+        out = std::clamp(f, lo, hi);
+        return f < lo || f > hi ? Got::Clamped : Got::Read;
     }
 
     // A float as the shortest decimal that reads back as the same float

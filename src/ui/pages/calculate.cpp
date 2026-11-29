@@ -1620,11 +1620,14 @@ namespace gucci::ui::pages {
                 return;
             }
             g_importTitle = fmt::format("Change {}?", plural(plan.changed, "Calculate setting", "Calculate settings"));
+            // For a paste, only Export to file: Copy settings would put yours
+            // on the clipboard over the text being pasted.
             g_importMessage = fmt::format("They come from {}{}. Settings it doesn't have stay as they are.{} To keep "
-                                          "a copy of yours, press Cancel, then Copy settings or Export to file.",
+                                          "a copy of yours, press Cancel, then {}.",
                                           pasted ? std::string("the pasted text") : from,
                                           plan.bandsChanged ? ", and the bands are among them" : "",
-                                          skippedText(plan));
+                                          skippedText(plan),
+                                          pasted ? "Export to file" : "Copy settings or Export to file");
             g_importText = std::move(text);
             g_importFrom = std::move(from);
             g_askImport = true;

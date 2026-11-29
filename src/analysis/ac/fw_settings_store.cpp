@@ -715,9 +715,13 @@ namespace gucci::fwstore {
         for (auto const& f : kDoubles)
             if (took(fwio::readNumber(s, f.key, f.lo, f.hi, false, d)))
                 p.next.*f.member = d;
-        for (auto const& f : kFloats)
-            if (took(fwio::readNumber(s, f.key, f.lo, f.hi, false, d)))
-                p.next.*f.member = static_cast<float>(d);
+        for (auto const& f : kFloats) {
+            // Against its limits as a float (fwio::readFloat): 0.1 in the
+            // text is the 0.1f minimum itself, not under it.
+            float v = 0.f;
+            if (took(fwio::readFloat(s, f.key, f.lo, f.hi, v)))
+                p.next.*f.member = v;
+        }
         if (s.contains(kTiersKey)) {
             // A list, as exportText writes it; the string saved.json holds is
             // read too.

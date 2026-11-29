@@ -7,6 +7,7 @@
 #include "analysis/ac/fw_import_rules.hpp"
 
 #include <cfloat>
+#include <iterator>
 #include <cstdio>
 #include <random>
 #include <string>
@@ -170,6 +171,109 @@ int main() {
         auto const hz = settingsFrom("{\"hz\":24000,\"low\":100}");
         CHECK(readNumber(hz, "hz", 240, 240000, true, d) == Got::Read && d == 24000.0);
         CHECK(readNumber(hz, "low", 240, 240000, true, d) == Got::Clamped && d == 240.0);
+    }
+
+    // Every setting at its minimum and at its maximum, written as exportText
+    // writes it, reads back as Read: nothing counted out of range. The limits
+    // are fw_settings_store.cpp's tables (kInts, kInt64s, kDoubles, kFloats).
+    {
+        cases++;
+        struct L {
+            char const* key;
+            double lo, hi;
+        };
+        L const ints[] = {{"fwac_algorithm", 0, 1},
+                          {"fwac_sweep_range", 1, 32},
+                          {"fwac_max_window", 0, 65},
+                          {"fwac_max_frames", 12, 2400},
+                          {"fwac_slack", 0, 20},
+                          {"fwac_recovery_range", 0, 20},
+                          {"fwac_steer_reaction", 50, 500},
+                          {"fwac_cbf_readout_threshold", 0, 20},
+                          {"fwac_subframe_scan_percent", 1, 100},
+                          {"fwac_tight_threshold", 0, 20},
+                          {"fwac_budget_ms", 1, 100},
+                          {"fwac_budget_share", 1, 90},
+                          {"fwac_max_budget_ms", 1, 250},
+                          {"fwac_step_batch", 1, 64},
+                          {"fwac_subframe_decimals", 0, 4},
+                          {"fwac_turbo_budget_ms", 1, 2000},
+                          {"fwac_label_window", 0, 999},
+                          {"fwac_label_test_count", 1, 100},
+                          {"fwac_suggest_below", 1, 10},
+                          {"fwac_suggest_z", 1, 8},
+                          {"fwac_time_cap", 0, 600},
+                          {"fwac_cbf_input_hz", 240, 32000000000.0}};
+        L const doubles[] = {{"fwac_lstar_respawn", 0.0, 60.0},
+                             {"fwac_lstar_target", 1.0, 1e9},
+                             {"fwac_lstar_nerve", 0.0, 1.0},
+                             {"fwac_lstar_fatigue", 0.0, 1.0},
+                             {"fwac_lstar_cps", 0.0, 4.0}};
+        struct FL {
+            char const* key;
+            float lo, hi;
+        };
+        FL const floats[] = {{"fwac_sound_volume", 0.f, 1.f},     {"fwac_marker_radius", 4.f, 60.f},
+                             {"fwac_marker_scale", 0.1f, 2.f},    {"fwac_circle_dot", 1.f, 30.f},
+                             {"fwac_circle_per_frame", 0.f, 10.f}, {"fwac_circle_max", 1.f, 120.f},
+                             {"fwac_hud_scale", 0.1f, 2.f},       {"fwac_lstar_hud_scale", 0.1f, 2.f},
+                             {"fwac_label_cbf", 0.f, 999.f},      {"fwac_ring_width", 0.5f, 5.f}};
+        for (bool atMax : {false, true}) {
+            auto s = matjson::Value::object();
+            for (auto const& l : ints)
+                s[l.key] = static_cast<int64_t>(atMax ? l.hi : l.lo);
+            for (auto const& l : doubles)
+                s[l.key] = atMax ? l.hi : l.lo;
+            for (auto const& l : floats)
+                s[l.key] = matjson::Value(shortFloat(atMax ? l.hi : l.lo));
+            auto root = matjson::Value::object();
+            root["kind"] = kKind;
+            root["format"] = kFormat;
+            root["settings"] = s;
+            for (int indent : {matjson::NO_INDENTATION, 4}) {
+                auto const o = open(root.dump(indent));
+                CHECK(o.error == Error::None);
+                int clamped = 0, read = 0;
+                double d = 0.0;
+                float f = 0.f;
+                for (auto const& l : ints) {
+                    auto const got = readNumber(o.settings, l.key, l.lo, l.hi, true, d);
+                    clamped += got == Got::Clamped;
+                    read += got == Got::Read && d == (atMax ? l.hi : l.lo);
+                }
+                for (auto const& l : doubles) {
+                    auto const got = readNumber(o.settings, l.key, l.lo, l.hi, false, d);
+                    clamped += got == Got::Clamped;
+                    read += got == Got::Read && d == (atMax ? l.hi : l.lo);
+                }
+                for (auto const& l : floats) {
+                    auto const got = readFloat(o.settings, l.key, l.lo, l.hi, f);
+                    clamped += got == Got::Clamped;
+                    read += got == Got::Read && f == (atMax ? l.hi : l.lo);
+                }
+                CHECK(clamped == 0);
+                CHECK(read == static_cast<int>(std::size(ints) + std::size(doubles) + std::size(floats)));
+            }
+        }
+        // Why floats need their own read: the double 0.1 is under the float
+        // 0.1f, so a double compare calls the 0.1 minimum out of range.
+        auto const s = settingsFrom("{\"tenth\":0.1,\"two\":2,\"under\":0.09,\"over\":2.0001,\"huge\":1e300,"
+                                    "\"tiny\":-1e300,\"text\":\"0.5\",\"just\":" +
+                                    matjson::Value(shortFloat(std::nextafter(0.1f, 0.f))).dump() + "}");
+        double d = 0.0;
+        CHECK(readNumber(s, "tenth", 0.1f, 2.f, false, d) == Got::Clamped);
+        float f = -1.f;
+        CHECK(readFloat(s, "tenth", 0.1f, 2.f, f) == Got::Read && f == 0.1f);
+        CHECK(readFloat(s, "two", 0.1f, 2.f, f) == Got::Read && f == 2.f);
+        // Out of range still is, and is set to the nearest limit.
+        CHECK(readFloat(s, "under", 0.1f, 2.f, f) == Got::Clamped && f == 0.1f);
+        CHECK(readFloat(s, "over", 0.1f, 2.f, f) == Got::Clamped && f == 2.f);
+        CHECK(readFloat(s, "just", 0.1f, 2.f, f) == Got::Clamped && f == 0.1f);
+        CHECK(readFloat(s, "huge", 0.1f, 2.f, f) == Got::Clamped && f == 2.f);
+        CHECK(readFloat(s, "tiny", 0.1f, 2.f, f) == Got::Clamped && f == 0.1f);
+        f = -1.f;
+        CHECK(readFloat(s, "text", 0.1f, 2.f, f) == Got::Unreadable && f == -1.f);
+        CHECK(readFloat(s, "missing", 0.1f, 2.f, f) == Got::Missing && f == -1.f);
     }
 
     // Floats written short: the defaults the menu has (shim.hpp), and the

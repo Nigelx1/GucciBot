@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-f (JSON a player hands the mod can't crash the game anymore)"
+    "2026-11-29-g (Calculate import: settings at their limits aren't called out of range, and a paste's confirm gives safe advice)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
