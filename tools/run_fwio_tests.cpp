@@ -7,6 +7,7 @@
 #include "analysis/ac/fw_import_rules.hpp"
 
 #include <cfloat>
+#include <chrono>
 #include <iterator>
 #include <cstdio>
 #include <random>
@@ -274,6 +275,139 @@ int main() {
         f = -1.f;
         CHECK(readFloat(s, "text", 0.1f, 2.f, f) == Got::Unreadable && f == -1.f);
         CHECK(readFloat(s, "missing", 0.1f, 2.f, f) == Got::Missing && f == -1.f);
+    }
+
+    // Advanced's speed and debug settings stay on the device, both ways: the
+    // export doesn't write the keys localOnly names and an import doesn't read
+    // them (left as they are, not counted as changed); countLocalOnly counts
+    // them for the note. Neither copies the settings: a copy took time that
+    // grows with the square of the keys.
+    {
+        cases++;
+        // Every key exportText writes (fw_settings_store.cpp's tables, the
+        // bands and Default Look's two).
+        char const* const keys[] = {
+            "fwac_enabled", "fwac_subframe_probe", "fwac_cbf_whole_markers", "fwac_cbf_tick_ground",
+            "fwac_lstar_use_nerve", "fwac_lstar_use_fatigue", "fwac_lstar_use_cps", "fwac_subframe_bisect",
+            "fwac_fast_subtick", "fwac_subframe_all", "fwac_joint_setup_sweep", "fwac_entry_sweep",
+            "fwac_show_setup_range", "fwac_mark_setup_varying", "fwac_setup_hold_modes", "fwac_show_hz",
+            "fwac_analysis_visuals", "fwac_lock_camera", "fwac_hide_spawn", "fwac_leg_trail", "fwac_adaptive_budget",
+            "fwac_full_range_sweep", "fwac_check_past_next", "fwac_two_player_fixes2", "fwac_ship_steering",
+            "fwac_subtick_off_tick_edges", "fwac_steer_subtick_merge", "fwac_test_ship_releases",
+            "fwac_test_all_releases", "fwac_orb_aware_skip", "fwac_verbose", "fwac_analysis_overlay",
+            "fwac_state_player_diff", "fwac_show_markers", "fwac_show_desynced", "fwac_show_timing", "fwac_show_hud",
+            "fwac_play_sounds", "fwac_circle_skin", "fwac_lstar_enabled", "fwac_lstar_hud", "fwac_dependent_search",
+            "fwac_suggest", "fwac_turbo", "fwac_label_releases", "fwac_algorithm", "fwac_sweep_range",
+            "fwac_max_window", "fwac_max_frames", "fwac_slack", "fwac_recovery_range", "fwac_steer_reaction",
+            "fwac_cbf_readout_threshold", "fwac_subframe_scan_percent", "fwac_tight_threshold", "fwac_budget_ms",
+            "fwac_budget_share", "fwac_max_budget_ms", "fwac_step_batch", "fwac_subframe_decimals",
+            "fwac_turbo_budget_ms", "fwac_label_window", "fwac_label_test_count", "fwac_suggest_below",
+            "fwac_suggest_z", "fwac_time_cap", "fwac_cbf_input_hz", "fwac_lstar_respawn", "fwac_lstar_target",
+            "fwac_lstar_nerve", "fwac_lstar_fatigue", "fwac_lstar_cps", "fwac_sound_volume", "fwac_marker_radius",
+            "fwac_marker_scale", "fwac_circle_dot", "fwac_circle_per_frame", "fwac_circle_max", "fwac_hud_scale",
+            "fwac_lstar_hud_scale", "fwac_label_cbf", "fwac_ring_width", "fwac_tiers", "fw_default_look",
+            "fw_default_look_bells"};
+        auto all = matjson::Value::object();
+        int n = 0;
+        for (char const* k : keys)
+            all[k] = n++;
+        // The reviewer's four, and the rest of the card's Speed and Debug.
+        for (char const* k : {"fwac_turbo_budget_ms", "fwac_step_batch", "fwac_verbose", "fwac_state_player_diff",
+                              "fwac_turbo", "fwac_adaptive_budget", "fwac_budget_share", "fwac_max_budget_ms",
+                              "fwac_budget_ms", "fwac_time_cap", "fwac_analysis_overlay"})
+            CHECK(localOnly(k));
+        // The card's other settings travel: what the screen does during a run
+        // and the Experimental counting rules.
+        for (char const* k : {"fwac_analysis_visuals", "fwac_lock_camera", "fwac_hide_spawn", "fwac_leg_trail",
+                              "fwac_check_past_next", "fwac_subtick_off_tick_edges", "fwac_steer_subtick_merge",
+                              "fwac_two_player_fixes2", "fwac_enabled", "fwac_slack", "fwac_tiers"})
+            CHECK(!localOnly(k));
+        // Each key on the list is a real one (a typo would keep nothing back).
+        for (char const* k : kLocalOnly)
+            CHECK(all.contains(k));
+
+        // Out: exportText skips exactly these 11 of its keys.
+        int skipped = 0;
+        for (char const* k : keys)
+            skipped += localOnly(k);
+        CHECK(skipped == static_cast<int>(std::size(kLocalOnly)));
+        CHECK(countLocalOnly(all) == static_cast<int>(std::size(kLocalOnly)));
+
+        // In: a text that has them (an older 2.0.2 build wrote them) reads them
+        // as Missing, and the rest as before.
+        auto root = matjson::Value::object();
+        root["kind"] = kKind;
+        root["format"] = kFormat;
+        auto text = matjson::Value::object();
+        text["fwac_turbo"] = true;
+        text["fwac_turbo_budget_ms"] = 2000;
+        text["fwac_step_batch"] = 64;
+        text["fwac_verbose"] = true;
+        text["fwac_state_player_diff"] = true;
+        text["fwac_slack"] = 3;
+        text["fwac_lock_camera"] = true;
+        root["settings"] = text;
+        auto const o = open(root.dump(matjson::NO_INDENTATION));
+        CHECK(o.error == Error::None);
+        CHECK(countLocalOnly(o.settings) == 5);
+        // planImport skips the keys localOnly names and reads the rest.
+        int skippedIn = 0;
+        for (auto const& v : o.settings)
+            skippedIn += v.getKey() && localOnly(*v.getKey());
+        CHECK(skippedIn == 5);
+        double d = 7.0;
+        bool b = false;
+        CHECK(!localOnly("fwac_slack") && readNumber(o.settings, "fwac_slack", 0, 20, true, d) == Got::Read && d == 3.0);
+        CHECK(!localOnly("fwac_lock_camera") && readFlag(o.settings, "fwac_lock_camera", b) == Got::Read && b);
+        // Counted each time one is there; nothing else counts.
+        CHECK(countLocalOnly(settingsFrom("{\"fwac_verbose\":true,\"fwac_time_cap\":5}")) == 2);
+        CHECK(countLocalOnly(settingsFrom("{\"fwac_verbose\":true,\"fwac_verbose\":false,\"x\":1}")) == 2);
+        CHECK(countLocalOnly(settingsFrom("{\"fwac_slack\":3}")) == 0);
+        CHECK(countLocalOnly(settingsFrom("{}")) == 0);
+
+        // A pasted text of 130,000 short keys, just under the 1 MB limit (a
+        // second review): read the way planImport reads it (every setting's
+        // key looked up, the local-only count, a pass over every key for the
+        // unknown ones) in well under a second. The copy made with matjson's
+        // set() that this replaced took 50 s on a PC (2 s for 40,000 keys).
+        std::string big = "{\"kind\":\"Calculate settings\",\"format\":1,\"settings\":{";
+        char const sym[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        int made = 0;
+        for (int x = 0; x < 62 && made < 130000; ++x)
+            for (int y = 0; y < 62 && made < 130000; ++y)
+                for (int z = 0; z < 62 && made < 130000; ++z) {
+                    big += made ? ",\"" : "\"";
+                    big += sym[x];
+                    big += sym[y];
+                    big += sym[z];
+                    big += "\":0";
+                    made++;
+                }
+        big += "}}";
+        CHECK(big.size() <= kMaxText);
+        auto const t0 = std::chrono::steady_clock::now();
+        auto const pasted = open(big);
+        CHECK(pasted.error == Error::None && pasted.settings.size() == 130000);
+        int found = 0, unknown = 0;
+        for (char const* k : keys) {
+            if (localOnly(k))
+                continue;
+            found += readNumber(pasted.settings, k, 0, 1, false, d) != Got::Missing;
+            found += readFlag(pasted.settings, k, b) != Got::Missing;
+        }
+        CHECK(countLocalOnly(pasted.settings) == 0);
+        for (auto const& v : pasted.settings) {
+            auto const key = v.getKey();
+            bool known = false;
+            for (char const* k : keys)
+                known = known || *key == k;
+            unknown += !known;
+        }
+        auto const ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(found == 0 && unknown == 130000);
+        CHECK(ms < 4000);
+        std::printf("fwio: a pasted text of 130,000 keys read in %lld ms\n", static_cast<long long>(ms));
     }
 
     // Floats written short: the defaults the menu has (shim.hpp), and the

@@ -89,7 +89,9 @@ namespace gucci::fwstore {
     // Discord) or keep (a file), and back. It holds every key the tables in
     // fw_settings_store.cpp load and save, the bands as a list, and Default
     // Look's two switches (kept on GucciEngine, not here): everything the
-    // Calculate page saves. No mod name in it (the GBot disguise):
+    // Calculate page saves but the Advanced card's speed and debug settings
+    // (fwio::kLocalOnly), which stay on the device and which an import leaves
+    // as they are. No mod name in it (the GBot disguise):
     //
     //   {"kind": "Calculate settings", "format": 1, "version": "v2.0.2",
     //    "settings": {"fwac_enabled": true, ..., "fwac_tiers": [{...}, ...]}}
@@ -112,6 +114,7 @@ namespace gucci::fwstore {
         int unknown = 0;            // keys this version doesn't have: skipped
         int unreadable = 0;         // known keys with the wrong kind of value: left as they are
         int clamped = 0;            // numbers outside the limits: set to the nearest allowed value
+        int localOnly = 0;          // Advanced's speed and debug settings in the text: left as they are
         FrameWindowSettings next;   // every setting as it would be
         bool defaultLook = false;
         bool defaultLookBells = false;

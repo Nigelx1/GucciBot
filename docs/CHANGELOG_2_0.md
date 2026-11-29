@@ -14,7 +14,7 @@ A small patch to 2.0.1: three Calculate changes (share your Calculate settings, 
 
 ### New
 
-- **Share your Calculate settings.** A new **Import and export** card on the Calculate page takes every setting on the page, bands included. **Copy settings** puts them on the clipboard as text, to paste in Discord, and **Paste settings** reads that text back. **Export to file** saves them in the `calculate settings` folder in GucciBot's save folder, and **Import from file** reads a file like that back, or a `message.txt` from Discord. Paste and Import say how many settings would change and ask first; nothing changes until you press. Your own band sounds and pictures aren't in the text: share them as a sound pack. *The text's rules are checked by the offline tests; not tested in a game yet; not tested on a phone.*
+- **Share your Calculate settings.** A new **Import and export** card on the Calculate page takes the settings on the page, bands included (the speed and debug settings under Advanced stay on each device). **Copy settings** puts them on the clipboard as text, to paste in Discord, and **Paste settings** reads that text back. **Export to file** saves them in the `calculate settings` folder in GucciBot's save folder, and **Import from file** reads a file like that back, or a `message.txt` from Discord. Paste and Import say how many settings would change and ask first; nothing changes until you press. Your own band sounds and pictures aren't in the text: share them as a sound pack. *The text's rules are checked by the offline tests; not tested in a game yet; not tested on a phone.*
 
 ### Changed
 

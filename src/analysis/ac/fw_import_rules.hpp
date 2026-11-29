@@ -29,6 +29,49 @@ namespace gucci::fwio {
     // else that was on the clipboard.
     inline constexpr std::size_t kMaxText = std::size_t{1} << 20;
 
+    // The Advanced card's speed and debug settings stay on the device: they
+    // suit the computer they were set on (a fast PC's budgets make a slower
+    // one choppy) or are for finding bugs (Verbose log fills a log file), so
+    // a settings text leaves them out and an import leaves them as they are
+    // (found by an independent review). The card's other settings (what the
+    // screen does during a run, the Experimental counting rules) travel.
+    inline constexpr char const* kLocalOnly[] = {
+        // Speed
+        "fwac_turbo",
+        "fwac_turbo_budget_ms",
+        "fwac_adaptive_budget",
+        "fwac_budget_share",
+        "fwac_max_budget_ms",
+        "fwac_budget_ms",
+        "fwac_step_batch",
+        "fwac_time_cap",
+        // Debug
+        "fwac_verbose",
+        "fwac_analysis_overlay",
+        "fwac_state_player_diff",
+    };
+
+    inline bool localOnly(std::string_view key) {
+        for (char const* k : kLocalOnly)
+            if (key == k)
+                return true;
+        return false;
+    }
+
+    // How many times a settings object has one of the keys above (planImport
+    // counts them for its note). exportText doesn't write them and planImport
+    // doesn't read them; neither makes a copy without them. A copy made with
+    // matjson's set(), which looks through every key already in the object,
+    // takes time that grows with the square of the keys, and a pasted text
+    // under the 1 MB limit can hold 130,000 (found by an independent review).
+    inline int countLocalOnly(matjson::Value const& settings) {
+        int n = 0;
+        for (auto const& v : settings)
+            if (auto const key = v.getKey(); key && localOnly(*key))
+                n++;
+        return n;
+    }
+
     enum class Error {
         None,
         Empty,        // nothing but spaces

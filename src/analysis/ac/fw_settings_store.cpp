@@ -649,17 +649,24 @@ namespace gucci::fwstore {
         // live settings.
         FW fw = SLSettings::get()->frameWindow;
         clampAll(fw);
+        // Advanced's speed and debug settings (fwio::localOnly) stay on this
+        // device: not written.
         auto s = matjson::Value::object();
         for (auto const& f : kFlags)
-            s[f.key] = fw.*f.member;
+            if (!fwio::localOnly(f.key))
+                s[f.key] = fw.*f.member;
         for (auto const& f : kInts)
-            s[f.key] = static_cast<int64_t>(fw.*f.member);
+            if (!fwio::localOnly(f.key))
+                s[f.key] = static_cast<int64_t>(fw.*f.member);
         for (auto const& f : kInt64s)
-            s[f.key] = fw.*f.member;
+            if (!fwio::localOnly(f.key))
+                s[f.key] = fw.*f.member;
         for (auto const& f : kDoubles)
-            s[f.key] = fw.*f.member;
+            if (!fwio::localOnly(f.key))
+                s[f.key] = fw.*f.member;
         for (auto const& f : kFloats)
-            s[f.key] = floatJson(fw.*f.member);
+            if (!fwio::localOnly(f.key))
+                s[f.key] = floatJson(fw.*f.member);
         auto* gb = GucciEngine::get();
         s[kDefaultLookKey] = gb->fwDefaultLook;
         s[kDefaultLookBellsKey] = gb->fwDefaultLookBells;
@@ -692,7 +699,12 @@ namespace gucci::fwstore {
             p.error = opened.error;
             return p;
         }
+        // Advanced's speed and debug settings (fwio::localOnly) stay as this
+        // device has them: they aren't read from the text, so they aren't
+        // changed or counted, and the note says how many the text had. Read in
+        // place, never copied (fwio::countLocalOnly says why).
         auto const& s = opened.settings;
+        p.localOnly = fwio::countLocalOnly(s);
 
         // Counts what reading one setting found; true when it has a value.
         auto took = [&](fwio::Got got) {
@@ -705,17 +717,21 @@ namespace gucci::fwstore {
 
         double d = 0.0;
         for (auto const& f : kFlags)
-            took(fwio::readFlag(s, f.key, p.next.*f.member));
+            if (!fwio::localOnly(f.key))
+                took(fwio::readFlag(s, f.key, p.next.*f.member));
         for (auto const& f : kInts)
-            if (took(fwio::readNumber(s, f.key, f.lo, f.hi, true, d)))
+            if (!fwio::localOnly(f.key) && took(fwio::readNumber(s, f.key, f.lo, f.hi, true, d)))
                 p.next.*f.member = static_cast<int>(d);
         for (auto const& f : kInt64s)
-            if (took(fwio::readNumber(s, f.key, static_cast<double>(f.lo), static_cast<double>(f.hi), true, d)))
+            if (!fwio::localOnly(f.key) &&
+                took(fwio::readNumber(s, f.key, static_cast<double>(f.lo), static_cast<double>(f.hi), true, d)))
                 p.next.*f.member = static_cast<int64_t>(d);
         for (auto const& f : kDoubles)
-            if (took(fwio::readNumber(s, f.key, f.lo, f.hi, false, d)))
+            if (!fwio::localOnly(f.key) && took(fwio::readNumber(s, f.key, f.lo, f.hi, false, d)))
                 p.next.*f.member = d;
         for (auto const& f : kFloats) {
+            if (fwio::localOnly(f.key))
+                continue;
             // Against its limits as a float (fwio::readFloat): 0.1 in the
             // text is the 0.1f minimum itself, not under it.
             float v = 0.f;

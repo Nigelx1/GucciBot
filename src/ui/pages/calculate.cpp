@@ -1538,7 +1538,8 @@ namespace gucci::ui::pages {
 
         // ---- Import and export (GucciBot, 2026-11-29, Denis's ask)
         //
-        // Every setting on this page, bands included, as one text
+        // Every setting on this page but Advanced's speed and debug ones
+        // (fwio::kLocalOnly, which stay on the device), bands included, as one text
         // (fwstore::exportText): on the clipboard to share in Discord, or in a
         // file under calculate settings/ in the save folder, as Share my
         // windows and the band packs keep theirs. Reading one back works out
@@ -1575,6 +1576,8 @@ namespace gucci::ui::pages {
             if (p.clamped > 0)
                 out += fmt::format(" {} out of range {} set to the nearest value allowed.",
                                    plural(p.clamped, "number", "numbers"), p.clamped == 1 ? "is" : "are");
+            if (p.localOnly > 0)
+                out += " Advanced's speed and debug settings stay as they are on this device.";
             return out;
         }
 
@@ -1770,12 +1773,13 @@ namespace gucci::ui::pages {
             // the confirm where it can't be seen.
             if (!search::indexing())
                 takePickedSettings();
-            kit::BeginCard("Import and export", "Every setting on this page, bands included, as text to share in "
-                                                "Discord or keep in a file.");
+            kit::BeginCard("Import and export", "This page's settings, bands included, as text to share in Discord "
+                                                "or keep in a file. Advanced's speed and debug settings stay on this "
+                                                "device.");
             if (kit::Button("Copy settings")) {
                 int count = 0;
                 bool const ok = geode::utils::clipboard::write(fwstore::exportText(matjson::NO_INDENTATION, &count));
-                g_ioNote = ok ? fmt::format("Copied all {} settings, bands included.", count)
+                g_ioNote = ok ? fmt::format("Copied {} settings, bands included.", count)
                               : std::string("Couldn't write to the clipboard.");
                 g_ioTone = ok ? Tone::Muted : Tone::Bad;
             }
