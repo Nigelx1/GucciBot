@@ -232,17 +232,37 @@ SolarBot, JupiterBot and GBot have no BIG BRRRR; it comes back with any other th
 ## Credits
 
 - **Nigelx1** — creator and owner of GucciBot; every idea, every theme, every decision is his call
+
+### Code
+
 - **Claude** — wrote the code and this page. Essentially the whole codebase, not a euphemism.
-- **Juice** — designed the frame-window algorithm GucciBot ran on through 1.7 and the marker shapes in 1.8, and his Alignment-Independent method is back as Calculate's suggestion for suspicious clicks; lead co-tester, ran the mod into the ground on purpose finding the bugs nobody else caught
 - **anticroom** — 1.8's Calculate *is* anticroom's analyzer: a Silicate frame-window rewrite, ported in near-verbatim and now the whole feature. Sub-tick CBF recording and the render intro card are anticroom's work too. Before that, GucciBot's first outside pull request — a real 7-fix accuracy pass. Also one of ToastyReplay's own devs.
+
+### Betatesting Team
+
+- **Juice** — designed the frame-window algorithm GucciBot ran on through 1.7 and the marker shapes in 1.8, and his Alignment-Independent method is back as Calculate's suggestion for suspicious clicks; lead co-tester, ran the mod into the ground on purpose finding the bugs nobody else caught
+- **DenisGMD** — tests on Windows and Android, on both GD versions, and sent in many bug reports and suggestions
 - **dihmaster500** — tester, and asked for auto safe mode with its cheat indicator and for the Disable bot switch; his testing caught safe mode breaking start positions
+- **GWDdoS** — optimization help, and the codebase cleanup that got this repo public-ready; also built Astral
+- **khoa** — tests on iPhone; sent the crash log behind 2.0.1's Edit-exit crash fix, and screenshots of a Layout mode bug
+- **Joel** — tests on Android, and reported Calculate not running there, which led to a fix in 2.0.1
+- **Jack** — an admin of Nigel's Discord server
+- **Rylan** — an admin of Nigel's Discord server
+
+### Promo Help
+
 - **DashBlaze** — promo help
 - **Isaiah** — promo help
+
+### Source code used
+
 - **Absent** — Absense, another bot built on Silicate. Pathfinder's default engine is Absent's: Absense's pathfinder, with its look-ahead and its model of the level, ported in whole. The assistant server, Check Macro, Replace All, the respawn timer and the black orb autoclicker loop are Absent's ideas too, worked out again here from Absent's source
 - **Bogdaner09** — when a paid click-indicator mod turned out to be an exit scam, he's the one who started making the same thing free and open source ([github.com/Bogdaner09/mod](https://github.com/Bogdaner09/mod)), and GucciBot's Click Indicators are built around his. Vibecoded by his own admission, so credit's probably owed to whichever model wrote that too
-- **GWDdoS** — optimization help, and the codebase cleanup that got this repo public-ready; also built Astral
 - **ToastexGD** — built ToastyReplay, the project GucciBot actually started as and the reason there is a GucciBot at all. His renderer and FFmpeg pipeline carried this mod for most of its life; rendering now runs on Silicate's
 - **C0nscious** — implemented NaN GD's L* precision formula in C++ as [Frame Window Counter](https://github.com/hyper-5/frame-window-counter) (MIT), a mod named after NaN's video series; that implementation is the code that reached GucciBot
+
+---
+
 - **Gucci Mane** — he's the truth. Brrr.
 
 GucciBot is free software under the GNU General Public License v3.0, like Silicate, which it's built on.

@@ -197,20 +197,40 @@ There's a [contact page](https://guccibot.net/contact/) on the site with the sam
 ## Credits
 
 <details>
-<summary>Nigelx1, Claude, Juice, anticroom, dihmaster500, DashBlaze, Isaiah, Absent, Bogdaner09, GWDdoS, ToastexGD, C0nscious and Gucci Mane</summary>
+<summary>Nigelx1, Claude, anticroom, Juice, DenisGMD, dihmaster500, GWDdoS, khoa, Joel, Jack, Rylan, DashBlaze, Isaiah, Absent, Bogdaner09, ToastexGD, C0nscious and Gucci Mane</summary>
 
 - **Nigelx1** — creator and owner of GucciBot. Every idea, every theme, every decision is his call, down to the taste that keeps this from being a folder full of ternary chains.
+
+### Code
+
 - **Claude** (Anthropic) — wrote essentially the entire codebase across every session of this project, including this README. Not a euphemism, not "AI-assisted," just the actual author of the code — Nigel wants that said plainly.
-- **Juice** — designed the frame-window algorithm GucciBot ran on through 1.7, and the marker shapes in 1.8; his Alignment-Independent method is back as Calculate's suggestion for suspicious clicks. Lead co-tester, professional bug-finder.
 - **anticroom** — 1.8's Calculate *is* anticroom's analyzer: a rewrite of the frame-window system for Silicate, sent over as source and ported in near-verbatim to replace GucciBot's own. The headline feature of 1.8 is anticroom's work, and so are sub-tick CBF recording and the render intro card in 2.alpha.3. Before that came GucciBot's first outside pull request, a real 7-fix accuracy pass. Also one of ToastyReplay's own devs.
+
+### Betatesting Team
+
+- **Juice** — designed the frame-window algorithm GucciBot ran on through 1.7, and the marker shapes in 1.8; his Alignment-Independent method is back as Calculate's suggestion for suspicious clicks. Lead co-tester, professional bug-finder.
+- **DenisGMD** — tests on Windows and Android, on both GD versions, and sent in many bug reports and suggestions.
 - **dihmaster500** — tester. Asked for auto safe mode with its cheat indicator, and for the Disable bot switch, then tested safe mode hard enough to catch it breaking start positions before anyone else hit it.
+- **GWDdoS** — optimization help, and pushed for a real codebase cleanup (feature-folder reorg, a proper `.clang-format`, namespacing everything outside Geode's own hook classes) and was right about all of it. Also built Astral.
+- **khoa** — tests on iPhone; sent the crash log behind 2.0.1's Edit-exit crash fix, and screenshots of a Layout mode bug.
+- **Joel** — tests on Android, and reported Calculate not running there, which led to a fix in 2.0.1.
+- **Jack** — an admin of Nigel's Discord server.
+- **Rylan** — an admin of Nigel's Discord server.
+
+### Promo Help
+
 - **DashBlaze** — promo help.
 - **Isaiah** — promo help.
+
+### Source code used
+
 - **Absent** — Absense, another bot built on Silicate. Pathfinder's default engine is Absent's: Absense's pathfinder, with its look-ahead and its model of the level, ported in whole in 2.0.0-beta.2. The in-game assistant server, Check Macro, Replace All, the respawn timer and the black orb autoclicker loop came from reading Absent's source; that code is our own, the ideas are Absent's.
 - **Bogdaner09** — when a paid click-indicator mod turned out to be an exit scam, he's the one who started making the same thing free and open source ([github.com/Bogdaner09/mod](https://github.com/Bogdaner09/mod)). Nigel found it, and GucciBot's Click Indicators are built around his. Vibecoded by his own admission, so credit's probably owed elsewhere too.
-- **GWDdoS** — optimization help, and pushed for a real codebase cleanup (feature-folder reorg, a proper `.clang-format`, namespacing everything outside Geode's own hook classes) and was right about all of it. Also built Astral.
 - **ToastexGD** — built ToastyReplay, the project this actually started as, and the reason there is a GucciBot at all. His renderer and FFmpeg pipeline carried the mod for most of its life. Rendering now runs on Silicate's renderer instead; his was retired in 2.0 after being left unreachable by an earlier port, and the history is his either way.
 - **C0nscious** — implemented NaN GD's L* precision formula in C++ as [Frame Window Counter](https://github.com/hyper-5/frame-window-counter) (MIT), a mod named after NaN's video series. That implementation is the code that reached GucciBot, via anticroom.
+
+---
+
 - **Gucci Mane** — he's the truth. Brrr.
 
 </details>

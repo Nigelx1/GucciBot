@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-25-b (8K lossless RGB renders no longer crash on the first frame: the readback buffer keeps a page of spare room for x264)"
+    "2026-11-29-a (the credits are in groups: Code, Betatesting Team, Promo Help and Source code used, with the whole beta team, on the Credits page, about.md and README)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

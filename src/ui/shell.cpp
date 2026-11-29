@@ -3672,29 +3672,42 @@ namespace gucci::ui {
             kit::BeginCard("Credits", nullptr);
             if (auto const& badge = themes::active().badge; !badge.empty())
                 kit::Chip(badge.c_str(), Tone::Accent);
+            // In groups, ranked by how much each helped GucciBot (Nigel,
+            // 2026-11-29): Nigelx1, then Code, the beta team, promo help and the
+            // source code used, with Gucci Mane under a line of his own at the
+            // end. The same people, lines and order as about.md, README and the
+            // site.
             struct Line {
+                const char* group;  // the heading above this name, the first of its group (else nullptr)
                 const char* who;
                 const char* what;
                 bool song = false;  // the name plays Juice's song (songName)
             };
             const Line lines[] = {
-                {"Nigelx1", "Creator and owner of GucciBot; every idea, every theme, every decision is his call."},
-                {"Claude", "Wrote the code. Essentially the whole codebase, not a euphemism."},
-                {"Juice", "Designed the frame-window algorithm GucciBot ran on through 1.7 and the marker shapes in 1.8, and his Alignment-Independent method is back as Calculate's suggestion; lead co-tester.", true},
-                {"anticroom", "Calculate is anticroom's analyzer, ported in near-verbatim; sub-tick CBF recording and the render intro card too."},
-                {"dihmaster500", "Tester; asked for auto safe mode and the Disable bot switch, and his testing "
-                                 "caught safe mode breaking start positions."},
-                {"DashBlaze", "Promo help."},
-                {"Isaiah", "Promo help."},
-                {"Absent", "Absense; the Pathfinder's default engine is Absent's."},
-                {"Bogdaner09", "Made click indicators free and open source after a paid one turned out to be an exit "
-                               "scam; ours are built around his."},
-                {"GWDdoS", "Optimization help, and the cleanup that got the repo public-ready; also built Astral."},
-                {"ToastexGD", "Built ToastyReplay, the project GucciBot started as."},
-                {"C0nscious", "Implemented NaN GD's L* formula as Frame Window Counter (MIT)."},
-                {"Gucci Mane", "He's the truth. Brrr."},
+                {nullptr, "Nigelx1", "Creator and owner of GucciBot; every idea, every theme, every decision is his call."},
+                {"Code", "Claude", "Wrote the code. Essentially the whole codebase, not a euphemism."},
+                {nullptr, "anticroom", "Calculate is anticroom's analyzer, ported in near-verbatim; sub-tick CBF recording and the render intro card too."},
+                {"Betatesting Team", "Juice", "Designed the frame-window algorithm GucciBot ran on through 1.7 and the marker shapes in 1.8, and his Alignment-Independent method is back as Calculate's suggestion; lead co-tester.", true},
+                {nullptr, "DenisGMD", "Tests on Windows and Android, on both GD versions, and sent in many bug reports "
+                                      "and suggestions."},
+                {nullptr, "dihmaster500", "Tester; asked for auto safe mode and the Disable bot switch, and his testing "
+                                          "caught safe mode breaking start positions."},
+                {nullptr, "GWDdoS", "Optimization help, and the cleanup that got the repo public-ready; also built Astral."},
+                {nullptr, "khoa", "Tests on iPhone; sent the crash log behind 2.0.1's Edit-exit crash fix, and screenshots "
+                                  "of a Layout mode bug."},
+                {nullptr, "Joel", "Tests on Android, and reported Calculate not running there, which led to a fix in "
+                                  "2.0.1."},
+                {nullptr, "Jack", "An admin of Nigel's Discord server."},
+                {nullptr, "Rylan", "An admin of Nigel's Discord server."},
+                {"Promo Help", "DashBlaze", "Promo help."},
+                {nullptr, "Isaiah", "Promo help."},
+                {"Source code used", "Absent", "Absense; the Pathfinder's default engine is Absent's."},
+                {nullptr, "Bogdaner09", "Made click indicators free and open source after a paid one turned out to be an "
+                                        "exit scam; ours are built around his."},
+                {nullptr, "ToastexGD", "Built ToastyReplay, the project GucciBot started as."},
+                {nullptr, "C0nscious", "Implemented NaN GD's L* formula as Frame Window Counter (MIT)."},
             };
-            for (auto const& l : lines) {
+            auto const credit = [](Line const& l) {
                 {
                     UseFont f(Font::Strong);
                     ImVec2 const at = ImGui::GetCursorScreenPos();
@@ -3704,7 +3717,15 @@ namespace gucci::ui {
                 }
                 kit::Hint(l.what);
                 kit::Gap(0.25f);
+            };
+            for (auto const& l : lines) {
+                if (l.group)
+                    kit::Section(l.group);
+                credit(l);
             }
+            // Gucci Mane isn't one of the last group's: a line sets him apart.
+            kit::Divider();
+            credit({nullptr, "Gucci Mane", "He's the truth. Brrr."});
             kit::Hint("GucciBot is free software under the GNU General Public License v3.0.");
             kit::EndCard();
         }
