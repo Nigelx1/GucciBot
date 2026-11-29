@@ -8,6 +8,7 @@
 #include "analysis/ac/fw_settings_store.hpp"
 #include "analysis/ac/sound.hpp"
 #include "core/GucciBot.hpp"
+#include "tools/band_path.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/share_bundle.hpp"
 #include "ui/ui.hpp"
@@ -179,12 +180,15 @@ namespace gucci::ui::bandfiles {
         }
 
         // A band's sound as given: as is when absolute, else the config
-        // folder, then the resources (FrameWindowSound::play's rule).
+        // folder, then the resources (FrameWindowSound::play's rule). Never
+        // a network or device path (play's rule too).
         struct Found {
             fs::path file;
             bool bundled = false;  // in the mod's resources
         };
         std::optional<Found> findSound(std::string const& given) {
+            if (gucci::bandpath::networkOrDevice(given))
+                return std::nullopt;
             fs::path p = u8path(given);
             std::error_code ec;
             if (p.is_absolute())
@@ -522,6 +526,12 @@ namespace gucci::ui::bandfiles {
             if (t.audioPath.empty()) {
                 b["default"] = true;
             } else {
+                if (gucci::bandpath::networkOrDevice(t.audioPath)) {
+                    r.note = fmt::format("{}'s sound ({}) is a network or device path, which the mod never opens, "
+                                         "so the pack wasn't made.",
+                                         bandName(t, i), t.audioPath);
+                    return r;
+                }
                 auto const found = findSound(t.audioPath);
                 if (!found) {
                     r.note = fmt::format("{}'s sound ({}) isn't there, so the pack wasn't made.", bandName(t, i),

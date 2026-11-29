@@ -3,9 +3,11 @@
 // GucciBot (2026-11-29): the rules Calculate's settings import reads a text
 // by (fwstore::exportText and planImport, fw_settings_store.cpp), apart from
 // the settings themselves, so the offline tests check them
-// (tools/run_fwio_tests.cpp). Only matjson, the standard library and the
-// check in front of matjson::parse (tools/json_parse.hpp) here.
+// (tools/run_fwio_tests.cpp). Only matjson, the standard library, the
+// check in front of matjson::parse (tools/json_parse.hpp) and the text and
+// file name checks (tools/utf8.hpp, tools/band_path.hpp) here.
 
+#include "tools/band_path.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/utf8.hpp"
 
@@ -214,9 +216,28 @@ namespace gucci::fwio {
     // path made from text that isn't UTF-8 throws and closes the game (found
     // by an independent review: JSON's escape for half of a surrogate pair is
     // enough, see tools/utf8.hpp). Empty is what a band without one has: the
-    // Bells, the shape, the window as its label.
+    // Bells, the shape, the window as its label. (A settings text's sound
+    // and picture go through bandFile, which checks this too.)
     inline std::string bandText(std::string s) {
         return utf8::valid(s) ? s : std::string();
+    }
+
+    // A band's sound or picture as loadTiers reads it from a settings text:
+    // named as a text names it (bandpath::sharedName: a bell an older build
+    // saved as a full path into the save folder's fw_assets is the bell's own
+    // name, fw_1.wav), then kept only when it names a file in the mod's own
+    // folders (bandpath::inModFolders: bands/x.ogg, a sound pack's
+    // bands/<pack>/x.ogg, a file the mod comes with), else empty, as a band
+    // without one. The text can be anyone's, and a path in it was opened as
+    // it was: a network one (\\host\share\a.png) connected to that computer
+    // on Windows each time a marker was drawn or a sound played (found by an
+    // independent review; tools/band_path.hpp says what that hands over).
+    // saved.json's are the player's own and keep any path the band editor
+    // took (bandText), but the mod never opens a network one
+    // (bandpath::networkOrDevice, where each file is opened).
+    inline std::string bandFile(std::string s) {
+        s = bandpath::sharedName(s);
+        return bandpath::inModFolders(s) ? s : std::string();
     }
 
     // A float as the shortest decimal that reads back as the same float

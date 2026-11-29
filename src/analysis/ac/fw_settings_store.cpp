@@ -6,6 +6,7 @@
 
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/ac/lstar.hpp"
+#include "tools/band_path.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/utf8.hpp"
 
@@ -309,17 +310,48 @@ namespace gucci::fwstore {
             }
         }
 
-        // maxBands: a settings text's bands are fwio::kMaxBands at most
-        // (planImport); saved.json's have no limit, so bands made in the menu
-        // before there was one stay.
-        bool loadTiers(std::string const& text, std::vector<FrameWindowTier>& out,
-                       std::size_t maxBands = static_cast<std::size_t>(-1)) {
+        // The bands with each sound and picture named as a settings text
+        // names them (bandpath::sharedName): a bell an older build saved as a
+        // full path into the save folder's fw_assets goes by its own name
+        // (fw_1.wav), which an import keeps. exportText writes the bands so,
+        // and planImport compares them so.
+        std::vector<FrameWindowTier> sharedNames(std::vector<FrameWindowTier> tiers) {
+            for (auto& t : tiers) {
+                t.audioPath = bandpath::sharedName(t.audioPath);
+                t.imagePath = bandpath::sharedName(t.imagePath);
+            }
+            return tiers;
+        }
+
+        // Where loadTiers' bands come from. Saved: saved.json (and
+        // gucci_test_set), the player's own bands as the menu saved them.
+        // Text: a settings text (planImport: Paste settings, Import from
+        // file), which can be anyone's.
+        enum class From { Saved, Text };
+
+        // A settings text's bands are fwio::kMaxBands at most, and a band's
+        // sound or picture from one is kept only when it's a file in the
+        // mod's own folders (fwio::bandFile; a bell an older build saved as a
+        // full path into fw_assets comes in as its own name, fw_1.wav).
+        // saved.json's have no limit, so bands made in the menu before there
+        // was one stay, and keep any path the band editor took (the mod still
+        // never opens a network one: bandpath::networkOrDevice, where each
+        // file is opened).
+        bool loadTiers(std::string const& text, std::vector<FrameWindowTier>& out, From from = From::Saved) {
             // Checked first (fwio::bandList, through json_parse.hpp): the
             // bands of a pasted settings text can come as a string of JSON
             // (planImport), a player's text.
-            auto const list = fwio::bandList(text, maxBands);
+            auto const list =
+                fwio::bandList(text, from == From::Text ? fwio::kMaxBands : static_cast<std::size_t>(-1));
             if (!list)
                 return false;
+            // A sound's or a picture's file name: empty unless it's UTF-8
+            // (fwio::bandText: it becomes a file path), and from a settings
+            // text named as a text names it, then empty unless it's a file in
+            // the mod's own folders (fwio::bandFile).
+            auto const fileName = [from](std::string s) {
+                return from == From::Text ? fwio::bandFile(std::move(s)) : fwio::bandText(std::move(s));
+            };
             auto const& root = *list;
 
             FrameWindowTier const def;
@@ -335,10 +367,10 @@ namespace gucci::fwstore {
                 // numbers, those and decimal edges both come back.
                 t.minWindow = static_cast<float>(jreal(j, "min", def.minWindow));
                 t.maxWindow = static_cast<float>(jreal(j, "max", def.maxWindow));
-                // Each string empty unless it's UTF-8 (fwio::bandText: the
-                // sound and the picture become file paths).
+                // Each string empty unless it's UTF-8 (fwio::bandText); the
+                // sound and the picture by fileName's rule.
                 t.text = fwio::bandText(jstr(j, "text", ""));
-                t.audioPath = fwio::bandText(jstr(j, "audio", ""));
+                t.audioPath = fileName(jstr(j, "audio", ""));
                 t.showInHud = jbool(j, "hud", true);
                 t.style.shape = static_cast<gbshape::Shape>(jint(j, "shape", static_cast<int>(def.style.shape)));
                 t.style.fill = static_cast<gbshape::Fill>(jint(j, "fill", static_cast<int>(def.style.fill)));
@@ -351,7 +383,7 @@ namespace gucci::fwstore {
                 t.color[1] = static_cast<float>(jreal(j, "g", 1.0));
                 t.color[2] = static_cast<float>(jreal(j, "b", 1.0));
                 t.color[3] = static_cast<float>(jreal(j, "a", 1.0));
-                t.imagePath = fwio::bandText(jstr(j, "image", ""));
+                t.imagePath = fileName(jstr(j, "image", ""));
                 t.pulseMarker = jbool(j, "pulsemarker", def.pulseMarker);
                 t.pulseText = jbool(j, "pulsetext", def.pulseText);
                 t.pulseScale = static_cast<float>(jreal(j, "pulsescale", def.pulseScale));
@@ -681,8 +713,11 @@ namespace gucci::fwstore {
         s[kDefaultLookKey] = gb->fwDefaultLook;
         s[kDefaultLookBellsKey] = gb->fwDefaultLookBells;
         // The bands as they're saved (dumpTiers, which loadTiers reads), as
-        // a list rather than one string.
-        auto bands = matjson::parse(dumpTiers(fw.tiers)).unwrapOr(matjson::Value::array());
+        // a list rather than one string, with their files named as a text
+        // names them (sharedNames: a bell saved as a full path into
+        // fw_assets is written as fw_1.wav, without the folder and the
+        // player's user name in it).
+        auto bands = matjson::parse(dumpTiers(sharedNames(fw.tiers))).unwrapOr(matjson::Value::array());
         shortenBandFloats(bands);
         s[kTiersKey] = std::move(bands);
         if (count)
@@ -759,7 +794,7 @@ namespace gucci::fwstore {
                                       : v.isString()                           ? v.asString().unwrapOr("")
                                                                                : std::string();
             std::vector<FrameWindowTier> tiers;
-            if (!bands.empty() && loadTiers(bands, tiers, fwio::kMaxBands))
+            if (!bands.empty() && loadTiers(bands, tiers, From::Text))
                 p.next.tiers = std::move(tiers);
             else
                 p.unreadable++;
@@ -782,9 +817,15 @@ namespace gucci::fwstore {
             p.changed += p.next.*f.member != cur.*f.member;
         for (auto const& f : kFloats)
             p.changed += p.next.*f.member != cur.*f.member;
-        if (dumpTiers(p.next.tiers) != dumpTiers(cur.tiers)) {
+        // The bands compared with their files named as a text names them
+        // (sharedNames), so on a save whose bells are full paths into
+        // fw_assets, Copy settings then Paste settings still changes nothing.
+        // Bands that are the same that way stay as the player has them.
+        if (dumpTiers(sharedNames(p.next.tiers)) != dumpTiers(sharedNames(cur.tiers))) {
             p.changed++;
             p.bandsChanged = true;
+        } else {
+            p.next.tiers = cur.tiers;
         }
         p.changed += p.defaultLook != gb->fwDefaultLook;
         p.changed += p.defaultLookBells != gb->fwDefaultLookBells;

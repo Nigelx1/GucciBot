@@ -3,18 +3,24 @@
 // file accept and refuse (empty, not JSON, other JSON, too long), how one
 // setting is read (a missing key keeps its value, the wrong kind of value is
 // refused, a number outside the limits is clamped, a whole-number setting
-// refuses 5.5), floats written short that read back as the same float, and a
-// band's text, sound and picture emptied when they aren't UTF-8 (tools/utf8.hpp).
+// refuses 5.5), floats written short that read back as the same float, a
+// band's text, sound and picture emptied when they aren't UTF-8 (tools/utf8.hpp),
+// and a settings text's band sound or picture kept only when it names a file
+// in the mod's own folders, never a network path, with a bell an older build
+// saved as a full path into fw_assets named by its own name (tools/band_path.hpp).
 #include "analysis/ac/fw_import_rules.hpp"
 
+#include <algorithm>
 #include <cfloat>
 #include <chrono>
 #include <filesystem>
 #include <iterator>
 #include <cstdio>
+#include <optional>
 #include <random>
 #include <string>
 #include <system_error>
+#include <vector>
 
 using namespace gucci::fwio;
 
@@ -612,6 +618,324 @@ int main() {
             label += "ok \xF0\x9F\x8E\xAF ";
         gucci::utf8::cut(label, kMaxBandLabel);
         CHECK(label.size() <= kMaxBandLabel && label.size() + 4 > kMaxBandLabel && gucci::utf8::valid(label));
+    }
+
+    // A band's sound and picture from a settings text (loadTiers reads each
+    // through bandFile): kept only when it names a file in the mod's own
+    // folders (tools/band_path.hpp). An independent review found that a
+    // pasted text could name any path, a network one included, and on
+    // Windows the mod opened \\host\share\a.png as it was, each time a marker
+    // was drawn or a sound played. And networkOrDevice, which the mod checks
+    // before it opens any band's file, whatever saved.json says.
+    {
+        cases++;
+        using gucci::bandpath::inModFolders;
+        using gucci::bandpath::networkOrDevice;
+        // Left out of an import: network and device paths in both slash styles
+        // (and mixed), drives (C:\x, C:x), the root of a drive or a phone, a
+        // climb out of the folder, names Windows opens as something else
+        // (devices, a dot or a space at the end), empty names between
+        // slashes, control characters, a NUL, text that isn't UTF-8, and a
+        // name far longer than any file's.
+        std::vector<std::string> const refused = {
+            "\\\\host\\share\\a.png", "//host/share/a.png", "\\/host/share/a.png", "/\\host\\share\\a.png",
+            "\\\\host\\share", "\\\\host", "\\\\", "//", "\\\\?\\UNC\\host\\share\\a.png", "//?/UNC/host/share/a.png",
+            "\\\\.\\UNC\\host\\share\\a.png", "\\\\?\\GLOBALROOT\\Device\\Mup\\host\\share\\a.png", "\\\\?\\C:\\x.png",
+            "\\\\.\\COM1", "\\\\.\\pipe\\x", "\\??\\UNC\\host\\share\\a.png", "/??/UNC/host/share/a.png", "\\??\\C:\\x",
+            "C:\\x", "C:\\Users\\x\\fw_1.wav", "C:/x.png", "C:x", "c:x.ogg", "Z:\\share\\a.ogg", "C:", "/etc/x",
+            "/x.png", "\\x.png", "/storage/emulated/0/a.ogg", "../x", "..\\x", "..", ".", "...", "bands/../../x",
+            "bands\\..\\..\\x", "bands/..", "bands/./x.png", "bands/.../x.png", "bands/.. /x.png", "bands/ ../x.png",
+            ".hidden.png", "bands/", "bands//x.png", "bands\\\\x.png", "bands/x.png.", "bands/x.png ", " x.png",
+            "bands/x.png:stream", "x.png::$DATA", "CON", "con.ogg", "NUL", "nul .png", "bands/NUL.png", "AUX.mp3",
+            "PRN", "COM1", "COM1.wav", "com9.ogg", "COM0", "lpt1.png", "LPT0.png", "COM\xC2\xB9.ogg", "LPT\xC2\xB3",
+            "CONIN$", "conout$.png", "bands/CON/x.png", "CON.", std::string("a\0b.png", 7),
+            std::string("..\0x.png", 8), "a\tb.png", "x\x7F.png", "bands/\n.png", "\xED\xB0\x80", "Vid\xE9o.ogg",
+            "bands/\xED\xB0\x80.png", std::string(1021, 'a') + ".ogg"};
+        for (auto const& t : refused) {
+            CHECK(!inModFolders(t));
+            CHECK(bandFile(t).empty());
+        }
+        // Kept: what the mod writes and offers (Choose a sound and Import
+        // folder: bands/x; a sound pack: bands/<pack>/x; All Brrr's and the
+        // bells' bundled names; the clips for each window), names in other
+        // languages, either slash between folders, and names that only look
+        // like a device's.
+        std::vector<std::string> const kept = {
+            "fw_default.mp3", "fw_1.wav", "fw_5_6.wav", "fw_9_12.wav", "3f SFX.mp3", "bands/ding.ogg", "bands/x.png",
+            "bands/My Pack/ding (2).ogg", "bands/My Pack (2)/a.wav", "bands\\My Pack\\ding.ogg", "bands/Vid\xC3\xA9o.ogg",
+            "bands/\xE5\xAE\x8C\xE7\x92\xA7.png", "bands/\xF0\x9F\x8E\xAF.png", "fw_assets/star.png", "a.b.c.ogg",
+            "x.png", "CONSOLE.ogg", "console", "COM10.ogg", "comet.png", "nullish.png", "LPT.png", "auxiliary.wav",
+            "CON_1.ogg", "bands/a b/c d.ogg", std::string(1020, 'a') + ".ogg"};
+        for (auto const& t : kept) {
+            CHECK(inModFolders(t));
+            CHECK(bandFile(t) == t);
+        }
+        // No sound or picture stays none: the band's own default.
+        CHECK(bandFile("").empty());
+
+        // Never opened, whatever saved.json says: every root name a Windows
+        // path has but a drive's.
+        for (char const* t : {"\\\\host\\share\\a.png", "//host/share/a.png", "\\/host", "/\\host", "\\\\host", "\\\\",
+                              "//", "\\\\?\\UNC\\host\\share\\a.png", "//?/UNC/host/share", "\\\\.\\UNC\\host\\share",
+                              "\\\\?\\C:\\x.png", "\\\\.\\COM1", "\\??\\UNC\\host\\share\\a.png", "/??/x"})
+            CHECK(networkOrDevice(t));
+        // Still opened: the paths the band editor took before (a drive's, the
+        // root of a Mac's or a phone's), relative ones, and names that only
+        // start like one.
+        for (char const* t : {"", "C:\\Users\\x\\fw_1.wav", "C:/Users/x/a.png", "C:x.png", "Z:\\a.ogg", "\\x.png",
+                              "/x.png", "/storage/emulated/0/a.ogg", "/Users/x/a.png", "bands/x.png", "fw_default.mp3",
+                              "\\?x", "\\??x", "\\??", "?\\\\host", " \\\\host", "a\\\\host"})
+            CHECK(!networkOrDevice(t));
+
+        // The review's texts, pasted: a band's sound and picture come out of
+        // matjson as the network path in either slash style, as a list and as
+        // the one string saved.json holds (planImport reads both), and
+        // bandFile leaves them out; a pack's file and a bundled name in the
+        // same text stay.
+        for (std::string const text : {
+                 std::string(R"({"kind":"Calculate settings","settings":{"fwac_tiers":[{"min":0,"max":999,)"
+                             R"("audio":"\\\\host\\share\\a.png","image":"\\\\host\\share\\a.png"}]}})"),
+                 std::string(R"({"kind":"Calculate settings","settings":{"fwac_tiers":[{"min":0,"max":999,)"
+                             R"("audio":"//host/share/a.png","image":"//host/share/a.png"}]}})"),
+                 std::string(R"({"kind":"Calculate settings","settings":{"fwac_tiers":)"
+                             R"("[{\"audio\":\"\\\\\\\\host\\\\share\\\\a.png\",\"image\":\"//host/share/a.png\"}]"}})"),
+             }) {
+            auto const o = open(text);
+            CHECK(o.error == Error::None);
+            auto const& v = o.settings["fwac_tiers"];
+            auto const list = v.isArray() ? std::optional<matjson::Value>(v)
+                                          : bandList(v.asString().unwrapOr(""), kMaxBands);
+            CHECK(list && list->size() == 1);
+            if (!list || list->size() != 1)
+                continue;
+            auto const audio = (*list)[0]["audio"].asString().unwrapOr("?");
+            auto const image = (*list)[0]["image"].asString().unwrapOr("?");
+            CHECK(audio == "\\\\host\\share\\a.png" || audio == "//host/share/a.png");
+            CHECK(image == "\\\\host\\share\\a.png" || image == "//host/share/a.png");
+            CHECK(networkOrDevice(audio) && networkOrDevice(image));
+            CHECK(bandFile(audio).empty() && bandFile(image).empty());
+        }
+        auto const own = open(R"({"kind":"Calculate settings","settings":{"fwac_tiers":[)"
+                              R"({"audio":"bands/My Pack/ding.ogg","image":"bands/x.png"},{"audio":"fw_default.mp3"}]}})");
+        CHECK(own.error == Error::None);
+        CHECK(bandFile(own.settings["fwac_tiers"][0]["audio"].asString().unwrapOr("?")) == "bands/My Pack/ding.ogg");
+        CHECK(bandFile(own.settings["fwac_tiers"][0]["image"].asString().unwrapOr("?")) == "bands/x.png");
+        CHECK(bandFile(own.settings["fwac_tiers"][1]["audio"].asString().unwrapOr("?")) == "fw_default.mp3");
+
+        // Every name above through a text and back: JSON keeps each one byte
+        // for byte, so the rule sees what the import reads.
+        {
+            auto bandsOut = matjson::Value::array();
+            for (auto const* group : {&refused, &kept})
+                for (auto const& t : *group) {
+                    auto b = matjson::Value::object();
+                    b["audio"] = t;
+                    bandsOut.push(b);
+                }
+            auto s = matjson::Value::object();
+            s["fwac_tiers"] = bandsOut;
+            auto root = matjson::Value::object();
+            root["kind"] = kKind;
+            root["format"] = kFormat;
+            root["settings"] = s;
+            auto const o = open(root.dump(matjson::NO_INDENTATION));
+            CHECK(o.error == Error::None);
+            auto const& back = o.settings["fwac_tiers"];
+            CHECK(back.isArray() && back.size() == refused.size() + kept.size());
+            std::size_t i = 0;
+            bool same = true, ruled = true;
+            for (auto const* group : {&refused, &kept})
+                for (auto const& t : *group) {
+                    auto const got = back[i++]["audio"].asString().unwrapOr("?");
+                    same = same && got == t;
+                    ruled = ruled && (bandFile(got) == t) == (group == &kept);
+                }
+            CHECK(same && ruled);
+        }
+
+#if defined(_WIN32)
+        // On Windows, in std::filesystem's own terms (it splits paths as
+        // Windows does, either slash): what the mod did before (any root name
+        // but a drive's makes a path absolute there, so each of these was
+        // opened as it was, and joined to a folder it's still itself), and
+        // that what inModFolders keeps has no root name (no drive, no \\host,
+        // no \\?\) and no root directory, no . or .., and stays inside the
+        // folder it's joined to; and that a path whose root name isn't a
+        // drive's is one networkOrDevice refuses. Then the same over 300,000
+        // random names made of the characters that matter.
+        auto pathOf = [](std::string const& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); };
+        CHECK(pathOf("\\\\host\\share\\a.png").is_absolute());
+        CHECK(pathOf("//host/share/a.png").is_absolute());
+        CHECK(pathOf("\\\\?\\UNC\\host\\share\\a.png").is_absolute());
+        CHECK(pathOf("\\\\host").is_absolute() && pathOf("\\??\\UNC\\host\\share").is_absolute());
+        CHECK((pathOf("C:\\cfg") / pathOf("\\\\host\\share\\a.png")).native() == L"\\\\host\\share\\a.png");
+        std::filesystem::path const folder = L"C:\\cfg\\nigelx1.guccibot";
+        auto inside = [&](std::filesystem::path const& p) {
+            if (p.has_root_name() || p.has_root_directory())
+                return false;
+            for (auto const& part : p)
+                if (part == L"." || part == L"..")
+                    return false;
+            std::wstring const joined = (folder / p).lexically_normal().native();
+            return joined.size() > folder.native().size() + 1 && joined.starts_with(folder.native() + L"\\");
+        };
+        auto driveOnly = [](std::filesystem::path const& p) {
+            auto const r = p.root_name().native();
+            return r.empty() || (r.size() == 2 && r[1] == L':');
+        };
+        for (auto const& t : kept)
+            CHECK(inside(pathOf(t)));
+        for (auto const& t : refused)
+            if (gucci::utf8::valid(t))
+                CHECK(driveOnly(pathOf(t)) || networkOrDevice(t));
+        std::mt19937 rng(20261129);
+        char const alphabet[] = {'a', 'b', '.', '.', ' ', '/', '\\', '/', '\\', ':', '?', 'C', 'O', 'N', 'u', 'l', '1', '$'};
+        std::uniform_int_distribution<int> len(0, 10), pick(0, static_cast<int>(sizeof alphabet) - 1);
+        int keptRandom = 0, badKept = 0, badRoot = 0;
+        for (int n = 0; n < 300000; n++) {
+            std::string s(static_cast<std::size_t>(len(rng)), ' ');
+            for (auto& c : s)
+                c = alphabet[pick(rng)];
+            auto const p = pathOf(s);
+            if (inModFolders(s)) {
+                keptRandom++;
+                badKept += !inside(p);
+            }
+            badRoot += !driveOnly(p) && !networkOrDevice(s);
+        }
+        CHECK(badKept == 0 && badRoot == 0 && keptRandom > 1000);
+        std::printf("fwio: 300000 random names: %d kept, %d kept that std::filesystem roots or climbs, %d with a "
+                    "network or device root not refused\n",
+                    keptRandom, badKept, badRoot);
+#endif
+    }
+
+    // The bells older builds saved as a full path into the save folder's
+    // fw_assets, in every band (every save on the PC this was written on
+    // has its 7 bands so): a settings text names each by its own name
+    // (sharedName: Copy settings writes it so, planImport compares the bands
+    // so), and an import keeps that name (bandFile). Found by an independent
+    // review: an import left those paths out, so on such a save Copy settings
+    // then Paste settings of unchanged settings emptied every band's sound.
+    {
+        cases++;
+        using gucci::bandpath::inModFolders;
+        using gucci::bandpath::kBells;
+        using gucci::bandpath::sharedName;
+        // The list is the mod's own: resources/fw_assets holds these wavs and
+        // no others (run from the repo root, as run_tests.bat does).
+        {
+            std::vector<std::string> found;
+            std::error_code ec;
+            for (std::filesystem::directory_iterator it("resources/fw_assets", ec), end; !ec && it != end;
+                 it.increment(ec))
+                if (it->path().extension() == ".wav")
+                    found.push_back(it->path().filename().string());
+            CHECK(!ec);
+            std::vector<std::string> bells(std::begin(kBells), std::end(kBells));
+            std::sort(found.begin(), found.end());
+            std::sort(bells.begin(), bells.end());
+            CHECK(found == bells);
+            if (found != bells)
+                std::printf("fwio: resources/fw_assets has %zu wavs, kBells %zu (run from the repo root)\n",
+                            found.size(), bells.size());
+        }
+        // Each bell in a save folder's fw_assets: on Windows as older builds
+        // wrote it (backslashes), with forward slashes and mixed; another
+        // drive; a Mac, an Android phone, an iPhone; the top of a drive.
+        std::vector<std::string> const folders = {
+            "C:\\Users\\Player\\AppData\\Local\\GeometryDash\\geode\\mods\\nigelx1.guccibot\\fw_assets\\",
+            "C:/Users/Player/AppData/Local/GeometryDash/geode/mods/nigelx1.guccibot/fw_assets/",
+            "C:\\Users\\Player\\AppData\\Local\\GeometryDash/geode/mods/nigelx1.guccibot\\fw_assets/",
+            "d:\\Games\\GD\\fw_assets\\",
+            "/Users/player/Library/Application Support/GeometryDash/geode/mods/nigelx1.guccibot/fw_assets/",
+            "/data/user/0/com.geode.launcher/files/save/geode/mods/nigelx1.guccibot/fw_assets/",
+            "/var/mobile/Containers/Data/Application/0A1B2C3D/Library/Application Support/GeometryDash/geode/mods/"
+            "nigelx1.guccibot/fw_assets/",
+            "\\fw_assets\\", "/fw_assets/", "C:\\fw_assets\\"};
+        for (std::string_view const bell : kBells) {
+            CHECK(inModFolders(bell));
+            CHECK(sharedName(bell) == bell && bandFile(std::string(bell)) == bell);
+            for (auto const& folder : folders) {
+                std::string const saved = folder + std::string(bell);
+                CHECK(sharedName(saved) == bell);
+                CHECK(bandFile(saved) == bell);
+            }
+        }
+        // Not a bell in a save folder's fw_assets, so as they are: another
+        // file in fw_assets or one only named like a bell, another folder,
+        // the letters in another case, a network or device path. These are
+        // full paths, so an import still leaves them out.
+        std::string const save = "C:\\Users\\Player\\AppData\\Local\\GeometryDash\\geode\\mods\\nigelx1.guccibot\\";
+        for (std::string const t : {
+                 save + "fw_assets\\star.png", save + "fw_assets\\fw_10.wav", save + "fw_assets\\fw_1.wav.bak",
+                 save + "fw_assets\\fw_1.wav ", save + "fw_assets\\fw_1.ogg", save + "fw_assets\\fw_5.wav",
+                 save + "fw_assets\\FW_1.WAV", save + "FW_ASSETS\\fw_1.wav", save + "fw_assets\\sub\\fw_1.wav",
+                 save + "fw_assets2\\fw_1.wav", save + "my_fw_assets\\fw_1.wav", save + "fw_assets \\fw_1.wav",
+                 save + "fw_assets\\", save + "fw_assets", save + "fw_1.wav", save + "fw_assets\\fw_1.wav\\",
+                 std::string("C:\\Users\\x\\fw_1.wav"), std::string("1:\\fw_assets\\fw_1.wav"),
+                 std::string("\\\\host\\share\\fw_assets\\fw_1.wav"), std::string("//host/share/fw_assets/fw_1.wav"),
+                 std::string("\\/host/fw_assets/fw_1.wav"), std::string("\\\\?\\C:\\GD\\fw_assets\\fw_1.wav"),
+                 std::string("\\\\.\\C:\\GD\\fw_assets\\fw_1.wav"), std::string("\\??\\C:\\GD\\fw_assets\\fw_1.wav"),
+                 std::string("/"), std::string("C:\\"), std::string("C:/")}) {
+            CHECK(sharedName(t) == t);
+            CHECK(bandFile(t).empty());
+        }
+        // And names that aren't full paths, so not a save folder's: as they
+        // are, which an import keeps or leaves out by inModFolders alone (a
+        // relative fw_assets is looked for in the config folder, then the
+        // resources, as it always was).
+        for (std::string const t : {"", "fw_default.mp3", "bands/fw_1.wav", "fw_assets/fw_1.wav", "fw_assets\\fw_9_12.wav",
+                                    "bands/My Pack/fw_assets/fw_1.wav", "C:fw_assets\\fw_1.wav"}) {
+            CHECK(sharedName(t) == t);
+            CHECK(bandFile(t) == (inModFolders(t) ? t : std::string()));
+        }
+
+        // Such a save's seven bands through Copy settings and Paste settings:
+        // saved.json's string as older builds wrote it, each band's files
+        // named as exportText names them (sharedName), the text read the way
+        // planImport reads it (open, bandList, bandFile), then compared as
+        // planImport compares (sharedName of the saved ones): the same, so
+        // nothing changes. The text has no folder in it, so no user name.
+        std::string savedBands = "[";
+        for (std::size_t i = 0; i < std::size(kBells); i++)
+            savedBands += std::string(i ? "," : "") + "{\"id\":" + std::to_string(i + 1) +
+                          ",\"text\":\"\",\"audio\":\"" + "C:\\\\Users\\\\Player\\\\AppData\\\\Local\\\\GeometryDash" +
+                          "\\\\geode\\\\mods\\\\nigelx1.guccibot\\\\fw_assets\\\\" + std::string(kBells[i]) +
+                          "\",\"image\":\"\"}";
+        savedBands += "]";
+        auto const saved = bandList(savedBands, static_cast<std::size_t>(-1));
+        CHECK(saved && saved->size() == std::size(kBells));
+        if (saved && saved->size() == std::size(kBells)) {
+            auto exported = matjson::Value::array();
+            for (auto const& b : *saved) {
+                auto e = b;
+                e["audio"] = sharedName(b["audio"].asString().unwrapOr("?"));
+                e["image"] = sharedName(b["image"].asString().unwrapOr("?"));
+                exported.push(e);
+            }
+            auto s = matjson::Value::object();
+            s["fwac_tiers"] = exported;
+            auto root = matjson::Value::object();
+            root["kind"] = kKind;
+            root["format"] = kFormat;
+            root["settings"] = s;
+            std::string const text = root.dump(4);
+            CHECK(text.find("Player") == std::string::npos && text.find("fw_assets") == std::string::npos);
+            auto const o = open(text);
+            CHECK(o.error == Error::None);
+            auto const list = bandList(o.settings["fwac_tiers"].dump(matjson::NO_INDENTATION), kMaxBands);
+            CHECK(list && list->size() == saved->size());
+            bool same = list && list->size() == saved->size();
+            for (std::size_t i = 0; same && i < saved->size(); i++) {
+                auto const audio = bandFile((*list)[i]["audio"].asString().unwrapOr("?"));
+                auto const image = bandFile((*list)[i]["image"].asString().unwrapOr("?"));
+                same = audio == std::string(kBells[i]) &&
+                       audio == sharedName((*saved)[i]["audio"].asString().unwrapOr("")) && image.empty() &&
+                       image == sharedName((*saved)[i]["image"].asString().unwrapOr(""));
+            }
+            CHECK(same);
+        }
     }
 
     if (fails) {

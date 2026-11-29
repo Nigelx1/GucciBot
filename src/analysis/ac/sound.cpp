@@ -1,5 +1,6 @@
 #include "sound.hpp"
 #include "core/geode_compat.hpp" // gucci::pathToString
+#include "tools/band_path.hpp"
 
 #include <filesystem>
 #include <vector>
@@ -23,6 +24,11 @@ bool FrameWindowSound::ensureChannelGroup(FMOD::System* sys) {
 
 void FrameWindowSound::play(std::string const& path, float volume) {
     if (path.empty()) return;
+    // GucciBot (2026-11-29): never a network or device path, whatever
+    // saved.json says: on Windows even checking that one exists connects to
+    // that computer (tools/band_path.hpp says what that hands over). Checked
+    // on the name itself, before any path is made from it.
+    if (gucci::bandpath::networkOrDevice(path)) return;
 
     auto* engine = FMODAudioEngine::sharedEngine();
     if (!engine || !engine->m_system) return;

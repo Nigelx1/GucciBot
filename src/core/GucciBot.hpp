@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-k (Calculate import: a settings text brings at most 256 bands, and labels are cut short)"
+    "2026-11-29-l (Calculate import: a band's sound or picture can only name a file in GucciBot's own folders)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

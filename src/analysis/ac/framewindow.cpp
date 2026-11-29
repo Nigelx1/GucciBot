@@ -2,6 +2,7 @@
 #include "core/geode_compat.hpp" // gucci::pathToString
 #include "core/GucciBot.hpp"
 #include "core/log_rotate.hpp"
+#include "tools/band_path.hpp"
 #include "tools/json_parse.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209: GD 2.2091's Ignore Damage (gdIgnoreDamage)
 #include "trailbuf/trailbuf.hpp"
@@ -8639,7 +8640,11 @@ cocos2d::CCNode* FrameWindowAnalyzer::markerContainer(PlayLayer* pl) {
 
 // A band image's file: as given when absolute, else the config folder, then
 // the resources -- the band sound's rule. Empty when it isn't there.
+// GucciBot (2026-11-29): and empty for a network or device path, whatever
+// saved.json says, before any path is made (FrameWindowSound::play says why).
 static std::string bandImageFile(std::string const& path) {
+    if (gucci::bandpath::networkOrDevice(path))
+        return {};
     std::filesystem::path p(std::u8string(path.begin(), path.end()));
     std::error_code ec;
     if (!p.is_absolute()) {
