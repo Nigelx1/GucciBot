@@ -5253,5 +5253,19 @@ $on_mod(Loaded) {
                     gucci::ui::g_assistantSuspended = true;
             }
         })
-        .draw([] { gucci::ui::frame(); });
+        .draw([] {
+            gucci::ui::frame();
+            // The menu's blend, set again before imgui-cocos draws (Denis, 2026-11-29:
+            // every glyph of the menu's font drew as a solid box). imgui-cocos sets it
+            // once, before this callback (gd-imgui-cocos src/backend.cpp, drawFrame).
+            // frame() runs Calculate's tick, which runs the game's scheduler, Geode's
+            // main-thread queue and every mod's scheduled code, and a cocos draw in there
+            // can leave cocos's premultiplied blend (GL_ONE, GL_ONE_MINUS_SRC_ALPHA).
+            // ccGLBlendFunc keeps cocos's state cache in step; the raw calls make sure GL
+            // itself has it. Never ccGLInvalidateStateCache here: it calls kmGLFreeAll,
+            // which frees the matrix stacks.
+            cocos2d::ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        });
 }

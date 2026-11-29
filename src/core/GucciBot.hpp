@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-o (Calculate import: a band's picture must be a picture and its sound a sound)"
+    "2026-11-29-p (The menu sets its own blend again right before it draws, so its text can't turn into solid boxes)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
