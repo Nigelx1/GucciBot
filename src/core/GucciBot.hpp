@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-h (Calculate import and export: Advanced's speed and debug settings stay on the device)"
+    "2026-11-29-i (Render presets: a preset file with thousands of settings in it is refused)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

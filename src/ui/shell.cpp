@@ -2861,6 +2861,17 @@ namespace gucci::ui {
             auto const parsed = gucci::jsonguard::parse(*text);
             if (!parsed || !parsed.unwrap().isObject())
                 return "That preset file isn't valid.";
+            // A preset holds the 40 or so render settings. One with far more is
+            // refused before any is set: setting each one looks through every
+            // saved setting, and each stays in saved.json, so a file of
+            // hundreds of thousands would freeze the game (found by a review).
+            constexpr std::size_t kMaxPresetKeys = 1000;
+            std::size_t renderKeys = 0;
+            for (auto const& v : parsed.unwrap())
+                if (auto const key = v.getKey(); key && key->rfind("render_", 0) == 0)
+                    renderKeys++;
+            if (renderKeys > kMaxPresetKeys)
+                return "That preset file isn't valid.";
             auto& saved = Mod::get()->getSaveContainer();
             for (auto const& v : parsed.unwrap()) {
                 auto const key = v.getKey();
