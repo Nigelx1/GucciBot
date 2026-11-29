@@ -12,7 +12,7 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(GucciBot VERSION 2.0.1 LANGUAGES CXX)
+project(GucciBot VERSION 2.0.2 LANGUAGES CXX)
 
 file(GLOB_RECURSE SOURCES src/*.cpp)
 
@@ -164,7 +164,7 @@ if (WIN32)
 endif()
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
-    MOD_VERSION="2.0.1"
+    MOD_VERSION="2.0.2"
     # The Geode major this file is built for (5 or 6, from the SDK's VERSION
     # file above): the Settings page's "for GD ... (Geode ...)" line
     # (src/core/gd_version.hpp buildLabel).

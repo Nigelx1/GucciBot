@@ -1,4 +1,4 @@
-# GucciBot 2.0.1
+# GucciBot 2.0.2
 
 > Frame perfect. Ice cold. Brrr.
 

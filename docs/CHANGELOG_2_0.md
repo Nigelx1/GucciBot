@@ -4,12 +4,28 @@
 
 ---
 
+## 2.0.2
+
+A small patch to 2.0.1: the Showcase render preset is truly lossless now, 8K lossless renders no longer crash, and the credits are in groups with the whole beta team. It's two files on one release, as before.
+
+### Fixes
+
+- **8K renders in lossless RGB no longer crash on the first frame.** In rgb24 and rgb0, the encoder works on each frame right where GucciBot read it back from the graphics card, and it reads a few bytes past the frame's last pixel. At 8K in rgb24 the frame filled that buffer exactly, so the read went past its end and crashed the game. Each buffer now has a little room to spare after the frame, and renders are as fast as before. *Tested by Nigel: an 8K Showcase render in GD 2.2091 on Windows ran without a crash.*
+
+### Changed
+
+- **The Showcase render preset is lossless RGB.** It now uses libx264rgb with rgb24 at `-qp 0`, so every pixel in the video is exactly what the game drew. Before, it used x264 in yuv444p at `-qp 0`, which is lossless only after the step from RGB to YUV, and that step rounds, so a pixel could be a shade off. The rest of the preset is the same: 8K at 60 FPS, FLAC in an .mp4. Some players, Windows' own among them, may not play it; VLC does. *Tested by Nigel: an 8K Showcase render in GD 2.2091 on Windows, checked by eye. A pixel-by-pixel check against the game's own frames hasn't been done yet.*
+- **The credits are in groups:** Code, Betatesting Team, Promo Help and Source code used, on the in-game Credits page, in README and in about.md. The whole beta team is there now: DenisGMD, khoa, Joel, Jack and Rylan are new. *Not tested in a game yet; not tested on a phone.*
+
+---
+
 ## 2.0.1
 
 A small update to 2.0: fixes, a few quick additions, and the GD 2.2091 file built for Geode 6.0.0, the first stable Geode 6. It's two files on one release, as 2.0 was.
 
 ### Fixes
 
+- **Practice mode on iPhone keeps your checkpoints (a stopgap).** On some iPhones, GD placed practice checkpoints in a way GucciBot didn't see, so every death started the recording over and the finished macro clicked too early. Off Windows, GucciBot now picks those checkpoints up itself. It isn't exact yet: on levels with moving parts, a macro recorded through those respawns can be a few ticks off around the moving objects, and rarely a checkpoint placed a split second before you die respawns you where you died (delete it and place another). For tight spots, record in normal mode. *Checked in a test game on Windows with the phone path forced on; not tested on an iPhone yet.*
 - **No more crash after an Edit exit on iPhone, iPad and Mac.** Taking a level to the editor with Edit (the pause menu's or the end screen's) skips GD's quit, so GucciBot's level overlays (the macro path, the trainers' ghosts, Practice Range) kept pointers to parts of the level that were already gone, and quitting the next level could crash. On Windows it didn't crash, but the next level lost those overlays. Now the overlays hold on to what they draw and make it again in the next level, and Edit exits run GucciBot's whole quit cleanup, as Silicate's do. *Checked in a test game on Windows; not tested on an Apple device yet.*
 - **The editor no longer opens frozen.** Pressing Edit while Calculate was running, or while it walked back to where you were, could leave the editor stuck in its fade. Leaving a level now stops Calculate's walk back. Frame advance now holds only a level, never the editor, so the editor's Save and Exit works with it on. *Checked in a test game.*
 - **Calculate on Android and Mac no longer stalls** during a run: the menu, the Calculate box and the count keep going. *Not tested on a device yet.*

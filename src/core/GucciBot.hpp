@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-a (the credits are in groups: Code, Betatesting Team, Promo Help and Source code used, with the whole beta team, on the Credits page, about.md and README)"
+    "2026-11-29-b (GucciBot 2.0.2: the version number and the 2.0.2 changelog)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
