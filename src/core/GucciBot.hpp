@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-c (Calculate: Set every window takes decimals, from 0.01 to 999 frames)"
+    "2026-11-29-d (Calculate: a band change while Default Look is on offers to turn Default Look off)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

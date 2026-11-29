@@ -21,6 +21,7 @@
 #include "ui/kit.hpp"
 #include "ui/look.hpp"
 #include "ui/probe.hpp"
+#include "ui/search.hpp"
 #include "ui/share.hpp"
 #include "ui/ui.hpp"
 
@@ -66,6 +67,17 @@ namespace gucci::ui::pages {
 
         constexpr const char* kClearId = "##fw-clear";
         constexpr const char* kResetId = "##fw-reset";
+
+        // GucciBot (2026-11-29, Nigel's call on Denis's report): with Default
+        // Look on, the markers and the corner count show NaN GD's colors and
+        // legend, not the bands, so editing a band seemed to do nothing. The
+        // first band change while it's on (an edit, an added, removed or moved
+        // band, a sort or a reset) offers to turn it off. One press does it;
+        // nothing changes without the press, and whatever the answer it isn't
+        // offered again until the game restarts.
+        constexpr const char* kLookOfferId = "##fw-look-offer";
+        bool g_lookOfferWanted = false;  // a band changed while Default Look was on
+        bool g_lookOffered = false;      // offered this session
 
         // ---- rows bound to a setting
 
@@ -863,6 +875,13 @@ namespace gucci::ui::pages {
         }
 
         void bandsCard() {
+            // Every band change below sets g_changed or g_look. This card's
+            // own, apart from the rest of the page's, are what the Default
+            // Look offer goes on (see kLookOfferId).
+            bool const changedBefore = g_changed;
+            bool const lookBefore = g_look;
+            g_changed = g_look = false;
+
             auto& tiers = S().tiers;
             // A file or pack the picker brought back (it may set a band).
             if (bandfiles::poll())
@@ -987,6 +1006,11 @@ namespace gucci::ui::pages {
             }
             bandFilesSection();
             kit::EndCard();
+
+            if ((g_changed || g_look) && GucciEngine::get()->fwDefaultLook && !g_lookOffered)
+                g_lookOfferWanted = true;
+            g_changed |= changedBefore;
+            g_look |= lookBefore;
         }
 
         void precisionCard() {
@@ -1696,6 +1720,31 @@ namespace gucci::ui::pages {
                 Mod::get()->setSavedValue("fw_default_look", false);
                 Mod::get()->setSavedValue("fw_default_look_bells", false);
                 g_openBands.clear();
+                g_look = true;
+            }
+
+            // The Default Look offer (kLookOfferId), once nothing is being
+            // typed into, dragged or picked from: it never takes a half-typed
+            // number, a slider or a color picker from under the player. Not
+            // in the search's hidden pass over the page, which would open it
+            // where it can't be seen.
+            if (g_lookOfferWanted && !search::indexing() && !ImGui::IsAnyItemActive() &&
+                !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+                g_lookOfferWanted = false;
+                if (GucciEngine::get()->fwDefaultLook && !g_lookOffered) {
+                    g_lookOffered = true;
+                    kit::OpenConfirm(kLookOfferId);
+                }
+            }
+            if (kit::Confirm(kLookOfferId, "Turn off Default Look?",
+                             "Default Look is on, so the markers and the corner count use NaN GD's colors and legend, "
+                             "not your bands. Turn it off to see your bands there. Overlay > Default Look turns it "
+                             "back on.",
+                             "Turn it off", Tone::Accent, "Keep it on") == 1) {
+                // As the Overlay card's switch does.
+                auto* gb = GucciEngine::get();
+                gb->fwDefaultLook = false;
+                Mod::get()->setSavedValue("fw_default_look", false);
                 g_look = true;
             }
         }

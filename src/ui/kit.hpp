@@ -131,8 +131,9 @@ namespace gucci::ui::kit {
 
     // A yes/no dialog. Call Confirm() every frame from the page; OpenConfirm()
     // to show it. Returns 1 when confirmed, -1 when cancelled, 0 otherwise.
+    // cancelLabel names the other button (Cancel unless a page says more).
     void OpenConfirm(const char* id);
     int Confirm(const char* id, const char* title, const char* message, const char* confirmLabel,
-                Tone tone = Tone::Bad);
+                Tone tone = Tone::Bad, const char* cancelLabel = "Cancel");
 
 } // namespace gucci::ui::kit

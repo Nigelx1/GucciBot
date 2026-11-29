@@ -780,7 +780,8 @@ namespace gucci::ui::kit {
         ImGui::OpenPopup(id);
     }
 
-    int Confirm(const char* id, const char* title, const char* message, const char* confirmLabel, Tone tone) {
+    int Confirm(const char* id, const char* title, const char* message, const char* confirmLabel, Tone tone,
+                const char* cancelLabel) {
         int result = 0;
         ImGui::SetNextWindowSize(ImVec2(360.f, 0.f), ImGuiCond_Always);
         if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) {
@@ -792,7 +793,7 @@ namespace gucci::ui::kit {
             Paragraph(message);
             Gap(0.5f);
             float const half = (Avail() - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-            if (Button("Cancel", Tone::Plain, half)) {
+            if (Button(cancelLabel ? cancelLabel : "Cancel", Tone::Plain, half)) {
                 result = -1;
                 ImGui::CloseCurrentPopup();
             }
