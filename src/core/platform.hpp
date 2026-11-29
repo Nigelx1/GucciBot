@@ -103,21 +103,27 @@
 #define GB_IMGUI_FROM_DRAWSCENE 0
 #endif
 
-// GB_GD_CHECKPOINT_POLL: the 2.0.1 STOPGAP for practice checkpoints GD places
+// GB_GD_CHECKPOINT_POLL: practice checkpoints GD places with its own code,
 // past GucciBot's checkpoint hooks, as on an iPhone (the Geode iOS app, iOS
-// 27), where every death restarted the recording at frame 0. After every tick
-// GucciBot looks at GD's own checkpoint list and saves one it missed
-// (hooks/gd_checkpoints.hpp, hooks/hook_playlayer.cpp, and the GBPortableTick
-// hook in core/engine_updater.cpp). NOT TICK-EXACT: the save waits for the
-// frozen tick at the end of the drawn frame, up to 3 ticks after GD made the
-// checkpoint at 240 TPS and 60 FPS. So on a level with moving objects a
-// respawn there can bring the level and the player back a few ticks apart,
-// and a death later in that same drawn frame can save the dead player.
+// 27), where until 2.0.1 every death restarted the recording at frame 0.
+// GucciBot looks at GD's own checkpoint list between two updates and saves a
+// checkpoint it hasn't got under the frame it is at. With Lock delta on, GD
+// runs one tick an update, so that is the end of the very tick GD placed it
+// in: the level, the player and the frame all come back from the same moment,
+// as with GucciBot's own checkpoints. One GD placed for a dead player is taken
+// back out of GD's list. (2.0.2; 2.0.1's stopgap saved at the end of the
+// drawn frame, up to a few ticks late, and could save a dead player.) Where
+// GD runs several ticks in one update (240 TPS with Lock delta off,
+// Calculate's batches) it is taken at the start of the next tick instead, a
+// tick ahead on GD's clock. hooks/gd_checkpoints.hpp has the details and what
+// it doesn't cover; the code is in hooks/hook_playlayer.cpp,
+// core/engine_updater.cpp (GucciUpdater::runUpdates, GBPortableTick) and
+// hooks/hook_gjbasegamelayer.cpp (gdUpdateSteps). Where the hooks see every
+// checkpoint GD's list stays empty, and each look is a count and a compare.
 // Off Windows only (on Windows the hooks see every checkpoint, in both files),
-// plus GB_FORCE_PORTABLE test builds. TO RIP IT OUT: set this to 0, which
-// turns all of it off (the test-only bypass checks left in the hooks are
-// constexpr false outside GB_FORCE_PORTABLE), or revert the commit that added
-// it (git log -S GB_GD_CHECKPOINT_POLL), which takes it out entirely.
+// plus GB_FORCE_PORTABLE test builds. TO TURN IT OFF: set this to 0 (the
+// test-only bypass checks left in the hooks are constexpr false outside
+// GB_FORCE_PORTABLE).
 #if !GB_NATIVE_ENGINE && (!defined(GEODE_IS_WINDOWS) || defined(GB_FORCE_PORTABLE))
 #define GB_GD_CHECKPOINT_POLL 1
 #else

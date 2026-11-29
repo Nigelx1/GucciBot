@@ -17,6 +17,7 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include "hooks/gd_checkpoints.hpp"
 #include <Geode/modify/GJEffectManager.hpp>
 #include <Geode/binding/GJGroundLayer.hpp>
 
@@ -244,6 +245,13 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         if (!lockDeltaActive && upd.m_tps != 240.0 && steps > 1 && !(lel && lel->m_playbackActive)) {
             for (int i = 0; i < steps; i++) {
                 GJBaseGameLayer::update(dt / (float)steps);
+#if GB_GD_CHECKPOINT_POLL
+                // Between two of these one-tick updates is the exact moment
+                // for a checkpoint GD placed in the tick that just ended;
+                // left to the next one, the net at the start of its tick took
+                // it with GD's clock a tick ahead (hooks/gd_checkpoints.hpp).
+                gucci::gdcheckpoints::sync(PlayLayer::get());
+#endif
                 if (auto* pl = PlayLayer::get(); pl && pl->m_playerDied)
                     break;
             }

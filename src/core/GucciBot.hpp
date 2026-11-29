@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-m (Frame pacing: the Scale with the tick rate hint says to keep GD's FPS at the monitor's refresh rate)"
+    "2026-11-29-n (Checkpoints GD places itself (iPhone) are saved at the end of the tick GD placed them in)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

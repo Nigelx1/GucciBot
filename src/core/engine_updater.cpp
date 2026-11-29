@@ -400,6 +400,19 @@ void GucciUpdater::runUpdates(std::function<void(float)> update, float realDt, b
     auto* gb = GucciEngine::get();
     m_allowedToProcessActions = true;
 
+#if GB_GD_CHECKPOINT_POLL
+    // A practice checkpoint GD placed with its own code is saved between two
+    // updates, where GucciBot saves its own (hooks/gd_checkpoints.hpp): one
+    // placed since the last update here, and one placed inside an update
+    // right after it, which with Lock delta on is the end of the very tick GD
+    // placed it in (every update GD runs then holds one tick).
+    gucci::gdcheckpoints::sync(PlayLayer::get());
+    update = [inner = std::move(update)](float d) {
+        inner(d);
+        gucci::gdcheckpoints::sync(PlayLayer::get());
+    };
+#endif
+
     // fwAnalyzing is GucciBot's engine-wide "a headless simulation is running,
     // behave accordingly" flag -- it long outlived the analyzer it was named
     // after, and Pathfinder already borrows it. anticroom's analyzer has no
@@ -1464,14 +1477,18 @@ class $modify(GBPortableActionManager, CCActionManager) {
 // GD runs as one physics step per tick (core/portable_tps.hpp).
 class $modify(GBPortableTick, GJBaseGameLayer) {
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+#if GB_GD_CHECKPOINT_POLL
+        // A practice checkpoint GD placed at the end of the last tick, inside
+        // an update that went on for more ticks (Lock delta off, Calculate's
+        // batches), which the look after the update would find too late
+        // (hooks/gd_checkpoints.hpp). Nothing to do with Lock delta on: one
+        // tick an update, so the look after the update found it.
+        if (!GucciEngine::get()->updater.m_onlyRefresh)
+            gucci::gdcheckpoints::syncInTick(PlayLayer::get());
+#endif
         tickStartWork();
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
         tickSettledWork();
-#if GB_GD_CHECKPOINT_POLL
-        // A practice checkpoint GD placed with its own code, past GucciBot's
-        // hooks (hooks/gd_checkpoints.hpp; 2.0.1, the iPhone's checkpoints).
-        gucci::gdcheckpoints::sync(PlayLayer::get());
-#endif
     }
 };
 #endif

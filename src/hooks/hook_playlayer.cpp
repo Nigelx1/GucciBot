@@ -235,8 +235,7 @@ namespace gucci::levelexit {
 } // namespace gucci::levelexit
 
 #if GB_GD_CHECKPOINT_POLL
-// Practice checkpoints GD placed with its own code (hooks/gd_checkpoints.hpp):
-// the 2.0.1 stopgap, not tick-exact (GB_GD_CHECKPOINT_POLL, core/platform.hpp).
+// Practice checkpoints GD placed with its own code (hooks/gd_checkpoints.hpp).
 namespace gucci::gdcheckpoints {
 
 #if defined(GB_FORCE_PORTABLE)
@@ -249,6 +248,8 @@ namespace gucci::gdcheckpoints {
         // retain does; GD's list keeps its own.
         std::vector<CheckpointObject*> s_adopted;
         bool s_loggedAdopt = false;
+        bool s_loggedInTick = false;
+        bool s_loggedDead = false;
         bool s_loggedDrop = false;
 
         bool adopted(CheckpointObject* cp) {
@@ -273,67 +274,150 @@ namespace gucci::gdcheckpoints {
                     return true;
             return false;
         }
-    } // namespace
-
-    void sync(PlayLayer* pl) {
-        auto* gb = GucciEngine::get();
-        if (!gb->enabled || !pl || !pl->m_checkpointArray)
-            return;
-        auto& pf = gb->practiceFix;
-        auto* gdList = pl->m_checkpointArray;
 
         // One GD took out of its own list itself: out of GucciBot's too, so
         // no respawn goes back to it. Its object went with GD's delete; the
         // entry the backstep store keeps for it doesn't own it (saveCurrent),
         // and goes before GucciBot's reference does, as in removeCheckpoint.
-        for (size_t i = s_adopted.size(); i-- > 0;) {
-            auto* cp = s_adopted[i];
-            if (gdList->containsObject(cp))
-                continue;
-            s_adopted.erase(s_adopted.begin() + static_cast<std::ptrdiff_t>(i));
-            std::erase_if(pf.m_storedFrames,
-                          [cp](StoredFrame const& f) { return !f.owned && f.state.m_checkpoint == cp; });
-            std::erase_if(pf.m_savedCheckpoints,
-                          [cp](SavedCheckpointState const& s) { return s.m_checkpoint == cp; });
-            cp->release();
-            if (!s_loggedDrop) {
-                s_loggedDrop = true;
-                log::info("[GucciBot] Checkpoint: GD removed one of its own checkpoints, so GucciBot did too. "
-                          "Logged once.");
+        void dropRemoved(CCArray* gdList, GucciPracticeFix& pf) {
+            for (size_t i = s_adopted.size(); i-- > 0;) {
+                auto* cp = s_adopted[i];
+                if (gdList->containsObject(cp))
+                    continue;
+                s_adopted.erase(s_adopted.begin() + static_cast<std::ptrdiff_t>(i));
+                std::erase_if(pf.m_storedFrames,
+                              [cp](StoredFrame const& f) { return !f.owned && f.state.m_checkpoint == cp; });
+                std::erase_if(pf.m_savedCheckpoints,
+                              [cp](SavedCheckpointState const& s) { return s.m_checkpoint == cp; });
+                cp->release();
+                if (!s_loggedDrop) {
+                    s_loggedDrop = true;
+                    log::info("[GucciBot] Checkpoint: GD removed one of its own checkpoints, so GucciBot did too. "
+                              "Logged once.");
+                }
             }
         }
 
-        // One GD placed with its own code: saved the way storeCheckpoint
-        // saves the ones the hooks see, under the frame it's saved at, in the
-        // frozen tick (between two updates, where the hooks' own checkpoints
-        // are placed). GD places it inside its update; saved there, a respawn
-        // to it came out a tick late in a hidden test (the first tick after
-        // it didn't move the player), and saved after the next tick too.
-        if (!pl->m_isPracticeMode || gdList->count() == 0)
-            return;
-        for (unsigned i = 0; i < gdList->count(); ++i) {
-            auto* cp = static_cast<CheckpointObject*>(gdList->objectAtIndex(i));
-            if (!cp || known(pf, cp))
-                continue;
-            cp->retain();
-            s_adopted.push_back(cp);
-            gb->updater.scheduleFrozenFunction([cp](float) {
-                // Still GD's, and still in a level: gone since (a reset to
-                // the start, a delete, the level left), it isn't saved.
-                auto* gb = GucciEngine::get();
-                if (!adopted(cp) || !PlayLayer::get())
-                    return;
-                uint32_t const frame = gb->updater.getFrame();
-                gb->practiceFix.saveCurrent(cp, frame);
-                if (!s_loggedAdopt) {
-                    s_loggedAdopt = true;
-                    log::warn("[GucciBot] Checkpoint: GD placed one with its own code, past GucciBot's "
-                              "checkpoint hooks: saved it from GD's list instead (frame {}), so respawns keep the "
-                              "frame. Logged once.",
-                              frame);
+        // One GD placed takes it back out of the level and GD's list, the way
+        // GucciBot's removeCheckpoint takes one of its own out.
+        void takeOut(PlayLayer* pl, CheckpointObject* cp) {
+            if (auto* obj = cp->m_physicalCheckpointObject) {
+                pl->removeObjectFromSection(obj);
+                if (obj->m_glowSprite) {
+                    obj->m_glowSprite->removeMeAndCleanup();
+                    obj->m_glowSprite = nullptr;
                 }
-            });
+                obj->removeMeAndCleanup();
+            }
+            pl->m_checkpointArray->removeObject(cp); // GD's own reference goes with it
         }
+
+        // Inside GD's update the node is where the player is and m_position
+        // is a tick behind (gd_checkpoints.hpp): the saved player comes back
+        // from m_position, so it gets the node's. Not for a locked player,
+        // whose m_position GD doesn't copy over.
+        void nodePosition(SavedPlayerCheckpoint& p) {
+            if (!p.m_isLocked)
+                p.m_position = p.m_ccPosition;
+        }
+
+        enum class Moment {
+            Between, // between two updates: exact
+            InTick,  // inside an update, at the start of the next tick: the net
+        };
+
+        void save(PlayLayer* pl, CheckpointObject* cp, Moment when) {
+            auto* gb = GucciEngine::get();
+            auto& pf = gb->practiceFix;
+            uint32_t const frame = gb->updater.getFrame();
+            pf.saveCurrent(cp, frame);
+            if (when == Moment::InTick) {
+                // saveCurrent left this one last in both lists.
+                for (auto* s : {pf.m_savedCheckpoints.empty() ? nullptr : &pf.m_savedCheckpoints.back(),
+                                pf.m_storedFrames.empty() ? nullptr : &pf.m_storedFrames.back().state}) {
+                    if (s && s->m_checkpoint == cp) {
+                        nodePosition(s->m_player1);
+                        nodePosition(s->m_player2);
+                    }
+                }
+            }
+            if (when == Moment::InTick && !s_loggedInTick) {
+                s_loggedInTick = true;
+                log::warn("[GucciBot] Checkpoint: GD placed one inside an update that ran on for more ticks (Lock "
+                          "delta off?): saved at the start of the next tick (frame {}), with the player's node "
+                          "position. Logged once.",
+                          frame);
+            }
+            if (!s_loggedAdopt) {
+                s_loggedAdopt = true;
+                log::warn("[GucciBot] Checkpoint: GD placed one with its own code, past GucciBot's checkpoint "
+                          "hooks: saved it from GD's list instead (frame {}), so respawns keep the frame. Logged "
+                          "once.",
+                          frame);
+            }
+        }
+
+        // The ones in GD's list GucciBot hasn't got: saved now, or taken back
+        // out for a dead player.
+        void adopt(PlayLayer* pl, Moment when) {
+            auto* gb = GucciEngine::get();
+            if (!gb->enabled || !pl || !pl->m_checkpointArray || !pl->m_player1 || !pl->m_player2)
+                return;
+            // The level is closing (its onQuit or an Edit exit ran beforeQuit):
+            // GucciBot emptied its lists there, but GD keeps this layer as
+            // PlayLayer::get(), with its checkpoint list and practice mode, and
+            // goes on updating it through the quit's fade. A checkpoint saved
+            // from it then could never be used, and its reference was never
+            // given back (2.0.2 lane's quit probes).
+            if (pl == gucci::SLRenderer::get()->m_quittingLayer)
+                return;
+            auto* gdList = pl->m_checkpointArray;
+            // Nothing new: GD's list is the adopted ones, in order (GD adds at
+            // the end and takes from either end). Always so where the hooks
+            // see every checkpoint: both are empty there.
+            if (gdList->count() == s_adopted.size()) {
+                unsigned i = 0;
+                while (i < s_adopted.size() && gdList->objectAtIndex(i) == s_adopted[i])
+                    ++i;
+                if (i == s_adopted.size())
+                    return;
+            }
+            auto& pf = gb->practiceFix;
+            dropRemoved(gdList, pf);
+            if (!pl->m_isPracticeMode)
+                return;
+            for (unsigned i = 0; i < gdList->count();) {
+                auto* cp = static_cast<CheckpointObject*>(gdList->objectAtIndex(i));
+                if (!cp || known(pf, cp)) {
+                    ++i;
+                    continue;
+                }
+                // GucciBot's markCheckpoint places none for a dead player;
+                // GD's checks player 1 only. Taken back out of GD's list as
+                // well, so a respawn goes where GucciBot's list says.
+                if (pl->m_player1->m_isDead || pl->m_player2->m_isDead) {
+                    takeOut(pl, cp);
+                    if (!s_loggedDead) {
+                        s_loggedDead = true;
+                        log::info("[GucciBot] Checkpoint: GD placed one for a dead player; GucciBot doesn't save "
+                                  "those, so it went from GD's list too. Logged once.");
+                    }
+                    continue;
+                }
+                cp->retain();
+                s_adopted.push_back(cp);
+                save(pl, cp, when);
+                ++i;
+            }
+        }
+    } // namespace
+
+    void sync(PlayLayer* pl) {
+        adopt(pl, Moment::Between);
+    }
+
+    void syncInTick(PlayLayer* pl) {
+        adopt(pl, Moment::InTick);
     }
 
     void forget(PlayLayer* pl, CheckpointObject* cp) {
@@ -1005,6 +1089,12 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // (GBPortableRestartHold). Windows never forgets them (its byte patch).
         putRestartKeyHoldBack("PlayLayer::resetLevel");
 #endif
+#if GB_GD_CHECKPOINT_POLL
+        // One GD placed with its own code since the last update (a press it
+        // took itself, then the restart key) is saved before the reset
+        // changes anything (hooks/gd_checkpoints.hpp).
+        gucci::gdcheckpoints::sync(this);
+#endif
 
         // GD's end screen, by its type: the ID "EndLevelLayer" is only there
         // when the geode.node-ids mod is installed, so without it a macro's
@@ -1594,12 +1684,6 @@ class $modify(GBPortableCheckpoint, PlayLayer) {
             }
         }
         PlayLayer::processCheckpoints();
-#if GB_GD_CHECKPOINT_POLL
-        // A checkpoint GD's own processCheckpoints just placed past the
-        // hooks is found here first (hooks/gd_checkpoints.hpp); the check
-        // after every tick is the net for a GD that never comes here.
-        gucci::gdcheckpoints::sync(this);
-#endif
     }
 };
 
