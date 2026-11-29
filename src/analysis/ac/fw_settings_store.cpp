@@ -277,6 +277,9 @@ namespace gucci::fwstore {
             // with an accent or an emoji at the cut stays UTF-8 (loadTiers
             // would empty it otherwise).
             utf8::cut(t.group, 40);
+            // A label is short too (fwio::kMaxBandLabel says why), cut the
+            // same way.
+            utf8::cut(t.text, fwio::kMaxBandLabel);
             int const shape = std::clamp(static_cast<int>(t.style.shape), 0, 3);
             int const fill = std::clamp(static_cast<int>(t.style.fill), 0, 2);
             t.style.shape = static_cast<gbshape::Shape>(shape);
@@ -306,15 +309,18 @@ namespace gucci::fwstore {
             }
         }
 
-        bool loadTiers(std::string const& text, std::vector<FrameWindowTier>& out) {
-            // Checked first (json_parse.hpp): the bands of a pasted settings
-            // text can come as a string of JSON (planImport), a player's text.
-            auto parsed = jsonguard::parse(text);
-            if (!parsed.isOk())
+        // maxBands: a settings text's bands are fwio::kMaxBands at most
+        // (planImport); saved.json's have no limit, so bands made in the menu
+        // before there was one stay.
+        bool loadTiers(std::string const& text, std::vector<FrameWindowTier>& out,
+                       std::size_t maxBands = static_cast<std::size_t>(-1)) {
+            // Checked first (fwio::bandList, through json_parse.hpp): the
+            // bands of a pasted settings text can come as a string of JSON
+            // (planImport), a player's text.
+            auto const list = fwio::bandList(text, maxBands);
+            if (!list)
                 return false;
-            auto const root = std::move(parsed).unwrap();
-            if (!root.isArray() || root.size() == 0)
-                return false;
+            auto const& root = *list;
 
             FrameWindowTier const def;
             std::vector<FrameWindowTier> tiers;
@@ -746,11 +752,14 @@ namespace gucci::fwstore {
             // A list, as exportText writes it; the string saved.json holds is
             // read too.
             auto const& v = s[kTiersKey];
-            std::string const bands = v.isArray()    ? v.dump(matjson::NO_INDENTATION)
-                                      : v.isString() ? v.asString().unwrapOr("")
-                                                     : std::string();
+            // More bands than fwio::kMaxBands bring none (a list is counted
+            // before it's written out to be read).
+            std::string const bands = v.isArray() && v.size() > fwio::kMaxBands ? std::string()
+                                      : v.isArray()                            ? v.dump(matjson::NO_INDENTATION)
+                                      : v.isString()                           ? v.asString().unwrapOr("")
+                                                                               : std::string();
             std::vector<FrameWindowTier> tiers;
-            if (!bands.empty() && loadTiers(bands, tiers))
+            if (!bands.empty() && loadTiers(bands, tiers, fwio::kMaxBands))
                 p.next.tiers = std::move(tiers);
             else
                 p.unreadable++;

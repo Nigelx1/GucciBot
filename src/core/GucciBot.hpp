@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-j (Text from a player's file that isn't UTF-8 can't close the game on Windows)"
+    "2026-11-29-k (Calculate import: a settings text brings at most 256 bands, and labels are cut short)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

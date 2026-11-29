@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -176,6 +177,35 @@ namespace gucci::fwio {
         float const f = static_cast<float>(std::clamp(d, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX)));
         out = std::clamp(f, lo, hi);
         return f < lo || f > hi ? Got::Clamped : Got::Read;
+    }
+
+    // The most bands a settings text brings in, and the most the menu's Add
+    // band makes. Found by an independent review: nothing limited them, and
+    // a text under the 1 MB limit can hold 349,000 empty bands. Each band is
+    // a row the Bands card draws every frame, a row of the level's legend,
+    // and about 25 values every save writes, so that many would freeze the
+    // game and could run a phone out of memory (the review's estimate, not
+    // measured). The default has 7 bands and a band pack holds 64. A text
+    // with more brings none: its bands count as unreadable.
+    inline constexpr std::size_t kMaxBands = 256;
+
+    // A band's label is cut to this many bytes, where a character starts:
+    // it's drawn over every marker in the band and on the legend, and a text
+    // could hold one of a million characters.
+    inline constexpr std::size_t kMaxBandLabel = 200;
+
+    // The bands in a JSON text (a settings text's list, dumped, or the string
+    // saved.json holds) when it's a list of 1 to maxBands of them, through
+    // jsonguard::parse. loadTiers reads a settings text's with kMaxBands and
+    // saved.json's with no limit, so bands made before the limit stay.
+    inline std::optional<matjson::Value> bandList(std::string_view text, std::size_t maxBands) {
+        auto parsed = jsonguard::parse(text);
+        if (!parsed.isOk())
+            return std::nullopt;
+        auto list = std::move(parsed).unwrap();
+        if (!list.isArray() || list.size() == 0 || list.size() > maxBands)
+            return std::nullopt;
+        return std::optional<matjson::Value>(std::move(list));
     }
 
     // A band's text, legend group, sound or picture as loadTiers reads it

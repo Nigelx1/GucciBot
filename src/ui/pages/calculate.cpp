@@ -975,8 +975,15 @@ namespace gucci::ui::pages {
 
             kit::Gap();
             // anticroom's Add Band: the next id, starting right after the
-            // last band's range.
-            if (kit::Button("Add band")) {
+            // last band's range. Up to fwio::kMaxBands, the most a settings
+            // text brings in.
+            bool const full = tiers.size() >= fwio::kMaxBands;
+            ImGui::BeginDisabled(full);
+            bool const add = kit::Button("Add band");
+            ImGui::EndDisabled();
+            if (full && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%d bands is the most there can be.", static_cast<int>(fwio::kMaxBands));
+            if (add && !full) {
                 FrameWindowTier nt;
                 nt.id = 1;
                 for (auto const& x : tiers)

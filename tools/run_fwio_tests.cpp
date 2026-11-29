@@ -555,6 +555,65 @@ int main() {
         CHECK(cut(group, 40).size() == 39 && valid(cut(group, 40)));
     }
 
+    // How many bands a text brings (bandList, which loadTiers reads them
+    // with): 1 to kMaxBands from a settings text, any number from saved.json.
+    // An independent review's text, 349,000 empty bands under the 1 MB limit,
+    // brings none, and reading it is quick.
+    {
+        cases++;
+        auto bands = [](std::size_t n) {
+            std::string t = "[";
+            for (std::size_t i = 0; i < n; i++)
+                t += i ? ",{}" : "{}";
+            return t + "]";
+        };
+        CHECK(kMaxBands >= 64);  // a band pack's 64 always fit
+        auto const one = bandList(bands(1), kMaxBands);
+        CHECK(one && one->size() == 1);
+        auto const at = bandList(bands(kMaxBands), kMaxBands);
+        CHECK(at && at->size() == kMaxBands);
+        CHECK(!bandList(bands(kMaxBands + 1), kMaxBands));
+        // saved.json's, read with no limit.
+        auto const many = bandList(bands(kMaxBands + 1), static_cast<std::size_t>(-1));
+        CHECK(many && many->size() == kMaxBands + 1);
+        // Not a list of bands at all.
+        for (char const* t : {"[]", "{}", "{\"a\":1}", "7", "\"[{}]\"", "", "not json", "[{}", "[[[[[[[[[["})
+            CHECK(!bandList(t, kMaxBands));
+        std::string const deep = std::string(100000, '[') + std::string(100000, ']');
+        CHECK(!bandList(deep, static_cast<std::size_t>(-1)));
+
+        // The review's text, pasted whole.
+        std::string pasted = "{\"kind\":\"Calculate settings\",\"settings\":{\"fwac_tiers\":[{}";
+        std::size_t n = 1;
+        while (pasted.size() + 8 < kMaxText) {
+            pasted += ",{}";
+            n++;
+        }
+        pasted += "]}}";
+        CHECK(pasted.size() <= kMaxText && n > 340000);
+        auto const t0 = std::chrono::steady_clock::now();
+        auto const opened = open(pasted);
+        CHECK(opened.error == Error::None);
+        auto const& list = opened.settings["fwac_tiers"];
+        CHECK(list.isArray() && list.size() == n);
+        // planImport counts a list before it writes it out for loadTiers, and
+        // loadTiers' own read refuses it too.
+        CHECK(list.size() > kMaxBands);
+        CHECK(!bandList(list.dump(matjson::NO_INDENTATION), kMaxBands));
+        auto const ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(ms < 4000);
+        std::printf("fwio: a pasted text of %zu bands opened and refused in %lld ms\n", n, static_cast<long long>(ms));
+
+        // A label of a million characters is cut to kMaxBandLabel bytes
+        // (clampTier), where a character starts.
+        std::string label;
+        while (label.size() < (std::size_t{1} << 20))
+            label += "ok \xF0\x9F\x8E\xAF ";
+        gucci::utf8::cut(label, kMaxBandLabel);
+        CHECK(label.size() <= kMaxBandLabel && label.size() + 4 > kMaxBandLabel && gucci::utf8::valid(label));
+    }
+
     if (fails) {
         std::printf("fwio: %d of the checks in %d cases FAILED\n", fails, cases);
         return 1;
