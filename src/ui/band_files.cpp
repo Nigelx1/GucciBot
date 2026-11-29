@@ -8,6 +8,7 @@
 #include "analysis/ac/fw_settings_store.hpp"
 #include "analysis/ac/sound.hpp"
 #include "core/GucciBot.hpp"
+#include "tools/json_parse.hpp"
 #include "tools/share_bundle.hpp"
 #include "ui/ui.hpp"
 
@@ -641,12 +642,14 @@ namespace gucci::ui::bandfiles {
             r.note = fmt::format("{} isn't a band sound pack (there's no {} in it).", fname, kManifest);
             return r;
         }
-        auto parsed = matjson::parse(std::string(manifest->bytes.begin(), manifest->bytes.end()));
+        // A player's file: checked before matjson reads it (json_parse.hpp).
+        auto parsed = gucci::jsonguard::parse(std::string(manifest->bytes.begin(), manifest->bytes.end()));
         if (!parsed.isOk() || !parsed.unwrap().isObject()) {
             r.note = fmt::format("{}: its {} isn't readable.", fname, kManifest);
             return r;
         }
-        auto const json = parsed.unwrap();
+        // Moved out, not copied: a copy is a second tree as big as the first.
+        auto const json = std::move(parsed).unwrap();
         if (json["format"].asString().unwrapOr("") != kFormat) {
             r.note = fmt::format("{} isn't a band sound pack.", fname);
             return r;

@@ -31,6 +31,7 @@ namespace {
 #include "core/geode_compat.hpp" // gucci::stdPath
 #include "events.hpp"
 #include "core/log_rotate.hpp"
+#include "tools/json_parse.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -466,11 +467,13 @@ namespace gucci::mcp {
     }
 
     std::string Server::handleRequest(std::string const& body) {
-        auto parsed = matjson::parse(body);
+        // Checked before matjson reads it (json_parse.hpp): only a program on
+        // this computer can send one, but it shouldn't be able to end the game.
+        auto parsed = gucci::jsonguard::parse(body);
         if (!parsed.isOk())
             return rpcError(matjson::Value(), -32700, "invalid JSON").dump();
 
-        auto req = parsed.unwrap();
+        auto req = std::move(parsed).unwrap();
         auto id = req.contains("id") ? req["id"] : matjson::Value();
         auto const method = req.contains("method") ? req["method"].asString().unwrapOr("") : "";
         mcpFileLog("[mcp]    method=" + method);

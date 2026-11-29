@@ -1,5 +1,5 @@
 @echo off
-REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, and the Frame Editor's rules.
+REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, and the Frame Editor's rules.
 
 setlocal
 set VCVARS="C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
@@ -150,6 +150,17 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src /I build\_deps\json-src\include /I bu
    /Fe:build\run_fwio_tests.exe /Fo:build\ || exit /b 1
 
 build\run_fwio_tests.exe || exit /b 1
+
+REM The check in front of matjson::parse (src/tools/json_guard.hpp and json_parse.hpp) for every JSON text a player can
+REM hand the mod: a text nested too deep, and (where matjson reads decimals with std::stod: Android, macOS, iOS) a decimal
+REM stod throws on, are refused before they can end the game; real files of every format pass and parse as before.
+REM matjson as above.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src /I build\_deps\json-src\include /I build\_deps\result-src\include ^
+   tools\run_jsonguard_tests.cpp build\_deps\json-src\src\dump.cpp build\_deps\json-src\src\impl.cpp ^
+   build\_deps\json-src\src\parser.cpp build\_deps\json-src\src\value.cpp ^
+   /Fe:build\run_jsonguard_tests.exe /Fo:build\ || exit /b 1
+
+build\run_jsonguard_tests.exe || exit /b 1
 
 REM Frame Editor rules (src/tools/edit_core, ported from Absense's macro editor).
 cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^

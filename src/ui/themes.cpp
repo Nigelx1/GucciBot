@@ -1,5 +1,6 @@
 #include "ui/themes.hpp"
 #include "core/geode_compat.hpp" // gucci::pathToString
+#include "tools/json_parse.hpp"
 
 #include <Geode/Geode.hpp>
 #include <matjson.hpp>
@@ -663,7 +664,10 @@ namespace gucci::ui::themes {
             std::error_code typeEc;
             if (!entry.is_regular_file(typeEc) || lowered(gucci::pathToString(entry.path().extension())) != ".json")
                 continue;
-            auto parsed = geode::utils::file::readJson(entry.path());
+            // A player's file (a theme someone shared): checked before matjson
+            // reads it (json_parse.hpp). One that can't be read is skipped, as before.
+            auto const text = geode::utils::file::readString(entry.path());
+            auto parsed = gucci::jsonguard::parse(text ? std::string_view(*text) : std::string_view());
             if (!parsed || !parsed.unwrap().isObject()) {
                 log::warn("[GucciBot] Custom theme {} isn't readable JSON, skipped", entry.path());
                 continue;

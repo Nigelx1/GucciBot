@@ -3,6 +3,7 @@
 // on 2026-10-01 to replace the old menu (see ui.hpp).
 
 #include "audio/clicks.hpp"
+#include "tools/json_parse.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/share_bundle.hpp"
 #include "core/platform.hpp"
@@ -2855,7 +2856,9 @@ namespace gucci::ui {
             auto const text = geode::utils::file::readString(renderPresetsDir() / (name + ".json"));
             if (!text)
                 return fmt::format("Couldn't read it: {}", text.unwrapErr());
-            auto const parsed = matjson::parse(*text);
+            // A file a player can drop in the folder: checked before matjson
+            // reads it (json_parse.hpp).
+            auto const parsed = gucci::jsonguard::parse(*text);
             if (!parsed || !parsed.unwrap().isObject())
                 return "That preset file isn't valid.";
             auto& saved = Mod::get()->getSaveContainer();

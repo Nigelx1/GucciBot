@@ -19,6 +19,7 @@
 #include "mcp/test_settings.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/save_target.hpp"
+#include "tools/json_parse.hpp"
 #include "tools/selfcheck.hpp"
 
 #include <Geode/Geode.hpp>
@@ -1251,6 +1252,10 @@ namespace gucci {
             log::info("[GucciBot] frame windows: loaded {} result(s) alongside {}",
                       acfw.results().size(),
                       macroPath.filename().string());
+        else
+            log::warn("[GucciBot] frame windows: {} couldn't be read (damaged, or not a windows file), so the "
+                      "macro shows no windows",
+                      gucci::pathToString(sc.filename()));
     }
 
     static void saveFwMarks(const fs::path& macroPath) {
@@ -3224,7 +3229,9 @@ namespace gucci {
             }
             std::ifstream fin(entry.path());
             std::string json((std::istreambuf_iterator<char>(fin)), {});
-            auto parsed = matjson::parse(json);
+            // A file a player can drop in the folder, read at every launch:
+            // checked before matjson reads it (json_parse.hpp).
+            auto parsed = gucci::jsonguard::parse(json);
             if (!parsed)
                 continue;
             // Anything an older preset file lacks keeps the settings this

@@ -102,6 +102,30 @@ int main() {
         CHECK(open("look: {not json} ok").error == Error::NotJson);
     }
 
+    // Texts made to crash matjson (an independent review found them): nested
+    // far too deep, or a decimal std::stod throws on (Android, macOS, iOS),
+    // in the text or in the words around it. Not JSON, and no crash.
+    {
+        cases++;
+        std::string const deep(100 * 1024, '[');
+        CHECK(open(deep).error == Error::NotJson);
+        CHECK(open("my settings: {\"a\":" + deep + "}").error == Error::NotJson);
+        std::string nest;
+        while (nest.size() < 200000)
+            nest += "{\"a\":";
+        CHECK(open(nest).error == Error::NotJson);
+        // The braces' second read gets its own check: "{" in a string of the
+        // whole text starts a deep one once the words are cut away.
+        CHECK(open("a\"{\"x\":" + deep + "\"}").error == Error::NotJson);
+        CHECK(open(wrap("{\"fwac_slack\":1e999}")).error == Error::NotJson);
+        CHECK(open("{\"kind\":\"Calculate settings\",\"settings\":{\"fwac_slack\":1e999}}").error == Error::NotJson);
+        CHECK(open(wrap("{\"fwac_lstar_target\":-1e999}")).error == Error::NotJson);
+        // A whole number past 64 bits is matjson's own error: not JSON either.
+        CHECK(open(wrap("{\"fwac_slack\":" + std::string(400, '9') + "}")).error == Error::NotJson);
+        // A deep setting is still fine when it's only a few levels down.
+        CHECK(open(wrap("{\"x\":[[[[1]]]]}")).error == Error::None);
+    }
+
     // A switch.
     {
         cases++;

@@ -3,7 +3,10 @@
 // GucciBot (2026-11-29): the rules Calculate's settings import reads a text
 // by (fwstore::exportText and planImport, fw_settings_store.cpp), apart from
 // the settings themselves, so the offline tests check them
-// (tools/run_fwio_tests.cpp). Only matjson and the standard library here.
+// (tools/run_fwio_tests.cpp). Only matjson, the standard library and the
+// check in front of matjson::parse (tools/json_parse.hpp) here.
+
+#include "tools/json_parse.hpp"
 
 #include <matjson.hpp>
 
@@ -53,7 +56,9 @@ namespace gucci::fwio {
     // The settings object of a text. A byte order mark (an editor's) and
     // spaces before it are skipped, and so are words around the braces (a
     // Discord message copied whole: "my settings: {...}"); anything but an
-    // object of this kind that has a settings object is refused.
+    // object of this kind that has a settings object is refused. Both reads go
+    // through jsonguard::parse, so a text made to crash matjson (nested
+    // thousands deep, or a decimal like 1e999 off Windows) is NotJson too.
     inline Opened open(std::string_view text) {
         if (text.substr(0, 3) == "\xEF\xBB\xBF")
             text.remove_prefix(3);
@@ -62,12 +67,12 @@ namespace gucci::fwio {
             return {Error::Empty, matjson::Value()};
         if (text.size() > kMaxText)
             return {Error::TooLong, matjson::Value()};
-        if (auto parsed = matjson::parse(text.substr(first)); parsed.isOk())
+        if (auto parsed = jsonguard::parse(text.substr(first)); parsed.isOk())
             return settingsOf(std::move(parsed).unwrap());
         auto const from = text.find('{');
         auto const to = text.rfind('}');
         if (from != std::string_view::npos && to != std::string_view::npos && to > from) {
-            if (auto inner = matjson::parse(text.substr(from, to - from + 1)); inner.isOk())
+            if (auto inner = jsonguard::parse(text.substr(from, to - from + 1)); inner.isOk())
                 return settingsOf(std::move(inner).unwrap());
         }
         return {Error::NotJson, matjson::Value()};

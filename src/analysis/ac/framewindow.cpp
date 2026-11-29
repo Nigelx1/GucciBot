@@ -2,6 +2,7 @@
 #include "core/geode_compat.hpp" // gucci::pathToString
 #include "core/GucciBot.hpp"
 #include "core/log_rotate.hpp"
+#include "tools/json_parse.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209: GD 2.2091's Ignore Damage (gdIgnoreDamage)
 #include "trailbuf/trailbuf.hpp"
 
@@ -7963,9 +7964,15 @@ static std::string jstr(matjson::Value const& v, std::string_view k,
 }
 
 static bool fromJson(std::string const& text, StoredResults& out) {
-    auto parsed = matjson::parse(text);
+    // A .fwac can come from someone else (Share my windows' files carry it):
+    // checked before matjson reads it (json_parse.hpp), with a value limit
+    // that grows with the text (jsonguard::sized), since a long macro's own
+    // file has more values than the usual limit.
+    auto parsed = gucci::jsonguard::parse(text, gucci::jsonguard::sized(text.size()));
     if (!parsed.isOk()) return false;
-    auto const root = parsed.unwrap();
+    // Moved out, not copied: a copy is a second tree as big as the first.
+    // (The marks and messages below are read in place for the same reason.)
+    auto const root = std::move(parsed).unwrap();
     if (!root.isObject()) return false;
 
     StoredResults d;
@@ -7983,12 +7990,18 @@ static bool fromJson(std::string const& text, StoredResults& out) {
     out.olderP2Count = jbool(root, "olderP2Count", false);
     out.gdIgnoreDamage = jbool(root, "gdIgnoreDamage", false);
 
-    auto const marks = root["marks"];
+    auto const& marks = root["marks"];
     if (marks.isArray()) {
         bool anyWide = false, anyP2 = false;
-        out.marks.reserve(marks.size());
+        // Only an object is a mark: a list of anything else makes none, and
+        // room is kept only for the ones there are.
+        size_t objects = 0;
+        for (size_t i = 0; i < marks.size(); i++)
+            objects += marks[i].isObject();
+        out.marks.reserve(objects);
         for (size_t i = 0; i < marks.size(); i++) {
             auto const& j = marks[i];
+            if (!j.isObject()) continue;
             StoredMark m;
             m.frame = (uint32_t)jnum(j, "frame", m.frame);
             m.window = (int)jnum(j, "window", m.window);
@@ -8043,11 +8056,11 @@ static bool fromJson(std::string const& text, StoredResults& out) {
         if (!out.marks.empty() && !anyWide && anyP2) out.olderP2Count = true;
     }
 
-    auto const messages = root["messages"];
+    auto const& messages = root["messages"];
     if (messages.isArray()) {
-        out.messages.reserve(messages.size());
         for (size_t i = 0; i < messages.size(); i++) {
             auto const& j = messages[i];
+            if (!j.isObject()) continue;
             StoredMessage m;
             m.text = jstr(j, "text", m.text);
             m.startIndex = (int)jnum(j, "startIndex", m.startIndex);

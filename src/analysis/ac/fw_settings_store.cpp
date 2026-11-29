@@ -6,6 +6,7 @@
 
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/ac/lstar.hpp"
+#include "tools/json_parse.hpp"
 
 #include <Geode/Geode.hpp>
 #include <matjson.hpp>
@@ -304,10 +305,12 @@ namespace gucci::fwstore {
         }
 
         bool loadTiers(std::string const& text, std::vector<FrameWindowTier>& out) {
-            auto parsed = matjson::parse(text);
+            // Checked first (json_parse.hpp): the bands of a pasted settings
+            // text can come as a string of JSON (planImport), a player's text.
+            auto parsed = jsonguard::parse(text);
             if (!parsed.isOk())
                 return false;
-            auto const root = parsed.unwrap();
+            auto const root = std::move(parsed).unwrap();
             if (!root.isArray() || root.size() == 0)
                 return false;
 
