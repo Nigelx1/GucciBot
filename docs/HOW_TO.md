@@ -237,7 +237,7 @@ The **Import and export** card on the **Calculate** page takes the settings on t
 
 - **Copy settings** puts them on the clipboard as text, to paste in Discord. **Paste settings** reads that text back.
 - **Export to file** saves them in the `calculate settings` folder (in GucciBot's save folder). **Import from file** reads a file like that back, and a `message.txt` from Discord too.
-- Paste and Import say how many settings would change and ask first. Your own band sounds and pictures aren't in the text: share them as a sound pack (**Bands > Export pack**). An imported band keeps its sound or picture only when it's the right kind of file (an ogg, mp3 or wav for a sound, a png or jpg for a picture) in GucciBot's `bands/` folder, or a band sound that comes with the mod (a bell, the Brrr or a window's clip) named exactly as the mod names it; anything else is left out.
+- Paste and Import say how many settings would change and ask first. Your own band sounds and pictures aren't in the text: share them as a sound pack (**Bands > Export pack**). An imported band keeps its sound or picture only when it's the right kind of file (an ogg, mp3 or wav for a sound, a png or jpg for a picture) in GucciBot's `bands/` folder, or a band sound that comes with the mod (a bell, the short Brrr clip that **All Brrr** sets, `fw_default.mp3`, or a window's clip; never the BIG BRRRR songs) named exactly as the mod names it; anything else is left out.
 - The speed and debug settings under **Advanced** aren't in the text: each device keeps its own.
 
 A Calculate run counts as a cheat (see section 11). Frame windows alone don't decide how hard a level is.
