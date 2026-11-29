@@ -226,18 +226,27 @@ namespace gucci::fwio {
     // named as a text names it (bandpath::sharedName: a bell an older build
     // saved as a full path into the save folder's fw_assets is the bell's own
     // name, fw_1.wav), then kept only when it names a file in the mod's own
-    // folders (bandpath::inModFolders: bands/x.ogg, a sound pack's
-    // bands/<pack>/x.ogg, a file the mod comes with), else empty, as a band
-    // without one. The text can be anyone's, and a path in it was opened as
-    // it was: a network one (\\host\share\a.png) connected to that computer
-    // on Windows each time a marker was drawn or a sound played (found by an
-    // independent review; tools/band_path.hpp says what that hands over).
-    // saved.json's are the player's own and keep any path the band editor
-    // took (bandText), but the mod never opens a network one
-    // (bandpath::networkOrDevice, where each file is opened).
-    inline std::string bandFile(std::string s) {
+    // folders (bandpath::inModFolders), spelled the way the mod names a
+    // band's file itself (bandpath::modsOwnName: bands/x.ogg, a sound pack's
+    // bands/<pack>/x.ogg, or for a sound a bell, fw_default.mp3 or a clip
+    // for a window, byte for byte), of the kind it's for (bandpath::ofKind:
+    // a sound an ogg, mp3 or wav, a picture a png or jpg, as the band
+    // editor's pickers take them), else empty, as a band without one. The
+    // text can be anyone's, and a path in it was opened as it was: a network
+    // one (\\host\share\a.png) connected to that computer on Windows each
+    // time a marker was drawn or a sound played; any file in the mod's
+    // folders could be a picture, the mod's own 106 MB avcodec-62.dll
+    // included, read whole at every marker; and any sound the mod comes with
+    // could be a band's, its songs included, which FMOD decodes whole (found
+    // by independent reviews; tools/band_path.hpp says more). saved.json's
+    // are the player's own and keep any path the band editor took
+    // (bandText), but the mod never opens a network one, or a file of the
+    // wrong kind or over 32 MB (bandpath::networkOrDevice, ofKind and
+    // openable, where each file is opened).
+    inline std::string bandFile(std::string s, bandpath::Kind kind) {
         s = bandpath::sharedName(s);
-        return bandpath::inModFolders(s) ? s : std::string();
+        return bandpath::inModFolders(s) && bandpath::modsOwnName(s, kind) && bandpath::ofKind(s, kind) ? s
+                                                                                                        : std::string();
     }
 
     // A float as the shortest decimal that reads back as the same float

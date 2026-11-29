@@ -51,14 +51,18 @@ namespace gucci::ui::bandfiles {
             return s;
         }
 
+        // A sound is an ogg, mp3 or wav and a picture a png or jpg, in either
+        // case: the lists a settings text's bands and every band's file at
+        // play are held to too (tools/band_path.hpp).
         bool soundExt(std::string const& ext) {
-            auto const e = lower(ext);
-            return e == ".ogg" || e == ".mp3" || e == ".wav";
+            return gucci::bandpath::kindExtension(ext, gucci::bandpath::Kind::Sound);
         }
         bool imageExt(std::string const& ext) {
-            auto const e = lower(ext);
-            return e == ".png" || e == ".jpg" || e == ".jpeg";
+            return gucci::bandpath::kindExtension(ext, gucci::bandpath::Kind::Picture);
         }
+        // The biggest file the mod opens as a band's sound or picture is the
+        // biggest one it brings in.
+        static_assert(gucci::bandpath::kMaxFileBytes == gucci::bundle::kMaxEntry);
         bool kindExt(Kind kind, std::string const& ext) { return kind == Kind::Sound ? soundExt(ext) : imageExt(ext); }
         std::string extOf(std::string const& name) {
             auto const dot = name.rfind('.');

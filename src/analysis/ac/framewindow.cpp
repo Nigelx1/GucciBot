@@ -32,6 +32,8 @@
 #include <optional>
 #include <numeric>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
 #include <matjson.hpp>
 
 
@@ -8641,9 +8643,20 @@ cocos2d::CCNode* FrameWindowAnalyzer::markerContainer(PlayLayer* pl) {
 // A band image's file: as given when absolute, else the config folder, then
 // the resources -- the band sound's rule. Empty when it isn't there.
 // GucciBot (2026-11-29): and empty for a network or device path, whatever
-// saved.json says, before any path is made (FrameWindowSound::play says why).
+// saved.json says, before any path is made (FrameWindowSound::play says why);
+// for a name that isn't a picture's, a png or jpg (bandpath::ofKind, as the
+// band editor's picker takes); and for a file that isn't one of 1 byte to
+// 32 MB (bandpath::openable: its size is asked for, nothing is read). Found
+// by an independent review: a settings text could make the mod's own 106 MB
+// avcodec-62.dll a band's picture, which cocos read whole at every marker.
+// GucciBot (2026-11-29): and the file as the file system spells it
+// (bandpath::onDisk), found once per path (s_bandPictureOnDisk), so a file
+// named in another case (on Windows and macOS) is one picture to cocos's
+// texture cache, which goes by the path it's given, not one per spelling.
+static std::unordered_map<std::string, std::string> s_bandPictureOnDisk;
+
 static std::string bandImageFile(std::string const& path) {
-    if (gucci::bandpath::networkOrDevice(path))
+    if (gucci::bandpath::networkOrDevice(path) || !gucci::bandpath::ofKind(path, gucci::bandpath::Kind::Picture))
         return {};
     std::filesystem::path p(std::u8string(path.begin(), path.end()));
     std::error_code ec;
@@ -8651,10 +8664,21 @@ static std::string bandImageFile(std::string const& path) {
         auto const inConfig = gucci::stdPath(Mod::get()->getConfigDir()) / p;
         p = std::filesystem::exists(inConfig, ec) ? inConfig : gucci::stdPath(Mod::get()->getResourcesDir()) / p;
     }
-    if (!std::filesystem::exists(p, ec))
+    std::string const made = gucci::pathToString(p);
+    if (auto it = s_bandPictureOnDisk.find(made); it != s_bandPictureOnDisk.end())
+        return it->second;
+    if (!gucci::bandpath::openable(p))
         return {};
-    return gucci::pathToString(p);
+    std::string file = gucci::pathToString(gucci::bandpath::onDisk(p));
+    s_bandPictureOnDisk.emplace(made, file);
+    return file;
 }
+
+// GucciBot (2026-11-29): the band pictures cocos couldn't load this session.
+// It keeps only a picture that loads, and reads the whole file again each
+// time one doesn't, so a file that isn't a picture would be read for every
+// marker of its band (and the redraw puts back up to 4 seconds of them).
+static std::unordered_set<std::string> s_badBandPictures;
 
 // GucciBot: GD's "the level is flipping" flag, under the name newer bindings
 // give it or the older one this build may have (the CI and local bindings
@@ -8782,10 +8806,12 @@ void FrameWindowAnalyzer::spawnMarker(PlayLayer* pl, FrameWindowMark const& mk,
         node->setZOrder(9999);
 
         // A band's own picture, in place of the shape, sized to the marker.
-        // One that doesn't load falls back to the shape.
+        // One that doesn't load falls back to the shape, and isn't tried
+        // again this session (s_badBandPictures).
         CCNode* shapeNode = nullptr;
         if (tier && !tier->imagePath.empty()) {
-            if (auto const file = bandImageFile(tier->imagePath); !file.empty()) {
+            if (auto const file = bandImageFile(tier->imagePath);
+                !file.empty() && !s_badBandPictures.contains(file)) {
                 if (auto* sprite = CCSprite::create(file.c_str())) {
                     auto const size = sprite->getContentSize();
                     float const longest = std::max(size.width, size.height);
@@ -8794,6 +8820,8 @@ void FrameWindowAnalyzer::spawnMarker(PlayLayer* pl, FrameWindowMark const& mk,
                     sprite->setOpacity(static_cast<GLubyte>(color.a * 255));
                     node->addChild(sprite);
                     shapeNode = sprite;
+                } else {
+                    s_badBandPictures.insert(file);
                 }
             }
         }

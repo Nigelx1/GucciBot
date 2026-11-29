@@ -6,21 +6,35 @@
 // refuses 5.5), floats written short that read back as the same float, a
 // band's text, sound and picture emptied when they aren't UTF-8 (tools/utf8.hpp),
 // and a settings text's band sound or picture kept only when it names a file
-// in the mod's own folders, never a network path, with a bell an older build
-// saved as a full path into fw_assets named by its own name (tools/band_path.hpp).
+// in the mod's own folders the way the mod names one (in bands/, or one of
+// the mod's own band sounds byte for byte), never a network path, with a bell
+// an older build saved as a full path into fw_assets named by its own name,
+// and only a sound as a sound and a picture as a picture, by the band
+// editor's pickers' lists; and the checks on a band's file before the mod
+// opens it, and the name the file system has for it (tools/band_path.hpp).
 #include "analysis/ac/fw_import_rules.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <cstdio>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <system_error>
 #include <vector>
+
+#if defined(_WIN32)
+// kernel32's, declared here rather than through <windows.h> and its macros:
+// the 8.3 short name of a file, for the onDisk check.
+extern "C" __declspec(dllimport) unsigned long __stdcall GetShortPathNameW(wchar_t const* longPath, wchar_t* shortPath,
+                                                                          unsigned long size);
+#endif
 
 using namespace gucci::fwio;
 
@@ -56,6 +70,19 @@ static float roundTrip(float f) {
     if (o.error != Error::None || readNumber(o.settings, "x", -1e300, 1e300, false, d) != Got::Read)
         return -12345.f;
     return static_cast<float>(d);
+}
+
+// The names a settings text may give a band's file, written out here apart
+// from tools/band_path.hpp's modsOwnName: one in bands/ (either slash), or
+// for a sound one of the mod's own band sounds, byte for byte (the bells,
+// fw_default.mp3 and the clip for each window).
+static bool ownBandName(std::string const& t, gucci::bandpath::Kind kind) {
+    if (t.starts_with("bands/") || t.starts_with("bands\\"))
+        return t.size() > 6;
+    static std::set<std::string> const sounds = {
+        "fw_1.wav",   "fw_2.wav",   "fw_3.wav",   "fw_4.wav",   "fw_5_6.wav", "fw_7_8.wav", "fw_9_12.wav", "fw_default.mp3",
+        "0f SFX.mp3", "1f SFX.mp3", "2f SFX.mp3", "3f SFX.mp3", "4f SFX.mp3", "5f SFX.mp3", "6f SFX.mp3"};
+    return kind == gucci::bandpath::Kind::Sound && sounds.contains(t);
 }
 
 int main() {
@@ -630,7 +657,9 @@ int main() {
     {
         cases++;
         using gucci::bandpath::inModFolders;
+        using gucci::bandpath::Kind;
         using gucci::bandpath::networkOrDevice;
+        using gucci::bandpath::ofKind;
         // Left out of an import: network and device paths in both slash styles
         // (and mixed), drives (C:\x, C:x), the root of a drive or a phone, a
         // climb out of the folder, names Windows opens as something else
@@ -653,13 +682,18 @@ int main() {
             "bands/\xED\xB0\x80.png", std::string(1021, 'a') + ".ogg"};
         for (auto const& t : refused) {
             CHECK(!inModFolders(t));
-            CHECK(bandFile(t).empty());
+            CHECK(bandFile(t, Kind::Sound).empty() && bandFile(t, Kind::Picture).empty());
         }
-        // Kept: what the mod writes and offers (Choose a sound and Import
-        // folder: bands/x; a sound pack: bands/<pack>/x; All Brrr's and the
-        // bells' bundled names; the clips for each window), names in other
-        // languages, either slash between folders, and names that only look
-        // like a device's.
+        // Kept by inModFolders (where a name points): what the mod writes and
+        // offers (Choose a sound and Import folder: bands/x; a sound pack:
+        // bands/<pack>/x; All Brrr's and the bells' bundled names; the clips
+        // for each window), names in other languages, either slash between
+        // folders, and names that only look like a device's. An import keeps
+        // one only when it's also named as the mod names a band's file (in
+        // bands/, or one of its own band sounds byte for byte: modsOwnName, a
+        // later case checks that rule) and is the kind of file its extension
+        // says (ofKind, a later case too): x.png and CONSOLE.ogg point into
+        // the mod's folders but are no name the mod gives a band's file.
         std::vector<std::string> const kept = {
             "fw_default.mp3", "fw_1.wav", "fw_5_6.wav", "fw_9_12.wav", "3f SFX.mp3", "bands/ding.ogg", "bands/x.png",
             "bands/My Pack/ding (2).ogg", "bands/My Pack (2)/a.wav", "bands\\My Pack\\ding.ogg", "bands/Vid\xC3\xA9o.ogg",
@@ -668,10 +702,11 @@ int main() {
             "CON_1.ogg", "bands/a b/c d.ogg", std::string(1020, 'a') + ".ogg"};
         for (auto const& t : kept) {
             CHECK(inModFolders(t));
-            CHECK(bandFile(t) == t);
+            for (Kind const kind : {Kind::Sound, Kind::Picture})
+                CHECK(bandFile(t, kind) == (ofKind(t, kind) && ownBandName(t, kind) ? t : std::string()));
         }
         // No sound or picture stays none: the band's own default.
-        CHECK(bandFile("").empty());
+        CHECK(bandFile("", Kind::Sound).empty() && bandFile("", Kind::Picture).empty());
 
         // Never opened, whatever saved.json says: every root name a Windows
         // path has but a drive's.
@@ -713,14 +748,18 @@ int main() {
             CHECK(audio == "\\\\host\\share\\a.png" || audio == "//host/share/a.png");
             CHECK(image == "\\\\host\\share\\a.png" || image == "//host/share/a.png");
             CHECK(networkOrDevice(audio) && networkOrDevice(image));
-            CHECK(bandFile(audio).empty() && bandFile(image).empty());
+            CHECK(bandFile(audio, Kind::Sound).empty() && bandFile(image, Kind::Picture).empty());
+            CHECK(bandFile(image, Kind::Sound).empty() && bandFile(audio, Kind::Picture).empty());
         }
         auto const own = open(R"({"kind":"Calculate settings","settings":{"fwac_tiers":[)"
                               R"({"audio":"bands/My Pack/ding.ogg","image":"bands/x.png"},{"audio":"fw_default.mp3"}]}})");
         CHECK(own.error == Error::None);
-        CHECK(bandFile(own.settings["fwac_tiers"][0]["audio"].asString().unwrapOr("?")) == "bands/My Pack/ding.ogg");
-        CHECK(bandFile(own.settings["fwac_tiers"][0]["image"].asString().unwrapOr("?")) == "bands/x.png");
-        CHECK(bandFile(own.settings["fwac_tiers"][1]["audio"].asString().unwrapOr("?")) == "fw_default.mp3");
+        CHECK(bandFile(own.settings["fwac_tiers"][0]["audio"].asString().unwrapOr("?"), Kind::Sound) ==
+              "bands/My Pack/ding.ogg");
+        CHECK(bandFile(own.settings["fwac_tiers"][0]["image"].asString().unwrapOr("?"), Kind::Picture) ==
+              "bands/x.png");
+        CHECK(bandFile(own.settings["fwac_tiers"][1]["audio"].asString().unwrapOr("?"), Kind::Sound) ==
+              "fw_default.mp3");
 
         // Every name above through a text and back: JSON keeps each one byte
         // for byte, so the rule sees what the import reads.
@@ -748,7 +787,10 @@ int main() {
                 for (auto const& t : *group) {
                     auto const got = back[i++]["audio"].asString().unwrapOr("?");
                     same = same && got == t;
-                    ruled = ruled && (bandFile(got) == t) == (group == &kept);
+                    for (Kind const kind : {Kind::Sound, Kind::Picture})
+                        ruled = ruled && bandFile(got, kind) == (group == &kept && ofKind(t, kind) && ownBandName(t, kind)
+                                                                     ? t
+                                                                     : std::string());
                 }
             CHECK(same && ruled);
         }
@@ -821,6 +863,8 @@ int main() {
         cases++;
         using gucci::bandpath::inModFolders;
         using gucci::bandpath::kBells;
+        using gucci::bandpath::Kind;
+        using gucci::bandpath::ofKind;
         using gucci::bandpath::sharedName;
         // The list is the mod's own: resources/fw_assets holds these wavs and
         // no others (run from the repo root, as run_tests.bat does).
@@ -855,11 +899,12 @@ int main() {
             "\\fw_assets\\", "/fw_assets/", "C:\\fw_assets\\"};
         for (std::string_view const bell : kBells) {
             CHECK(inModFolders(bell));
-            CHECK(sharedName(bell) == bell && bandFile(std::string(bell)) == bell);
+            CHECK(sharedName(bell) == bell && bandFile(std::string(bell), Kind::Sound) == bell);
+            CHECK(bandFile(std::string(bell), Kind::Picture).empty());
             for (auto const& folder : folders) {
                 std::string const saved = folder + std::string(bell);
                 CHECK(sharedName(saved) == bell);
-                CHECK(bandFile(saved) == bell);
+                CHECK(bandFile(saved, Kind::Sound) == bell && bandFile(saved, Kind::Picture).empty());
             }
         }
         // Not a bell in a save folder's fw_assets, so as they are: another
@@ -879,17 +924,21 @@ int main() {
                  std::string("\\\\.\\C:\\GD\\fw_assets\\fw_1.wav"), std::string("\\??\\C:\\GD\\fw_assets\\fw_1.wav"),
                  std::string("/"), std::string("C:\\"), std::string("C:/")}) {
             CHECK(sharedName(t) == t);
-            CHECK(bandFile(t).empty());
+            CHECK(bandFile(t, Kind::Sound).empty() && bandFile(t, Kind::Picture).empty());
         }
         // And names that aren't full paths, so not a save folder's: as they
-        // are, which an import keeps or leaves out by inModFolders alone (a
-        // relative fw_assets is looked for in the config folder, then the
-        // resources, as it always was).
+        // are, which an import keeps or leaves out by its other rules
+        // (inModFolders, modsOwnName, ofKind). A relative fw_assets/fw_1.wav
+        // is no name the mod gives a band's file, so it's left out; the bell
+        // by its own name and a file in bands/ stay.
         for (std::string const t : {"", "fw_default.mp3", "bands/fw_1.wav", "fw_assets/fw_1.wav", "fw_assets\\fw_9_12.wav",
                                     "bands/My Pack/fw_assets/fw_1.wav", "C:fw_assets\\fw_1.wav"}) {
             CHECK(sharedName(t) == t);
-            CHECK(bandFile(t) == (inModFolders(t) ? t : std::string()));
+            CHECK(bandFile(t, Kind::Sound) ==
+                  (inModFolders(t) && ofKind(t, Kind::Sound) && ownBandName(t, Kind::Sound) ? t : std::string()));
         }
+        CHECK(bandFile("fw_assets/fw_1.wav", Kind::Sound).empty() && bandFile("fw_1.wav", Kind::Sound) == "fw_1.wav");
+        CHECK(bandFile("bands/My Pack/fw_assets/fw_1.wav", Kind::Sound) == "bands/My Pack/fw_assets/fw_1.wav");
 
         // Such a save's seven bands through Copy settings and Paste settings:
         // saved.json's string as older builds wrote it, each band's files
@@ -928,14 +977,561 @@ int main() {
             CHECK(list && list->size() == saved->size());
             bool same = list && list->size() == saved->size();
             for (std::size_t i = 0; same && i < saved->size(); i++) {
-                auto const audio = bandFile((*list)[i]["audio"].asString().unwrapOr("?"));
-                auto const image = bandFile((*list)[i]["image"].asString().unwrapOr("?"));
+                auto const audio = bandFile((*list)[i]["audio"].asString().unwrapOr("?"), Kind::Sound);
+                auto const image = bandFile((*list)[i]["image"].asString().unwrapOr("?"), Kind::Picture);
                 same = audio == std::string(kBells[i]) &&
                        audio == sharedName((*saved)[i]["audio"].asString().unwrapOr("")) && image.empty() &&
                        image == sharedName((*saved)[i]["image"].asString().unwrapOr(""));
             }
             CHECK(same);
         }
+    }
+
+    // A band's picture must be a picture and its sound a sound (ofKind: an
+    // ogg, mp3 or wav; a png or jpg; as the band editor's pickers take them),
+    // so a settings text can't make any other file in the mod's folders a
+    // band's sound or picture (bandFile), and the mod opens no other file,
+    // and none over 32 MB, as one (ofKind and openable, where each file is
+    // opened). Found by an independent review: a text could set a band's
+    // picture to the mod's own avcodec-62.dll (106 MB), avfilter-11.dll
+    // (90 MB) or jmf_showcase.mp4 (62 MB), which cocos read whole, found no
+    // picture in, and read again at every marker; or to a sound pack's file
+    // (bands/<pack>/x.ogg), so anyone's bytes reached the picture loader.
+    {
+        cases++;
+        using gucci::bandpath::extensionOf;
+        using gucci::bandpath::inModFolders;
+        using gucci::bandpath::Kind;
+        using gucci::bandpath::kMaxFileBytes;
+        using gucci::bandpath::ofKind;
+        using gucci::bandpath::openable;
+        auto const sound = [](std::string const& t) { return bandFile(t, Kind::Sound); };
+        auto const picture = [](std::string const& t) { return bandFile(t, Kind::Picture); };
+        auto const pathOf = [](std::string const& s) {
+            return std::filesystem::path(std::u8string(s.begin(), s.end()));
+        };
+        // The pickers' own rule before this change (ui/band_files.cpp's
+        // soundExt and imageExt): std::filesystem's extension, lowercased, in
+        // the list. The import must keep exactly what they take.
+        auto const lowerExt = [&](std::string const& s) {
+            auto const u = pathOf(s).extension().u8string();
+            std::string e(u.begin(), u.end());
+            for (auto& c : e)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return e;
+        };
+        auto const pickerSound = [&](std::string const& s) {
+            auto const e = lowerExt(s);
+            return e == ".ogg" || e == ".mp3" || e == ".wav";
+        };
+        auto const pickerPicture = [&](std::string const& s) {
+            auto const e = lowerExt(s);
+            return e == ".png" || e == ".jpg" || e == ".jpeg";
+        };
+
+        // The review's files and the rest of the mod's own that aren't a
+        // sound or a picture, by the names a text would give them: each in the
+        // mod's folders (inModFolders keeps it), and neither.
+        for (std::string const t : {"avcodec-62.dll", "avfilter-11.dll", "avformat-62.dll", "jmf_showcase.mp4",
+                                    "ffmpeg_libs/avcodec-62.dll", "libavcodec.62.dylib", "jupiter_my_favourite.gdr",
+                                    "pilot.gbnn", "Roboto-Bold.ttf", "bands/x.exe", "bands/x.zip", "bands/x.json"}) {
+            CHECK(inModFolders(t));
+            CHECK(sound(t).empty() && picture(t).empty());
+        }
+        // A sound is never a picture (a sound pack's files are all sounds),
+        // and a picture never a sound.
+        for (std::string const t : {"bands/My Pack/x.ogg", "bands/x.ogg", "bands/x.mp3", "bands/x.wav",
+                                    "bands\\My Pack (2)\\ding.ogg", "fw_default.mp3", "fw_1.wav", "3f SFX.mp3"}) {
+            CHECK(sound(t) == t);
+            CHECK(picture(t).empty());
+        }
+        for (std::string const t : {"bands/x.png", "bands/x.jpg", "bands/x.jpeg", "bands/My Pack/x.png",
+                                    "bands\\My Pack\\x.jpg", "bands/logo.png"}) {
+            CHECK(picture(t) == t);
+            CHECK(sound(t).empty());
+        }
+        // In any case, as the pickers take them.
+        for (std::string const t : {"bands/X.PNG", "bands/x.Jpg", "bands/x.JPEG", "bands/x.pNg"}) {
+            CHECK(picture(t) == t);
+            CHECK(sound(t).empty());
+        }
+        for (std::string const t : {"bands/X.OGG", "bands/x.Mp3", "bands/x.WAV", "bands/My Pack/Ding.OGG"}) {
+            CHECK(sound(t) == t);
+            CHECK(picture(t).empty());
+        }
+        // Two extensions: the last one is the file's, as std::filesystem (and
+        // so the picker) says. x.png.dll is a DLL.
+        for (std::string const t : {"bands/x.png.dll", "bands/x.ogg.exe", "bands/x.png.mp4", "bands/x.jpg.zip",
+                                    "bands/x.wav.txt", "bands/x.mp3.bak", "bands/x.png.ogg.dll", "avcodec-62.dll.bak"})
+            CHECK(sound(t).empty() && picture(t).empty());
+        CHECK(picture("bands/x.ogg.png") == "bands/x.ogg.png" && sound("bands/x.ogg.png").empty());
+        CHECK(sound("bands/x.png.ogg") == "bands/x.png.ogg" && picture("bands/x.png.ogg").empty());
+        // No extension, or one only like a sound's or a picture's: other
+        // kinds FMOD or cocos might read (flac, webp, gif, ...) included.
+        for (std::string const t :
+             {"bands/x", "avcodec-62", "png", "ogg", "bands/png", "bands/ogg", "bands/x.png/x", "bands.png/x",
+              "bands/a.ogg/x", "bands/x.pngx", "bands/x.png2", "bands/x.jpe", "bands/x.jfif", "bands/x.webp",
+              "bands/x.gif", "bands/x.bmp", "bands/x.tif", "bands/x.svg", "bands/x.flac", "bands/x.aiff",
+              "bands/x.m4a", "bands/x.opus", "bands/x.oga", "bands/x.wma", "bands/x.mid", "bands/x.og", "bands/x.mp",
+              "bands/x.wa", "bands/x_png", "bands/xpng", "bands/x.p.n.g", "bands/x.\xC2\xADpng", "bands/x.\xEF\xBD\x90ng"})
+            CHECK(sound(t).empty() && picture(t).empty());
+        // Only the file's own extension counts, not a folder's.
+        CHECK(picture("bands/a.ogg/x.png") == "bands/a.ogg/x.png" && sound("bands/a.ogg/x.png").empty());
+        CHECK(sound("bands/a.png\\x.wav") == "bands/a.png\\x.wav" && picture("bands/a.png\\x.wav").empty());
+        // Still refused for where they point, whatever their kind.
+        for (std::string const t : {"\\\\host\\share\\a.png", "//host/share/a.ogg", "C:\\x.png", "/x.ogg", "../x.png"})
+            CHECK(sound(t).empty() && picture(t).empty());
+
+        // What the mod sets on a band itself is a sound, not a picture: the
+        // bells, All Brrr's fw_default.mp3 and the clip for each window, all
+        // in the repo's resources (run from the repo root, as run_tests.bat
+        // does).
+        std::vector<std::string> bundled(std::begin(gucci::bandpath::kBells), std::end(gucci::bandpath::kBells));
+        bundled.push_back("fw_default.mp3");
+        for (int n = 0; n <= 6; n++)
+            bundled.push_back(std::to_string(n) + "f SFX.mp3");
+        for (auto const& t : bundled) {
+            std::error_code ec;
+            CHECK(std::filesystem::is_regular_file(pathOf("resources/" + t), ec) ||
+                  std::filesystem::is_regular_file(pathOf("resources/fw_assets/" + t), ec));
+            CHECK(sound(t) == t && picture(t).empty());
+        }
+        // Every file in the repo's resources, by the name Geode installs it
+        // under (its name alone, in the resources folder, where a relative
+        // name is looked for after the config folder): a sound only when it's
+        // one of the mod's own band sounds (which the pickers would take as a
+        // sound too), never a picture (the mod sets none it comes with on a
+        // band), the rest neither (the songs, the menu's pictures, the FFmpeg
+        // DLLs, jmf_showcase.mp4, the click sounds' flacs, the fonts...).
+        {
+            int files = 0, sounds = 0, pictures = 0, neither = 0, pickerSounds = 0, pickerPictures = 0;
+            bool sawVideo = false, sawDll = false;
+            std::error_code ec;
+            for (std::filesystem::recursive_directory_iterator it("resources", ec), end; !ec && it != end;
+                 it.increment(ec)) {
+                std::error_code typeEc;
+                if (!it->is_regular_file(typeEc))
+                    continue;
+                auto const u = it->path().filename().u8string();
+                std::string const name(u.begin(), u.end());
+                files++;
+                bool const s = !sound(name).empty(), p = !picture(name).empty();
+                CHECK(s == (inModFolders(name) && pickerSound(name) && ownBandName(name, Kind::Sound)));
+                CHECK(!p);
+                sounds += s;
+                pictures += p;
+                neither += !s && !p;
+                pickerSounds += pickerSound(name);
+                pickerPictures += pickerPicture(name);
+                if (lowerExt(name) == ".mp4" || lowerExt(name) == ".dll") {
+                    CHECK(!s && !p);
+                    (lowerExt(name) == ".mp4" ? sawVideo : sawDll) = true;
+                }
+            }
+            CHECK(!ec);
+            CHECK(sawVideo && sawDll && sounds == static_cast<int>(bundled.size()) && pictures == 0 && neither > 0);
+            CHECK(pickerSounds > sounds && pickerPictures > 0);
+            std::printf("fwio: resources: %d files, %d a band's sound (of %d the pickers take as a sound), %d a "
+                        "picture (of %d), %d neither (the songs, jmf_showcase.mp4 and the DLLs among them)\n",
+                        files, sounds, pickerSounds, pictures, pickerPictures, neither);
+        }
+
+        // The review's text, pasted, beside a setup made with the pickers and
+        // a pack (one in each slash style and case): read the way planImport
+        // reads it (open, bandList, then bandFile for each sound and
+        // picture), the setup's files stay and the review's are left out.
+        {
+            std::string const text =
+                R"({"kind":"Calculate settings","format":1,"settings":{"fwac_tiers":[)"
+                R"({"audio":"bands/My Pack/ding.ogg","image":"bands/x.png"},)"
+                R"({"audio":"fw_default.mp3","image":"bands/Photo.JPG"},)"
+                R"({"audio":"fw_5_6.wav","image":""},)"
+                R"({"audio":"bands\\My Pack (2)\\a.WAV","image":"bands/My Pack/x.jpeg"},)"
+                R"({"audio":"avcodec-62.dll","image":"avcodec-62.dll"},)"
+                R"({"audio":"bands/x.png","image":"bands/My Pack/ding.ogg"},)"
+                R"({"audio":"jmf_showcase.mp4","image":"jmf_showcase.mp4"},)"
+                R"({"audio":"bands/x.png.dll","image":"avfilter-11.dll"}]}})";
+            std::vector<std::pair<std::string, std::string>> const want = {
+                {"bands/My Pack/ding.ogg", "bands/x.png"},
+                {"fw_default.mp3", "bands/Photo.JPG"},
+                {"fw_5_6.wav", ""},
+                {"bands\\My Pack (2)\\a.WAV", "bands/My Pack/x.jpeg"},
+                {"", ""},
+                {"", ""},
+                {"", ""},
+                {"", ""}};
+            auto const o = open(text);
+            CHECK(o.error == Error::None);
+            auto const list = bandList(o.settings["fwac_tiers"].dump(matjson::NO_INDENTATION), kMaxBands);
+            CHECK(list && list->size() == want.size());
+            bool same = list && list->size() == want.size();
+            for (std::size_t i = 0; same && i < want.size(); i++)
+                same = sound((*list)[i]["audio"].asString().unwrapOr("?")) == want[i].first &&
+                       picture((*list)[i]["image"].asString().unwrapOr("?")) == want[i].second;
+            CHECK(same);
+
+            // And the setup's bands through Copy settings and Paste settings
+            // again: written as exportText writes them (matjson, indented),
+            // read back the same way, each file comes back as it was.
+            auto bands = matjson::Value::array();
+            for (std::size_t i = 0; i < 4; i++) {
+                auto b = matjson::Value::object();
+                b["audio"] = want[i].first;
+                b["image"] = want[i].second;
+                bands.push(b);
+            }
+            auto s = matjson::Value::object();
+            s["fwac_tiers"] = bands;
+            auto root = matjson::Value::object();
+            root["kind"] = kKind;
+            root["format"] = kFormat;
+            root["settings"] = s;
+            auto const back = open(root.dump(4));
+            CHECK(back.error == Error::None);
+            auto const again = bandList(back.settings["fwac_tiers"].dump(matjson::NO_INDENTATION), kMaxBands);
+            CHECK(again && again->size() == 4);
+            bool roundTrip = again && again->size() == 4;
+            for (std::size_t i = 0; roundTrip && i < 4; i++)
+                roundTrip = sound((*again)[i]["audio"].asString().unwrapOr("?")) == want[i].first &&
+                            picture((*again)[i]["image"].asString().unwrapOr("?")) == want[i].second;
+            CHECK(roundTrip);
+        }
+
+        // Where the mod opens a band's file, the name is checked first: a
+        // player's own full path keeps working when it's the right kind, and
+        // no other is opened, whatever saved.json says.
+        CHECK(ofKind("C:\\Users\\x\\Music\\ding.ogg", Kind::Sound) && !ofKind("C:\\Users\\x\\Music\\ding.ogg", Kind::Picture));
+        CHECK(ofKind("/Users/x/Pictures/a.PNG", Kind::Picture) && !ofKind("/Users/x/Pictures/a.PNG", Kind::Sound));
+        CHECK(ofKind("3f SFX.mp3", Kind::Sound));
+        for (char const* t : {"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Geometry Dash\\geode\\resources\\"
+                              "nigelx1.guccibot\\avcodec-62.dll",
+                              "/data/user/0/com.geode.launcher/files/geode/resources/nigelx1.guccibot/jmf_showcase.mp4",
+                              "C:\\x\\a.png\\", "C:\\x.png\\a", "C:\\x\\.png", "C:\\x\\..", "", "."})
+            CHECK(!ofKind(t, Kind::Sound) && !ofKind(t, Kind::Picture));
+        // extensionOf, by std::filesystem's rule.
+        CHECK(extensionOf("bands/x.PNG") == ".PNG" && extensionOf("x.png.dll") == ".dll" && extensionOf("a.b/c").empty());
+        CHECK(extensionOf(".png").empty() && extensionOf("bands/.png").empty() && extensionOf("x.") == ".");
+        CHECK(extensionOf("..").empty() && extensionOf(".").empty() && extensionOf("x..png") == ".png");
+        CHECK(extensionOf("a.b\\c").empty() && extensionOf("bands\\x.wav") == ".wav" && extensionOf("").empty());
+
+        // openable, asked of a band's file before FMOD or cocos read it: a
+        // file of 1 byte to 32 MB, by its size alone (files made at those
+        // sizes in the system's temp folder, then removed).
+        CHECK(kMaxFileBytes == std::uintmax_t{32} * 1024 * 1024);
+        {
+            std::error_code ec;
+            auto const dir = std::filesystem::temp_directory_path(ec) /
+                             ("gb_fwio_bandfiles_" + std::to_string(std::random_device{}()));
+            std::filesystem::create_directories(dir, ec);
+            CHECK(!ec && std::filesystem::is_directory(dir, ec));
+            auto const make = [&](char const* name, std::uintmax_t size) {
+                auto const p = dir / name;
+                { std::ofstream out(p, std::ios::binary); }
+                std::error_code sizeEc;
+                std::filesystem::resize_file(p, size, sizeEc);
+                CHECK(!sizeEc && std::filesystem::file_size(p, sizeEc) == size);
+                return p;
+            };
+            CHECK(!openable(dir / "missing.png"));
+            CHECK(!openable(dir));
+            std::filesystem::create_directories(dir / "folder.png", ec);
+            CHECK(!openable(dir / "folder.png"));
+            CHECK(!openable(make("empty.png", 0)));
+            CHECK(openable(make("one.ogg", 1)));
+            CHECK(openable(make("full.png", kMaxFileBytes)));
+            CHECK(!openable(make("over.png", kMaxFileBytes + 1)));
+            std::filesystem::remove_all(dir, ec);
+            CHECK(!ec && !std::filesystem::exists(dir, ec));
+        }
+
+#if defined(_WIN32)
+        // On Windows (std::filesystem splits at either slash there, as the
+        // rule does): extensionOf against std::filesystem's own extension,
+        // and ofKind and bandFile against the pickers' rule, for every random
+        // name inModFolders keeps, made of short random parts and an ending
+        // from a list of right, wrong and nearly right extensions: as it is
+        // (no name in bands/, so an import keeps none of them) and in bands/
+        // (where an import keeps what the pickers would take).
+        {
+            std::mt19937 rng(20261129);
+            char const alphabet[] = {'a', 'x', 'B', '.', '.', ' ', '/', '\\', '-', '_', '1'};
+            std::vector<std::string> const endings = {
+                ".png", ".PNG", ".Png", ".jpg", ".JPG", ".jpeg", ".JpEg", ".ogg", ".OGG", ".mp3", ".MP3", ".wav",
+                ".Wav", ".dll", ".mp4", ".flac", ".webp", ".gif", "", ".", "..", ".png.dll", ".dll.png",
+                ".ogg.png", ".png.ogg", ".pngx", ".png ", " .png", ".png.", "png", ".jpe", ".mp33", ".og",
+                ".png/x", ".ogg\\x", "/.png", "\\x.wav", "/a.ogg", "\\b.JPG"};
+            std::uniform_int_distribution<int> len(0, 6), pick(0, static_cast<int>(sizeof alphabet) - 1),
+                ending(0, static_cast<int>(endings.size()) - 1);
+            int judged = 0, asSound = 0, asPicture = 0, extDiffer = 0, kindDiffer = 0, inBandsJudged = 0, inBandsKept = 0;
+            for (int n = 0; n < 200000; n++) {
+                std::string s(static_cast<std::size_t>(len(rng)), ' ');
+                for (auto& c : s)
+                    c = alphabet[pick(rng)];
+                s += endings[static_cast<std::size_t>(ending(rng))];
+                if (!inModFolders(s))
+                    continue;
+                judged++;
+                auto const u = pathOf(s).extension().u8string();
+                extDiffer += std::string(u.begin(), u.end()) != extensionOf(s);
+                bool const ps = pickerSound(s), pp = pickerPicture(s);
+                kindDiffer += ps != ofKind(s, Kind::Sound) || pp != ofKind(s, Kind::Picture);
+                kindDiffer += (sound(s) == s) != (ps && ownBandName(s, Kind::Sound)) ||
+                              (picture(s) == s) != (pp && ownBandName(s, Kind::Picture));
+                asSound += ps;
+                asPicture += pp;
+                std::string const b = "bands/" + s;
+                if (inModFolders(b)) {
+                    inBandsJudged++;
+                    bool const bs = pickerSound(b), bp = pickerPicture(b);
+                    kindDiffer += (sound(b) == b) != bs || (picture(b) == b) != bp;
+                    kindDiffer += !sound(b).empty() && sound(b) != b;
+                    kindDiffer += !picture(b).empty() && picture(b) != b;
+                    inBandsKept += bs || bp;
+                }
+            }
+            CHECK(extDiffer == 0 && kindDiffer == 0 && asSound > 1000 && asPicture > 1000 && inBandsKept > 1000);
+            std::printf("fwio: 200000 random names: %d kept by inModFolders, %d a sound, %d a picture; %d extensions "
+                        "unlike std::filesystem's; the same %d in bands/, %d kept; %d judged unlike the pickers and "
+                        "the naming rule\n",
+                        judged, asSound, asPicture, extDiffer, inBandsJudged, inBandsKept, kindDiffer);
+        }
+#endif
+    }
+
+    // A settings text names a file the mod comes with only when it's one of
+    // the sounds the mod sets on a band itself, byte for byte (bandSound: the
+    // bells, fw_default.mp3, the clip for each window), and anything else
+    // only in bands/ (modsOwnName); and where a band's file is opened, every
+    // spelling of one file is one file (onDisk). Found by an independent
+    // review: a text could name the mod's songs (big_brrr*.mp3,
+    // jupiter_music.mp3), which FMOD decodes whole at a band's first marker,
+    // 24 to 53 MB each, and on Windows and macOS each in another case
+    // (BIG_BRRR.MP3), which opened the same file under a name the caches
+    // hadn't seen: up to 256 bands, one decode each.
+    {
+        cases++;
+        using gucci::bandpath::bandSound;
+        using gucci::bandpath::inBands;
+        using gucci::bandpath::inModFolders;
+        using gucci::bandpath::kBells;
+        using gucci::bandpath::Kind;
+        using gucci::bandpath::modsOwnName;
+        using gucci::bandpath::ofKind;
+        using gucci::bandpath::onDisk;
+        auto const sound = [](std::string const& t) { return bandFile(t, Kind::Sound); };
+        auto const picture = [](std::string const& t) { return bandFile(t, Kind::Picture); };
+        auto const pathOf = [](std::string const& s) {
+            return std::filesystem::path(std::u8string(s.begin(), s.end()));
+        };
+        // A name with its ASCII letters' case flipped by the bits of `bits`
+        // (letter i by bit i % 5), so 0 is the name as it is.
+        auto const recase = [](std::string s, unsigned bits) {
+            int letter = 0;
+            for (auto& c : s) {
+                unsigned char const u = static_cast<unsigned char>(c);
+                if (!std::isalpha(u))
+                    continue;
+                if ((bits >> (letter++ % 5)) & 1u)
+                    c = static_cast<char>(std::isupper(u) ? std::tolower(u) : std::toupper(u));
+            }
+            return s;
+        };
+
+        // The mod's own band sounds: each in the repo's resources, under
+        // 0.5 MB, kept as a sound and never as a picture.
+        std::vector<std::string> own(std::begin(kBells), std::end(kBells));
+        own.push_back("fw_default.mp3");
+        for (int n = 0; n <= 6; n++)
+            own.push_back(std::to_string(n) + "f SFX.mp3");
+        CHECK(own.size() == 15);
+        for (auto const& t : own) {
+            std::error_code ec;
+            auto f = pathOf("resources/" + t);
+            if (!std::filesystem::is_regular_file(f, ec))
+                f = pathOf("resources/fw_assets/" + t);
+            CHECK(std::filesystem::is_regular_file(f, ec));
+            std::error_code sizeEc;
+            auto const size = std::filesystem::file_size(f, sizeEc);
+            CHECK(!sizeEc && size > 0 && size < 512 * 1024);
+            CHECK(bandSound(t) && ownBandName(t, Kind::Sound) && modsOwnName(t, Kind::Sound) &&
+                  !modsOwnName(t, Kind::Picture));
+            CHECK(sound(t) == t && picture(t).empty());
+        }
+
+        // Every other sound and picture in the repo's resources, by the name
+        // Geode installs it under, is left out of an import, as it is and in
+        // other cases: the songs (each over 2 MB), the Credits page's clip,
+        // the menu's pictures. The mod's own band sounds in another case are
+        // left out too.
+        {
+            int leftOut = 0, songs = 0, spellings = 0;
+            std::error_code ec;
+            for (std::filesystem::recursive_directory_iterator it("resources", ec), end; !ec && it != end;
+                 it.increment(ec)) {
+                std::error_code typeEc;
+                if (!it->is_regular_file(typeEc))
+                    continue;
+                auto const u = it->path().filename().u8string();
+                std::string const name(u.begin(), u.end());
+                bool const isOwn = std::find(own.begin(), own.end(), name) != own.end();
+                CHECK(bandSound(name) == isOwn);
+                if (!isOwn && (ofKind(name, Kind::Sound) || ofKind(name, Kind::Picture))) {
+                    leftOut++;
+                    CHECK(inModFolders(name));
+                    CHECK(sound(name).empty() && picture(name).empty());
+                    std::error_code sizeEc;
+                    songs += ofKind(name, Kind::Sound) && std::filesystem::file_size(it->path(), sizeEc) > (2u << 20);
+                }
+                for (unsigned bits = 1; bits < 32; bits++) {
+                    std::string const v = recase(name, bits);
+                    if (v == name)
+                        continue;
+                    spellings++;
+                    CHECK(!bandSound(v));
+                    CHECK(sound(v).empty() && picture(v).empty());
+                }
+            }
+            CHECK(!ec && leftOut >= 29 && songs >= 13 && spellings > 1000);
+            std::printf("fwio: resources: %d sounds and pictures that aren't a band's sound left out (%d songs over "
+                        "2 MB among them), and %d other spellings of every file\n",
+                        leftOut, songs, spellings);
+        }
+
+        // The mod's own band sounds only byte for byte: in another case, with
+        // a space, a dot or a digit more or less, a lookalike letter, a
+        // folder before them: left out.
+        for (std::string const t :
+             {"FW_DEFAULT.MP3", "Fw_default.mp3", "fw_default.MP3", "FW_1.WAV", "fw_1.WAV", "Fw_9_12.wav",
+              "3F SFX.mp3", "3f sfx.mp3", "3f SFX.MP3", "3f  SFX.mp3", "3fSFX.mp3", "3f SFX .mp3", "7f SFX.mp3",
+              "10f SFX.mp3", "03f SFX.mp3", "f SFX.mp3", "-1f SFX.mp3", "fw_10.wav", "fw_0.wav", "fw_5.wav",
+              "fw_default.mp3.mp3", "fw_default (2).mp3", "fw_default_.mp3", "resources/fw_default.mp3",
+              "fw_assets/fw_1.wav", "x/fw_1.wav", "fw_1.wav.wav", "\xEF\xBD\x86w_1.wav", "fw\xE2\x80\x8B_1.wav",
+              "big_brrr.mp3", "big_brrr_brrrbot.mp3", "jupiter_music.mp3", "juice_song.ogg"}) {
+            CHECK(!bandSound(t) && !modsOwnName(t, Kind::Sound));
+            CHECK(sound(t).empty() && picture(t).empty());
+        }
+
+        // In bands/: kept in any case of what comes after bands/ (where it's
+        // opened, onDisk makes those one file), and only with bands spelled
+        // as the mod writes it, first.
+        for (std::string const t : {"bands/x.ogg", "bands/X.OGG", "bands\\My Pack\\Ding.Ogg", "bands/BIG_BRRR.MP3",
+                                    "bands/fw_default.mp3", "bands/a/b/c.ogg"})
+            CHECK(inBands(t) && modsOwnName(t, Kind::Sound) && sound(t) == t && picture(t).empty());
+        for (std::string const t : {"bands/x.png", "bands/X.JPG", "bands\\My Pack\\jupiter_sky.png"})
+            CHECK(inBands(t) && modsOwnName(t, Kind::Picture) && picture(t) == t && sound(t).empty());
+        for (std::string const t : {"BANDS/x.ogg", "Bands/x.ogg", "bandS/x.png", "bandsx.ogg", "bands2/x.ogg",
+                                    "my bands/x.ogg", "xbands/x.png", "bands.ogg", "bands", "bands/", "bands\\",
+                                    " bands/x.ogg", "bands /x.ogg", "./bands/x.ogg", "x.png", "a.b.c.ogg",
+                                    "jupiter_sky.png", "JUPITER_SKY.PNG", "gbot_logo_336.png", "fw_assets/x.png"}) {
+            CHECK(!(inBands(t) && inModFolders(t)));
+            CHECK(sound(t).empty() && picture(t).empty());
+        }
+
+        // The review's text, pasted: 256 bands (the most a text brings), each
+        // sound one of the 13 songs, spelled another way for each band (the
+        // first time as it is), each picture one of the mod's pictures
+        // likewise, the mod's own band sounds in another case among them.
+        // Every band comes in; none keeps its sound or picture.
+        {
+            std::vector<std::string> const songs = {
+                "big_brrr.mp3",          "big_brrr_maybach.mp3",  "big_brrr_romo.mp3",       "big_brrr_grizzley.mp3",
+                "big_brrr_redkingdom.mp3", "big_brrr_lemonade.mp3", "big_brrr_brrrbot.mp3",  "big_brrr_youngsta.mp3",
+                "big_brrr_knockerz.mp3", "big_brrr_toosii.mp3",   "big_brrr_sexyy.mp3",      "big_brrr_saweetie.mp3",
+                "jupiter_music.mp3"};
+            std::vector<std::string> const pictures = {"jupiter_sky.png", "solar_sky.png", "jupiter_city.png",
+                                                       "gbot_logo_336.png"};
+            for (auto const& t : songs) {
+                std::error_code ec;
+                CHECK(std::filesystem::file_size(pathOf("resources/" + t), ec) > (2u << 20) && !ec);
+            }
+            auto list = matjson::Value::array();
+            std::set<std::string> spelled;
+            for (std::size_t i = 0; i < kMaxBands; i++) {
+                std::string audio = recase(songs[i % songs.size()], static_cast<unsigned>(i / songs.size()));
+                if (i % 32 == 31)
+                    audio = recase(own[(i / 32) % own.size()], 1 + static_cast<unsigned>(i / 32));
+                std::string const image =
+                    recase(pictures[i % pictures.size()], static_cast<unsigned>(i / pictures.size()) % 32);
+                spelled.insert(audio);
+                auto b = matjson::Value::object();
+                b["min"] = 0;
+                b["max"] = 999;
+                b["audio"] = audio;
+                b["image"] = image;
+                list.push(b);
+            }
+            CHECK(spelled.size() == kMaxBands);
+            auto s = matjson::Value::object();
+            s["fw_default_look"] = false;
+            s["fwac_play_sounds"] = true;
+            s["fwac_tiers"] = list;
+            auto root = matjson::Value::object();
+            root["kind"] = kKind;
+            root["format"] = kFormat;
+            root["settings"] = s;
+            auto const o = open(root.dump(matjson::NO_INDENTATION));
+            CHECK(o.error == Error::None);
+            auto const bands = bandList(o.settings["fwac_tiers"].dump(matjson::NO_INDENTATION), kMaxBands);
+            CHECK(bands && bands->size() == kMaxBands);
+            int kept = 0;
+            for (std::size_t i = 0; bands && i < bands->size(); i++) {
+                kept += !sound((*bands)[i]["audio"].asString().unwrapOr("?")).empty();
+                kept += !picture((*bands)[i]["image"].asString().unwrapOr("?")).empty();
+            }
+            CHECK(kept == 0);
+            std::printf("fwio: the review's text: %zu bands, %zu spellings of the songs and band sounds, %d sounds or "
+                        "pictures kept\n",
+                        bands ? bands->size() : std::size_t{0}, spelled.size(), kept);
+        }
+
+#if defined(_WIN32)
+        // onDisk, where a band's file is opened (Windows, whose file system
+        // looks a name up in either case): a file made in the system's temp
+        // folder, asked for in other cases and with the other slash, gives
+        // one path, spelled as it was made; so does its 8.3 short name on a
+        // volume that makes them; a missing file comes back as it was given.
+        {
+            std::error_code ec;
+            auto const dir = std::filesystem::temp_directory_path(ec) /
+                             ("gb_fwio_ondisk_" + std::to_string(std::random_device{}()));
+            std::filesystem::create_directories(dir / L"Sub Folder", ec);
+            CHECK(!ec);
+            auto const made = dir / L"Sub Folder" / L"Ding Long Name.ogg";
+            {
+                std::ofstream out(made, std::ios::binary);
+                out << "x";
+            }
+            auto const want = onDisk(made);
+            CHECK(want.filename().native() == L"Ding Long Name.ogg" && want.parent_path().filename().native() == L"Sub Folder");
+            CHECK(std::filesystem::equivalent(want, made, ec) && !ec);
+            CHECK(!(want.native().size() >= 2 && (want.native()[0] == L'\\' || want.native()[0] == L'/') &&
+                    (want.native()[1] == L'\\' || want.native()[1] == L'/')));
+            int spellings = 0;
+            for (auto const& v : {dir / L"SUB FOLDER" / L"DING LONG NAME.OGG", dir / L"sub folder" / L"ding long name.ogg",
+                                  dir / L"Sub Folder" / L"Ding Long Name.OGG", dir / L"sUB fOLDER" / L"dING lONG nAME.oGG",
+                                  std::filesystem::path(dir.native() + L"/sub folder/DING long name.ogg")}) {
+                spellings++;
+                CHECK(onDisk(v).native() == want.native());
+            }
+            bool shortChecked = false;
+            wchar_t shortBuf[2048] = {};
+            unsigned long const n = GetShortPathNameW(made.c_str(), shortBuf, 2048);
+            if (n > 0 && n < 2048) {
+                std::filesystem::path const shortName(shortBuf);
+                if (shortName.filename().native() != made.filename().native()) {
+                    shortChecked = true;
+                    CHECK(onDisk(shortName).native() == want.native());
+                }
+            }
+            auto const missing = dir / L"Sub Folder" / L"nope.ogg";
+            CHECK(onDisk(missing).native() == missing.native());
+            std::filesystem::remove_all(dir, ec);
+            CHECK(!ec && !std::filesystem::exists(dir, ec));
+            std::printf("fwio: onDisk: %d other spellings of one file gave its own name%s\n", spellings,
+                        shortChecked ? ", and so did its 8.3 short name"
+                                     : " (no 8.3 short name on this volume, so that wasn't checked)");
+        }
+#endif
     }
 
     if (fails) {

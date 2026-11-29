@@ -783,13 +783,13 @@ namespace gucci::ui::pages {
             kit::RowEnd();
             kit::RowBegin("Sound", "An ogg, mp3 or wav. Relative paths look in the mod's config folder, then its "
                                    "resources. Empty plays the bundled clip for the window. A network path "
-                                   "(\\\\server\\...) is never opened");
+                                   "(\\\\server\\...), another kind of file or one over 32 MB is never opened");
             changed |= kit::InputText("audio", &t.audioPath, "file.ogg");
             kit::RowEnd();
             changed |= yourFiles(t, bandfiles::Kind::Sound);
             kit::RowBegin("Image", "A png or jpg drawn in place of the shape, sized by Size below. Relative paths look "
                                    "in the mod's config folder, then its resources. Empty draws the shape. A network "
-                                   "path (\\\\server\\...) is never opened");
+                                   "path (\\\\server\\...), another kind of file or one over 32 MB is never opened");
             changed |= kit::InputText("image", &t.imagePath, "file.png");
             kit::RowEnd();
             changed |= yourFiles(t, bandfiles::Kind::Image);

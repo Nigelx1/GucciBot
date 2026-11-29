@@ -331,12 +331,15 @@ namespace gucci::fwstore {
 
         // A settings text's bands are fwio::kMaxBands at most, and a band's
         // sound or picture from one is kept only when it's a file in the
-        // mod's own folders (fwio::bandFile; a bell an older build saved as a
-        // full path into fw_assets comes in as its own name, fw_1.wav).
-        // saved.json's have no limit, so bands made in the menu before there
-        // was one stay, and keep any path the band editor took (the mod still
-        // never opens a network one: bandpath::networkOrDevice, where each
-        // file is opened).
+        // mod's own folders, named as the mod names one (in bands/, or a
+        // bell, fw_default.mp3 or a window's clip), of the kind it's for
+        // (fwio::bandFile; a bell an older build saved as a full path into
+        // fw_assets comes in as its own name, fw_1.wav). saved.json's have
+        // no limit, so bands made in the menu before there was one stay, and
+        // keep any path the band editor took (the mod still never opens a
+        // network one, a file of the wrong kind or one over 32 MB:
+        // bandpath::networkOrDevice, ofKind and openable, where each file is
+        // opened).
         bool loadTiers(std::string const& text, std::vector<FrameWindowTier>& out, From from = From::Saved) {
             // Checked first (fwio::bandList, through json_parse.hpp): the
             // bands of a pasted settings text can come as a string of JSON
@@ -348,9 +351,11 @@ namespace gucci::fwstore {
             // A sound's or a picture's file name: empty unless it's UTF-8
             // (fwio::bandText: it becomes a file path), and from a settings
             // text named as a text names it, then empty unless it's a file in
-            // the mod's own folders (fwio::bandFile).
-            auto const fileName = [from](std::string s) {
-                return from == From::Text ? fwio::bandFile(std::move(s)) : fwio::bandText(std::move(s));
+            // the mod's own folders, named as the mod names one, of the kind
+            // it's for (fwio::bandFile: an ogg, mp3 or wav for the sound, a
+            // png or jpg for the picture).
+            auto const fileName = [from](std::string s, bandpath::Kind kind) {
+                return from == From::Text ? fwio::bandFile(std::move(s), kind) : fwio::bandText(std::move(s));
             };
             auto const& root = *list;
 
@@ -370,7 +375,7 @@ namespace gucci::fwstore {
                 // Each string empty unless it's UTF-8 (fwio::bandText); the
                 // sound and the picture by fileName's rule.
                 t.text = fwio::bandText(jstr(j, "text", ""));
-                t.audioPath = fileName(jstr(j, "audio", ""));
+                t.audioPath = fileName(jstr(j, "audio", ""), bandpath::Kind::Sound);
                 t.showInHud = jbool(j, "hud", true);
                 t.style.shape = static_cast<gbshape::Shape>(jint(j, "shape", static_cast<int>(def.style.shape)));
                 t.style.fill = static_cast<gbshape::Fill>(jint(j, "fill", static_cast<int>(def.style.fill)));
@@ -383,7 +388,7 @@ namespace gucci::fwstore {
                 t.color[1] = static_cast<float>(jreal(j, "g", 1.0));
                 t.color[2] = static_cast<float>(jreal(j, "b", 1.0));
                 t.color[3] = static_cast<float>(jreal(j, "a", 1.0));
-                t.imagePath = fileName(jstr(j, "image", ""));
+                t.imagePath = fileName(jstr(j, "image", ""), bandpath::Kind::Picture);
                 t.pulseMarker = jbool(j, "pulsemarker", def.pulseMarker);
                 t.pulseText = jbool(j, "pulsetext", def.pulseText);
                 t.pulseScale = static_cast<float>(jreal(j, "pulsescale", def.pulseScale));

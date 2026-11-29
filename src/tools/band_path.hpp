@@ -8,13 +8,22 @@
 // the mod's config folder (where bands/ is), then in its resources
 // (FrameWindowSound::play, framewindow.cpp's bandImageFile); the band
 // editor's Sound and Image fields take any path the player types, a drive's
-// included. Three rules:
+// included. Seven rules:
 //
-// - inModFolders: what a settings text (Paste settings, Import from file) may
-//   set. The text can be anyone's, so only a file in the mod's own folders,
-//   named the way the mod names them: bands/x.ogg (Choose a sound, Import
-//   folder), bands/<pack>/x.ogg (a sound pack), or a file the mod comes with
-//   (fw_default.mp3). An import leaves any other name out.
+// - inModFolders: where a name a settings text (Paste settings, Import from
+//   file) sets may point. The text can be anyone's, so only into the mod's
+//   own folders: a relative name of plain parts. An import leaves any other
+//   name out.
+// - modsOwnName: how that name must be spelled, the way the mod names a
+//   band's file itself: bands/x.ogg (Choose a sound, Import folder),
+//   bands/<pack>/x.ogg (a sound pack), or for a sound one of the few the mod
+//   comes with that it sets on bands (bandSound: the bells, fw_default.mp3,
+//   the clip for each window), byte for byte. So not the mod's songs or its
+//   other pictures, and not a file the mod comes with in another case. An
+//   import leaves any other name out.
+// - ofKind: a sound is an ogg, mp3 or wav and a picture a png or jpg, by its
+//   name, as the band editor's pickers take them. An import keeps no other,
+//   and the mod never opens another as a band's sound or picture.
 // - sharedName: how a settings text names a band's file. A bell older builds
 //   saved as a full path into the save folder's fw_assets goes by its own
 //   name there (fw_1.wav), which inModFolders keeps.
@@ -25,12 +34,21 @@
 //   (NTLM); one that doesn't answer stalls the game until Windows gives up.
 //   Each marker drawn and each sound played opened the band's file. Found by
 //   an independent review of the settings import (2.0.2's draft, 8b185b87).
+// - openable: the file itself, before anything reads it: a file, not a
+//   folder, of 1 byte to 32 MB (kMaxFileBytes).
+// - onDisk: the file a name opens, as the file system spells it, which the
+//   caches of sounds and pictures go by, so a file named in another case
+//   (BIG_BRRR.MP3 for big_brrr.mp3) is still one file (checked on Windows;
+//   on macOS it's realpath's spelling, not checked).
 
 #include "tools/utf8.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace gucci::bandpath {
 
@@ -60,6 +78,20 @@ namespace gucci::bandpath {
                 if (c >= 'a' && c <= 'z')
                     c = static_cast<char>(c - 'a' + 'A');
                 if (c != upper[i])
+                    return false;
+            }
+            return true;
+        }
+
+        // s is `lower` with any ASCII letters in s in either case.
+        inline bool sameLower(std::string_view s, std::string_view lower) {
+            if (s.size() != lower.size())
+                return false;
+            for (std::size_t i = 0; i < s.size(); ++i) {
+                char c = s[i];
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<char>(c - 'A' + 'a');
+                if (c != lower[i])
                     return false;
             }
             return true;
@@ -126,6 +158,79 @@ namespace gucci::bandpath {
         return true;
     }
 
+    // What a band's file is for: the sound it plays, or the picture drawn in
+    // place of its markers' shape.
+    enum class Kind { Sound, Picture };
+
+    // The extensions a band's sound and picture may have, in either case:
+    // what the band editor's Choose a sound, Choose a picture and Import
+    // folder take (ui/band_files.cpp checks each file against these lists)
+    // and what its Sound and Image hints have always said (an ogg, mp3 or
+    // wav; a png or jpg). Every name the mod sets on a band has one: the
+    // bells (fw_1.wav), fw_default.mp3, the clip for each window (3f SFX.mp3),
+    // a sound pack's sounds, a file the pickers brought in.
+    inline constexpr std::string_view kSoundExtensions[] = {".ogg", ".mp3", ".wav"};
+    inline constexpr std::string_view kPictureExtensions[] = {".png", ".jpg", ".jpeg"};
+
+    // A path's extension, by std::filesystem::path::extension()'s rule (the
+    // pickers check that one): the last name's (after the last / or \), from
+    // its last dot, or none when that name has no dot but a first one (.png
+    // is a name, not an extension) or is . or ..
+    inline std::string_view extensionOf(std::string_view path) {
+        std::size_t const slash = path.find_last_of("/\\");
+        std::string_view const name = slash == std::string_view::npos ? path : path.substr(slash + 1);
+        std::size_t const dot = name.rfind('.');
+        if (dot == std::string_view::npos || dot == 0 || name == "..")
+            return {};
+        return name.substr(dot);
+    }
+
+    // An extension (.ogg, .PNG) that is one of kind's, in either case.
+    inline bool kindExtension(std::string_view ext, Kind kind) {
+        auto const oneOf = [ext](auto const& list) {
+            for (std::string_view const e : list)
+                if (detail::sameLower(ext, e))
+                    return true;
+            return false;
+        };
+        return kind == Kind::Sound ? oneOf(kSoundExtensions) : oneOf(kPictureExtensions);
+    }
+
+    // A band's sound or picture named as that kind of file, by its name
+    // alone: bands/x.ogg and fw_1.wav are sounds, bands/x.PNG a picture;
+    // x.png.dll, an ogg as a picture, a png as a sound and a name with no
+    // extension are neither. An import keeps no other (fwio::bandFile), and
+    // the mod never opens another as a band's sound or picture, whatever
+    // saved.json says (FrameWindowSound::play, framewindow.cpp's
+    // bandImageFile). Found by an independent review: a settings text could
+    // set a band's picture to any file in the mod's folders, its own
+    // avcodec-62.dll (106 MB) and jmf_showcase.mp4 (62 MB) included, which
+    // cocos read whole, found no picture in, and read again at every marker;
+    // or to a sound pack's file, so anyone's bytes reached the picture loader.
+    inline bool ofKind(std::string_view path, Kind kind) {
+        return kindExtension(extensionOf(path), kind);
+    }
+
+    // The biggest file the mod opens as a band's sound or picture: 32 MB, the
+    // most Choose a sound, Choose a picture, Import folder and a sound pack
+    // bring in as one file (bundle::kMaxEntry; ui/band_files.cpp checks the
+    // two stay the same). The band sounds the mod comes with (bandSound) are
+    // under 0.5 MB each; its songs are up to 10 MB, and a settings text can't
+    // name them (modsOwnName).
+    inline constexpr std::uintmax_t kMaxFileBytes = std::uintmax_t{32} << 20;
+
+    // A band's sound or picture file as the file system describes it, before
+    // anything reads it: a file (not a folder or a device) of 1 byte to
+    // kMaxFileBytes. Asked for its size, not opened. The mod hands no other
+    // to FMOD or cocos.
+    inline bool openable(std::filesystem::path const& file) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(file, ec))
+            return false;
+        std::uintmax_t const size = std::filesystem::file_size(file, ec);
+        return !ec && size > 0 && size <= kMaxFileBytes;
+    }
+
     // The bells the mod comes with (resources/fw_assets/*.wav in mod.json;
     // the offline tests check this list against that folder), one for each
     // row of Default Look's legend (defaultlook::bellFor). Geode puts each
@@ -133,6 +238,44 @@ namespace gucci::bandpath {
     // relative name is looked for after the config folder.
     inline constexpr std::string_view kBells[] = {"fw_1.wav",   "fw_2.wav",   "fw_3.wav",  "fw_4.wav",
                                                   "fw_5_6.wav", "fw_7_8.wav", "fw_9_12.wav"};
+
+    // A sound the mod comes with that it sets on a band itself, byte for
+    // byte: a bell (kBells: Default Look's, All Bells'), fw_default.mp3 (All
+    // Brrr's, Default Look's without bells), or the clip a band with no sound
+    // plays for each window (0f SFX.mp3 to 6f SFX.mp3). Each is under 0.5 MB
+    // (the offline tests check the files in resources/). The mod's other
+    // sounds are for other things: the songs big_brrr*.mp3 and
+    // jupiter_music.mp3 (2.5 to 9.8 MB, 2 to 5 minutes long, which play()
+    // would decode whole, 24 to 53 MB each, counted from their MP3 frames)
+    // and the Credits page's juice_song.ogg.
+    inline bool bandSound(std::string_view name) {
+        for (std::string_view const bell : kBells)
+            if (name == bell)
+                return true;
+        if (name == "fw_default.mp3")
+            return true;
+        return name.size() == 10 && name[0] >= '0' && name[0] <= '6' && name.substr(1) == "f SFX.mp3";
+    }
+
+    // A name in the config folder's bands/, spelled as the mod writes it:
+    // bands, then / or \ and the rest (bands/x.ogg, bands/<pack>/x.ogg).
+    inline bool inBands(std::string_view path) {
+        return path.size() > 6 && path.substr(0, 5) == "bands" && separator(path[5]);
+    }
+
+    // A band's file named the way the mod names one itself, as a settings
+    // text may name it (fwio::bandFile, with inModFolders and ofKind): in
+    // bands/ (Choose a sound, Choose a picture, Import folder, a sound pack),
+    // or for a sound one of the mod's own band sounds (bandSound). Found by
+    // an independent review: a text could name any file the mod comes with,
+    // its songs included, and on Windows and macOS each in another case
+    // (BIG_BRRR.MP3), so 256 bands could each make FMOD decode a song again
+    // (where a file is opened, onDisk now gives every spelling of one file
+    // one key). The mod never sets a picture it comes with on a band, so a
+    // picture is in bands/.
+    inline bool modsOwnName(std::string_view path, Kind kind) {
+        return inBands(path) || (kind == Kind::Sound && bandSound(path));
+    }
 
     // A full path on any platform: / or \ first (a Mac's or a phone's, or
     // the top of a Windows drive), or a drive letter, ':' and / or \.
@@ -172,6 +315,28 @@ namespace gucci::bandpath {
                         return std::string(bell);
         }
         return std::string(path);
+    }
+
+    // The file a band's name opens, as the file system spells it
+    // (std::filesystem::canonical: on Windows the name Windows keeps for it,
+    // in its own case, with an 8.3 short name made long, as the offline tests
+    // check; elsewhere realpath's, which on macOS isn't checked), for the
+    // caches FMOD's sounds and cocos's pictures are kept in
+    // (FrameWindowSound::play, framewindow.cpp's bandImageFile), which go by
+    // the name they're given. Windows and macOS look a name up in either
+    // case, so BIG_BRRR.MP3, Big_Brrr.Mp3 and big_brrr.mp3 open one file, and
+    // by the name each was read, decoded and kept on its own (found by an
+    // independent review). The file as given when the file system can't say,
+    // or says it with two separators first (a network or \\?\ form), so this
+    // never hands on a path networkOrDevice would refuse.
+    inline std::filesystem::path onDisk(std::filesystem::path const& file) {
+        std::error_code ec;
+        std::filesystem::path real = std::filesystem::canonical(file, ec);
+        auto const& n = real.native();
+        bool const twoSeparators = n.size() >= 2 && (n[0] == '/' || n[0] == '\\') && (n[1] == '/' || n[1] == '\\');
+        if (ec || n.empty() || twoSeparators)
+            return file;
+        return real;
     }
 
 } // namespace gucci::bandpath
