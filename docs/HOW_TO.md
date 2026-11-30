@@ -212,7 +212,7 @@ Calculate measures, for every input in the loaded macro, how many frames you had
 
 - **Copy info** copies the precision and window breakdown, in the format NaN uses in video descriptions.
 - **Precision (L\*)** shows the L* number (NaN GD's formula).
-- **Windows by hand** lets you type any input's window yourself. At the top of its **Every input** table, **Set every window to [x] frames** gives every input the same window in one press **(new in 2.0)**. It takes decimals too: 1.5 gives every input a sub-tick window, the same as typing 1.5 into each row **(new in 2.0.2)**. **Clear** on a row puts Calculate's own count back.
+- **Windows by hand** lets you type any input's window yourself. At the top of its **Every input** table, **Set every window to [x] frames** gives every input the same window in one press **(new in 2.0)**, leaving out the releases Calculate doesn't count **(new in 2.0.2)**. It takes decimals too: 1.5 gives every input a sub-tick window, the same as typing 1.5 into each row **(new in 2.0.2)**. **Clear** on a row puts Calculate's own count back.
 - **Suspicious clicks:** for a click whose count looks off, Calculate also gives its own suggestion ("my suggestion is x frames"). **Use my suggestion** in **Windows by hand** takes it, and the **Frame Editor** flags those clicks.
 
 ### Share them (new in 2.0)

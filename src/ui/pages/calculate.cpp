@@ -1143,6 +1143,12 @@ namespace gucci::ui::pages {
         std::string g_setAllMacro;
         bool g_askSetAll = false;
         size_t g_setAllMeasured = 0;
+        // The releases it leaves as they are (setAllTakes), for the confirm
+        // or, with nothing to replace, a line under the button for that macro.
+        size_t g_setAllLeftOut = 0;
+        bool g_setAllRan = false;
+        std::string g_setAllNote;
+        std::string g_setAllNoteMacro;
         // Set with nothing to replace: done after the table, not in it, as
         // the rest of the table draws from rows taken before the change.
         bool g_setAllNow = false;
@@ -1156,8 +1162,43 @@ namespace gucci::ui::pages {
                                actions.empty() ? -1 : static_cast<long long>(actions.back().m_frame));
         }
 
-        // Every row of the table gets `frames`, by hand (labelWith, as typing
-        // it into each row would). Last frame first: a new window goes in
+        // GucciBot (2026-11-29, Nigel's report): the rows Set every window
+        // gives its window to. Every press, and a release only when Calculate
+        // counted it: a mark it measured (the Releases settings and the
+        // orb-aware skip pick which, at run time). Any other release stays as
+        // it is, a window typed there too (a player may know a release matters
+        // that Calculate skips). Before a run no release has one: presses only.
+        bool setAllTakes(FrameWindowAnalyzer const& fw, FrameWindowAnalyzer::PlayheadInput const& in) {
+            if (!in.release)
+                return true;
+            auto const& results = fw.results();
+            if (in.mark < 0 || in.mark >= static_cast<int>(results.size()))
+                return false;
+            auto const& mk = results[static_cast<size_t>(in.mark)];
+            return !mk.manual || mk.hadAuto;
+        }
+
+        // Whether Calculate has measured any window of this macro yet.
+        bool setAllRan(FrameWindowAnalyzer const& fw) {
+            for (auto const& mk : fw.results())
+                if (!mk.manual || mk.hadAuto)
+                    return true;
+            return false;
+        }
+
+        // The releases left as they are, in one sentence.
+        std::string setAllLeftOutText(size_t n, bool ran) {
+            std::string const what = fmt::format("{} release{} {} as {}", n, n == 1 ? "" : "s",
+                                                 n == 1 ? "stays" : "stay", n == 1 ? "it is" : "they are");
+            if (!ran)
+                return what + ": Calculate hasn't run yet, so it can't tell which releases count.";
+            return what + fmt::format(": Calculate doesn't count {} (the Releases settings under Measurement say "
+                                      "which count).",
+                                      n == 1 ? "it" : "them");
+        }
+
+        // Every row of the table setAllTakes gets `frames`, by hand
+        // (labelWith, as typing it into each row would). Last frame first: a new window goes in
         // after every window at or before its frame, so the marks of the rows
         // still to do (at or before it) stay where allInputs found them.
         // Returns how many rows it set.
@@ -1166,6 +1207,9 @@ namespace gucci::ui::pages {
             if (fw.running())
                 return 0;
             auto rows = fw.allInputs(releases);
+            rows.erase(std::remove_if(rows.begin(), rows.end(),
+                                      [&](FrameWindowAnalyzer::PlayheadInput const& in) { return !setAllTakes(fw, in); }),
+                       rows.end());
             std::stable_sort(rows.begin(), rows.end(),
                              [](FrameWindowAnalyzer::PlayheadInput const& a,
                                 FrameWindowAnalyzer::PlayheadInput const& b) { return a.frame > b.frame; });
@@ -1235,12 +1279,22 @@ namespace gucci::ui::pages {
                     // The windows it would replace, one a window: typed by
                     // hand, and Calculate's own (a re-run keeps typed
                     // windows, so it can't undo this).
+                    // Only the rows it sets (setAllTakes).
                     std::set<int> manual, measured;
-                    for (auto const& in : rows)
+                    size_t leftOut = 0;
+                    for (auto const& in : rows) {
+                        if (!setAllTakes(fw, in)) {
+                            leftOut++;
+                            continue;
+                        }
                         if (in.mark >= 0 && in.mark < static_cast<int>(results.size()))
                             (results[static_cast<size_t>(in.mark)].manual ? manual : measured).insert(in.mark);
+                    }
                     g_setAllPending = setAllValue(g_setAllFrames);
                     g_setAllMacro = macroKey();
+                    g_setAllLeftOut = leftOut;
+                    g_setAllRan = setAllRan(fw);
+                    g_setAllNote.clear();
                     if (manual.empty() && measured.empty()) {
                         g_setAllNow = true;
                     } else {
@@ -1250,9 +1304,16 @@ namespace gucci::ui::pages {
                     }
                 }
                 ImGui::EndDisabled();
-                kit::Hint("Gives every input in this table that window, by hand. A decimal, like 1.5, gives sub-tick "
-                          "windows, as it does typed into a row. 1 gives placeholder 1-frame windows to edit one by "
-                          "one. Clear on a row puts Calculate's own count back.");
+                kit::Hint("Gives every press in this table that window, by hand, and only the releases Calculate "
+                          "counted (the Releases settings under Measurement say which; before a run it can't tell, so "
+                          "presses only). A decimal, like 1.5, gives sub-tick windows, as it does typed into a row. 1 "
+                          "gives placeholder 1-frame windows to edit one by one. Clear on a row puts Calculate's own "
+                          "count back.");
+                // A run changes which releases count: the line goes with it.
+                if (fw.running())
+                    g_setAllNote.clear();
+                if (!g_setAllNote.empty() && g_setAllNoteMacro == macroKey())
+                    kit::Note(g_setAllNote.c_str());
             }
 
             int waiting = 0;
@@ -1983,10 +2044,12 @@ namespace gucci::ui::pages {
                 if (g_setAllReplacing > 0)
                     replacing += (replacing.empty() ? count(g_setAllReplacing, "window") : " and " +
                                   std::to_string(g_setAllReplacing)) + " you typed by hand";
-                std::string const setAllText = fmt::format(
+                std::string setAllText = fmt::format(
                     "This replaces {}. Running Calculate again won't undo it: the new windows count as typed by "
                     "hand. Clear on a row puts Calculate's own count back.",
                     replacing);
+                if (g_setAllLeftOut > 0)
+                    setAllText += " " + setAllLeftOutText(g_setAllLeftOut, g_setAllRan);
                 // Not if another macro was loaded or recorded while the
                 // confirm was up.
                 if (kit::Confirm(kSetAllId, setAllTitle.c_str(), setAllText.c_str(), "Set") == 1 &&
@@ -1995,8 +2058,15 @@ namespace gucci::ui::pages {
             }
             if (g_setAllNow) {
                 g_setAllNow = false;
-                if (macroKey() == g_setAllMacro)
+                if (macroKey() == g_setAllMacro) {
                     setEveryWindow(analyzer(), g_setAllPending, S().labelReleases);
+                    // Nothing to confirm, so the releases it left out are
+                    // said under the button (setAllTakes).
+                    if (g_setAllLeftOut > 0) {
+                        g_setAllNote = setAllLeftOutText(g_setAllLeftOut, g_setAllRan);
+                        g_setAllNoteMacro = macroKey();
+                    }
+                }
             }
 
             if (g_askReset) {

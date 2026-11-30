@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-p (The menu sets its own blend again right before it draws, so its text can't turn into solid boxes)"
+    "2026-11-29-q (Calculate: Set every window leaves out the releases Calculate doesn't count)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
