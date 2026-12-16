@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-16-a (Render: another mod that plays its own sound, like Voice Control, can't crash a render anymore)"
+    "2026-12-16-b (Click Between Frames: a click before a level starts can't crash the game while the bot is Off)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

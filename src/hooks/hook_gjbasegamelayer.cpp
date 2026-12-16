@@ -138,6 +138,11 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         // here for the next one.
         std::vector<PlayerButtonCommand> m_heldInputs;
         uint32_t m_heldAt = 0;
+
+        // Clicks kept from Click Between Frames until the tick (holdFromCbf),
+        // and the drawn frame it was last asked in.
+        std::vector<PlayerButtonCommand> m_heldFromCbf;
+        unsigned m_cbfFrame = 0;
     };
 
     static void onModify(auto& self) {
@@ -321,6 +326,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                 storeActualState();
             }
         }
+        // An update GD ran no tick in: its clicks wait for the next one.
+        releaseFromCbf();
 
         // The legacy TTR recording hook lived here. SLRenderer drives its own
         // capture from CCDirector::drawScene, so this only ever ran against a
@@ -828,7 +835,61 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::processMoveActionsStep(dt, visibleFrame);
     }
 
+    // Click Between Frames, while the bot is Off (DenisGMD's "I clicked ONE
+    // button" crash, 2026-12-13). Once per GD update it takes the queued
+    // clicks and sorts them into ticks by how long the drawn frame was. Lock
+    // delta runs several updates in one drawn frame, and from the second on
+    // that length is 0. A click still waiting then was divided by it: the tick
+    // got a NaN length, the player a NaN position, and GD died on that
+    // ("vector too long", under updateVerifyDamage). Clicks wait like that when
+    // the frame's first update runs no tick: GD skips one after a level starts,
+    // restarts or unpauses (m_resumeTimer). It also drops a click that has no
+    // time stamp, and GucciBot's own have none (the autoclicker's, a hold kept
+    // through a respawn).
+    //
+    // So neither kind goes through it. They leave the queue just before it
+    // looks and are back for the same tick, where the game takes them itself;
+    // the clicks of a frame's first update still go to it. Reproduced on GD
+    // 2.2091 with Click Between Frames 1.5.2 (2026-12-16), in a level that
+    // starts as a ship. No use on macOS: there it reads the queue from
+    // GJBaseGameLayer::update, before this runs, but it times every update
+    // there, so it never divides by 0.
+    void holdFromCbf() {
+        static Mod* const cbf = Loader::get()->getLoadedMod("syzzi.click_between_frames");
+        if (!cbf || static_cast<GJBaseGameLayer*>(PlayLayer::get()) != this)
+            return;
+        unsigned const frame = CCDirector::get()->getTotalFrames();
+        bool const again = m_fields->m_cbfFrame == frame;
+        m_fields->m_cbfFrame = frame;
+        // Paused, by GucciBot (syncInputMods) or the player: it takes nothing.
+        if (m_queuedButtons.empty() || cbf->getSettingValue<bool>("soft-toggle"))
+            return;
+
+        std::vector<PlayerButtonCommand> const queued(m_queuedButtons.begin(), m_queuedButtons.end());
+        m_queuedButtons.clear();
+        for (auto const& cmd : queued) {
+            if (again || cmd.m_timestamp == 0.0)
+                m_fields->m_heldFromCbf.push_back(cmd);
+            else
+                m_queuedButtons.push_back(cmd);
+        }
+    }
+
+    void releaseFromCbf() {
+        auto& held = m_fields->m_heldFromCbf;
+        if (held.empty())
+            return;
+        std::vector<PlayerButtonCommand> const since(m_queuedButtons.begin(), m_queuedButtons.end());
+        m_queuedButtons.clear();
+        for (auto const& cmd : held)
+            m_queuedButtons.push_back(cmd);
+        for (auto const& cmd : since)
+            m_queuedButtons.push_back(cmd);
+        held.clear();
+    }
+
     void processQueuedButtons(float dt, bool clearInputQueue) {
+        releaseFromCbf();
         auto* gb = GucciEngine::get();
         // Maintain gravity's player-2 upright (GucciPracticeFix::m_p2DualGravity):
         // the gravity player 2 has on the first tick of the dual, kept until
@@ -985,6 +1046,9 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         auto& upd = gb->updater;
         if (upd.m_onlyRefresh)
             return 0.0f;
+
+        // Click Between Frames takes its clicks as soon as this returns.
+        holdFromCbf();
 
         float tw = m_gameState.m_timeWarp;
         if (tw <= 0.0f)
