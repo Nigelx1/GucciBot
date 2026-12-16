@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-11-29-q (Calculate: Set every window leaves out the releases Calculate doesn't count)"
+    "2026-12-16-a (Render: another mod that plays its own sound, like Voice Control, can't crash a render anymore)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

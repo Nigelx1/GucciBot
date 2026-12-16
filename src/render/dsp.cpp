@@ -285,6 +285,7 @@ namespace gucci {
 
         void pump(float dt, bool split) {
             auto engine = FMODAudioEngine::get();
+            AudioRecorder::get()->m_pumpThread = std::this_thread::get_id();
             AudioRecorder::get()->m_shouldUpdateFmod = true;
             if (split) {
                 AudioRecorder::getMusic()->m_shouldUpdateFmod = true;

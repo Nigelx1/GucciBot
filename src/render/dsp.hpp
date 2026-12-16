@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 namespace gucci {
@@ -91,8 +92,13 @@ namespace gucci {
         static FMOD_RESULT F_CALLBACK
         writeCallbackFrameWindow(FMOD_DSP_STATE*, float*, float*, unsigned int, int, int*);
 
-        bool m_attached = false;
+        // Atomic: FMOD::System::update is hooked for every sound system in the
+        // game, so other mods' threads read these (audio_hook.cpp).
+        std::atomic_bool m_attached = false;
         std::atomic_bool m_shouldUpdateFmod = false;
+        // The thread inside AudioEngineRenderState::pump, set before
+        // m_shouldUpdateFmod: the only one that may capture and encode.
+        std::atomic<std::thread::id> m_pumpThread{};
 
         FMOD::ChannelGroup* m_master = nullptr;
 

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <string>
+#include <thread>
 
 using namespace geode::prelude;
 
@@ -146,7 +147,7 @@ namespace gucci {
         }
     };
 
-    static void (*fmodSystemUpdateOrig)(FMOD::System*) = nullptr;
+    static FMOD_RESULT (*fmodSystemUpdateOrig)(FMOD::System*) = nullptr;
 
     static bool drainRecorderIntoTrack(SLRenderer* renderer, AudioRecorder* audio, int trackIndex) {
         audio->syncMixFormat();
@@ -206,17 +207,24 @@ namespace gucci {
         return true;
     }
 
-    static void fmodSystemUpdateHook(FMOD::System* self) {
-        if (!shouldUpdateAudio()) {
-            return;
-        }
+    // This hook sees every FMOD system in the game, not only GD's: our own
+    // audio preview's (dsp.cpp), and any other mod's, from whatever thread that
+    // mod updates it on. Until 2026-12-16 a render treated them all as GD's, so
+    // a mod updating its own system on its own thread (Voice Control does) ran
+    // the capture and the audio encoder below while the game thread was using
+    // them: every render crashed in avcodec (Evilcheese44.78's crash log,
+    // 11-26). Now another system is only ever passed through, and only the
+    // render's own pump clocks and captures GD's.
+    static FMOD_RESULT fmodSystemUpdateHook(FMOD::System* self) {
+        auto passOn = [self] { return fmodSystemUpdateOrig ? fmodSystemUpdateOrig(self) : FMOD_OK; };
 
         auto audio = AudioRecorder::get();
-        if (!audio->m_attached) {
-            if (fmodSystemUpdateOrig)
-                fmodSystemUpdateOrig(self);
-            return;
-        }
+        // Asked first: with no render attached GD's engine may not exist yet,
+        // and FMODAudioEngine::get() would create it here, on another thread.
+        if (!audio->m_attached || self != FMODAudioEngine::get()->m_system)
+            return passOn();
+        if (!audio->m_shouldUpdateFmod || audio->m_pumpThread.load() != std::this_thread::get_id())
+            return FMOD_OK;
 
         auto renderer = SLRenderer::get();
         bool split = renderer->m_settings.m_splitAudioTracks;
@@ -236,17 +244,15 @@ namespace gucci {
             processedSamples += static_cast<int>(bufferLength);
         }
 
-        if (!drainRecorderIntoTrack(renderer, audio, 0))
-            return;
-        if (!split)
-            return;
-
+        // (A failed write has already stopped the render; FMOD itself is fine.)
+        if (!drainRecorderIntoTrack(renderer, audio, 0) || !split)
+            return FMOD_OK;
         if (!drainRecorderIntoTrack(renderer, AudioRecorder::getMusic(), 1))
-            return;
+            return FMOD_OK;
         if (!drainRecorderIntoTrack(renderer, AudioRecorder::getSfx(), 2))
-            return;
-        if (!drainRecorderIntoTrack(renderer, AudioRecorder::getFrameWindow(), 3))
-            return;
+            return FMOD_OK;
+        drainRecorderIntoTrack(renderer, AudioRecorder::getFrameWindow(), 3);
+        return FMOD_OK;
     }
 
     $execute {
@@ -254,7 +260,7 @@ namespace gucci {
         if (standDownBot())
             return;
         auto addr = reinterpret_cast<void*>(geode::addresser::getNonVirtual(&FMOD::System::update));
-        fmodSystemUpdateOrig = reinterpret_cast<void (*)(FMOD::System*)>(addr);
+        fmodSystemUpdateOrig = reinterpret_cast<FMOD_RESULT (*)(FMOD::System*)>(addr);
         auto res = Mod::get()->hook(addr,
                                     &fmodSystemUpdateHook,
                                     "FMOD::System::update",
