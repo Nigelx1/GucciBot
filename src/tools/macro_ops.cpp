@@ -89,6 +89,43 @@ namespace gucci::macroops {
             o.ok = true;
         }
 
+        // What a macro made from A and B says when their headers disagree.
+        std::string headerNotes(Macro const& a, Macro const& b) {
+            std::string notes;
+            if (!a.header.levelName.empty() && !b.header.levelName.empty() &&
+                a.header.levelName != b.header.levelName)
+                notes += "They were recorded on different levels ('" + a.header.levelName + "' and '" +
+                         b.header.levelName + "'); the result says A's. ";
+            if (!a.header.gdVersion.empty() && !b.header.gdVersion.empty() &&
+                a.header.gdVersion != b.header.gdVersion)
+                notes += "They were made on different GD versions (" + a.header.gdVersion + " and " +
+                         b.header.gdVersion + "); the result says A's. They should play the same; double-check "
+                         "frame-perfect slope parts. ";
+            if (a.header.rngSeed != b.header.rngSeed)
+                notes += "They started with different random seeds; the result keeps A's, so random "
+                         "triggers in B's part may play differently. ";
+            return notes;
+        }
+
+        // Level time when the tick `frame` starts: every tick before it at
+        // the rate it runs at (a TPS change counts from its own tick on).
+        double timeAt(Macro const& m, uint32_t frame) {
+            double tps = m.header.tps > 0.f ? static_cast<double>(m.header.tps) : 240.0;
+            double t = 0.0;
+            uint32_t from = kFirstFrame;
+            for (auto const& x : m.actions) {
+                if (x.m_frame >= frame)
+                    break;
+                if (x.m_type != gb::ActionType::TPS || !validTps(x.m_tps))
+                    continue;
+                uint32_t const f = std::max(x.m_frame, kFirstFrame);
+                t += (f - from) / tps;
+                from = f;
+                tps = x.m_tps;
+            }
+            return t + (std::max(frame, from) - from) / tps;
+        }
+
     } // namespace
 
     // ------------------------------------------------------------------ files
@@ -449,18 +486,154 @@ namespace gucci::macroops {
             notes += "A ended holding a button; it's let go of before B starts. ";
         if (tpsJoin)
             notes += "TPS changes from " + num(endA) + " to " + num(startB) + " where B starts. ";
-        if (!a.header.levelName.empty() && !b.header.levelName.empty() &&
-            a.header.levelName != b.header.levelName)
-            notes += "They were recorded on different levels ('" + a.header.levelName + "' and '" +
-                     b.header.levelName + "'); the result says A's. ";
-        if (!a.header.gdVersion.empty() && !b.header.gdVersion.empty() &&
-            a.header.gdVersion != b.header.gdVersion)
-            notes += "They were made on different GD versions (" + a.header.gdVersion + " and " +
-                     b.header.gdVersion + "); the result says A's. They should play the same; double-check "
-                     "frame-perfect slope parts. ";
-        if (a.header.rngSeed != b.header.rngSeed)
-            notes += "They started with different random seeds; the result keeps A's, so random "
-                     "triggers in B's part may play differently. ";
+        notes += headerNotes(a, b);
+        if (o.carriedProblems)
+            notes += std::to_string(o.carriedProblems) + " problem(s) came from the sources. ";
+        o.message = notes;
+        return o;
+    }
+
+    Outcome join(Macro const& a, Macro const& b, uint32_t at) {
+        Outcome o;
+        bool const aInputs = std::any_of(a.actions.begin(), a.actions.end(), isInput);
+        bool const bInputs = std::any_of(b.actions.begin(), b.actions.end(), isInput);
+        if (!aInputs || !bInputs) {
+            o.message = !aInputs ? "Macro A has no inputs." : "Macro B has no inputs.";
+            return o;
+        }
+
+        if (at == 0) {
+            at = std::max(b.actions.front().m_frame, kFirstFrame);
+            // All A may still do by then is let go of a button right there
+            // (Trim ends a hold on the frame after its stretch).
+            for (auto const& x : a.actions) {
+                if (x.m_frame < at || (x.m_frame == at && isInput(x) && !x.m_holding))
+                    continue;
+                o.message = "A still does something after B's first action (frame " + std::to_string(at) +
+                            "). Set the frame where B takes over.";
+                return o;
+            }
+        }
+
+        auto const indexAt = [at](Actions const& v) {
+            return static_cast<size_t>(
+                std::lower_bound(v.begin(), v.end(), at,
+                                 [](gb::Action const& x, uint32_t f) { return x.m_frame < f; }) -
+                v.begin());
+        };
+        size_t const endA = indexAt(a.actions);
+        size_t const startB = indexAt(b.actions);
+        uint32_t const leftOutA = static_cast<uint32_t>(std::count_if(a.actions.begin() + endA, a.actions.end(), isInput));
+        uint32_t const leftOutB = static_cast<uint32_t>(std::count_if(b.actions.begin(), b.actions.begin() + startB, isInput));
+        std::string const frame = std::to_string(at);
+
+        auto const heldA = heldBefore(a.actions, endA);
+        auto heldB = heldBefore(b.actions, startB);
+        if (!std::any_of(a.actions.begin(), a.actions.begin() + endA, isInput)) {
+            o.message = "A has no inputs before frame " + frame + ".";
+            return o;
+        }
+        if (!std::any_of(b.actions.begin() + startB, b.actions.end(), isInput) &&
+            std::find(heldB.begin(), heldB.end(), true) == heldB.end()) {
+            o.message = "B has no inputs from frame " + frame + " on.";
+            return o;
+        }
+
+        // One with nothing before `at` was cut there, or only starts there:
+        // its header may hold just the rate it had at the cut, so its time
+        // can't be told.
+        double const rateA = tpsBefore(a, at);
+        double const rateB = tpsBefore(b, at);
+        double const timeA = timeAt(a, at);
+        double const timeB = timeAt(b, at);
+        if (startB > 0 && std::fabs(timeA - timeB) > 0.5 * std::max(1.0 / rateA, 1.0 / rateB)) {
+            o.message = "Frame " + frame + " isn't the same moment in both: A gets there after " + num(timeA) +
+                        " s and B after " + num(timeB) + " s, since their TPS differ before it.";
+            return o;
+        }
+
+        std::vector<bool> skip(b.actions.size(), false);
+        bool stays = false, letGo = false, pressed = false;
+        Actions out(a.actions.begin(), a.actions.begin() + endA);
+        out.reserve(endA + b.actions.size() - startB + 8);
+        for (int lane = 0; lane < 6; ++lane) {
+            if (startB == 0 && heldA[lane]) {
+                for (size_t i = 0; i < b.actions.size() && b.actions[i].m_frame == at; ++i) {
+                    if (macrocheck::isReset(b.actions[i]))
+                        break;
+                    if (macrocheck::laneOf(b.actions[i]) != lane)
+                        continue;
+                    skip[i] = heldB[lane] = b.actions[i].m_holding;
+                    break;
+                }
+            }
+            stays |= heldA[lane] && heldB[lane];
+            if (heldA[lane] == heldB[lane])
+                continue;
+            (heldB[lane] ? pressed : letGo) = true;
+            out.push_back(input(at, lane, heldB[lane]));
+        }
+
+        bool const tpsJoin = std::fabs(rateA - rateB) > 1e-9;
+        bool const bSetsTps = std::any_of(b.actions.begin() + startB, b.actions.end(), [at](gb::Action const& x) {
+            return x.m_frame == at && x.m_type == gb::ActionType::TPS;
+        });
+        if (tpsJoin && !bSetsTps)
+            out.push_back(tpsAction(at, rateB));
+
+        std::vector<size_t> fromB;  // where in B each action from outB on came from
+        size_t const outB = out.size();
+        for (size_t i = startB; i < b.actions.size(); ++i) {
+            if (skip[i])
+                continue;
+            fromB.push_back(i);
+            out.push_back(b.actions[i]);
+        }
+
+        // As in trim: the release the recorder writes after a respawn has
+        // nothing to end once the death before it is left out. One B itself
+        // has no press for is B's own problem, and stays.
+        auto const reportA = macrocheck::check(a.actions);
+        auto const reportB = macrocheck::check(b.actions);
+        std::vector<bool> ownOrphan(b.actions.size(), false);
+        for (auto const& f : reportB.findings)
+            if (f.problem == macrocheck::Problem::OrphanRelease && f.index < b.actions.size())
+                ownOrphan[f.index] = true;
+        auto const joined = macrocheck::check(out);
+        uint32_t dropped = 0;
+        for (auto f = joined.findings.rbegin(); f != joined.findings.rend(); ++f) {
+            if (f->problem != macrocheck::Problem::OrphanRelease || f->index < outB ||
+                ownOrphan[fromB[f->index - outB]])
+                continue;
+            out.erase(out.begin() + f->index);
+            dropped++;
+        }
+
+        o.macro.header = a.header;
+        o.macro.actions = std::move(out);
+        sortByFrame(o.macro.actions);
+
+        judge(o, problemsIn(reportA, 0, at - 1) + problemsIn(reportB, at, 0xFFFFFFFFu));
+        if (!o.ok)
+            return o;
+
+        std::string notes = "B takes over at frame " + frame + ". ";
+        if (leftOutA || leftOutB)
+            notes += "Left out: " + std::to_string(leftOutA) + " input(s) A has from there on and " +
+                     std::to_string(leftOutB) + " B has before it. ";
+        if (stays)
+            notes += "A button both hold there stays held. ";
+        if (letGo)
+            notes += "A button only A holds there is let go of. ";
+        if (pressed)
+            notes += "A button only B holds there is pressed. ";
+        if (tpsJoin)
+            notes += "TPS changes from " + num(rateA) + " to " + num(rateB) +
+                     " there; if B ran at that rate from the start of the level, the frame isn't the same moment "
+                     "in both. ";
+        if (dropped)
+            notes += std::to_string(dropped) + " release(s) that only followed a death in B before it were left out. ";
+        notes += headerNotes(a, b);
         if (o.carriedProblems)
             notes += std::to_string(o.carriedProblems) + " problem(s) came from the sources. ";
         o.message = notes;

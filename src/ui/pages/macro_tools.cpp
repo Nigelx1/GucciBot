@@ -286,10 +286,12 @@ namespace gucci::ui::pages {
 
         struct MergeState {
             Pick a, b;
+            int at = 0;
             Message msg;
         };
         MergeState g_merge;
         int g_gap = -1;  // loaded on first draw
+        bool g_keepFrames = false;  // same
 
         void mergeCard() {
             auto* gb = GucciEngine::get();
@@ -297,17 +299,29 @@ namespace gucci::ui::pages {
             kit::BeginCard("Merge", "Play one macro after another, as a new macro.");
             macroRow("First (A)", "mergeA", s.a);
             macroRow("Then (B)", "mergeB", s.b);
-            kit::RowBegin("Gap", "Frames between A's last action and B's frame 0");
-            if (kit::InputInt("gap", &g_gap, 1)) {
-                g_gap = std::max(0, g_gap);
-                Mod::get()->setSavedValue<int>("macro_tools_merge_gap", g_gap);
+            if (kit::SwitchRow("Keep B's frame numbers",
+                               "Joins two attempts at one level: A plays up to a frame you pick, B from it on. Off "
+                               "plays B after A ends",
+                               &g_keepFrames))
+                Mod::get()->setSavedValue<bool>("macro_tools_merge_keep", g_keepFrames);
+            if (g_keepFrames) {
+                kit::RowBegin("B takes over at", "A frame number. 0 is B's first action");
+                if (kit::InputInt("joinAt", &s.at, 10))
+                    s.at = std::max(0, s.at);
+                kit::RowEnd();
+            } else {
+                kit::RowBegin("Gap", "Frames between A's last action and B's frame 0");
+                if (kit::InputInt("gap", &g_gap, 1)) {
+                    g_gap = std::max(0, g_gap);
+                    Mod::get()->setSavedValue<int>("macro_tools_merge_gap", g_gap);
+                }
+                kit::RowEnd();
             }
-            kit::RowEnd();
 
             bool const ready = !s.a.empty() && !s.b.empty();
             ImGui::BeginDisabled(!ready);
             if (kit::Button("Merge", Tone::Accent)) {
-                auto r = gb->mergeMacros(s.a.name, s.b.name, g_gap, s.a.ext, s.b.ext);
+                auto r = gb->mergeMacros(s.a.name, s.b.name, g_gap, s.a.ext, s.b.ext, g_keepFrames ? s.at : -1);
                 if (r.outcome.ok)
                     s.msg = {fmt::format("Saved as '{}': {} inputs. {}", r.savedAs,
                                          mo::stats(r.outcome.macro).inputs, r.outcome.message),
@@ -318,7 +332,12 @@ namespace gucci::ui::pages {
             ImGui::EndDisabled();
             if (!ready)
                 kit::Hint("Pick both macros.");
-            kit::Hint("B's frames are counted on from where A ends. The new macro keeps A's level and random seed.");
+            if (g_keepFrames)
+                kit::Hint("Both can be whole macros: what A does after that frame and what B did before it are left "
+                          "out. The new macro keeps A's level and random seed.");
+            else
+                kit::Hint("B's frames are counted on from where A ends. The new macro keeps A's level and random "
+                          "seed.");
             message(s.msg);
             kit::EndCard();
         }
@@ -579,6 +598,7 @@ namespace gucci::ui::pages {
             static bool rebaseLoaded = false;
             if (!rebaseLoaded) {
                 g_rebase = mod->getSavedValue<bool>("macro_tools_trim_rebase", false);
+                g_keepFrames = mod->getSavedValue<bool>("macro_tools_merge_keep", false);
                 rebaseLoaded = true;
             }
         }

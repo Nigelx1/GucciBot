@@ -152,6 +152,48 @@ int main() {
         CHECK(!merge(a, mk({}), 0).ok);
     }
 
+    // join: both on their own frame numbers, B from frame `at` on
+    {
+        auto a = mk({in(10, true), in(20, false), in(30, true), in(60, false), in(70, true), in(80, false)});
+        auto b = mk({in(12, true), in(18, false), in(45, true), in(55, false), in(90, true), in(95, false)});
+        // at 50 both hold: the hold runs on into B's release at 55
+        auto o = join(a, b, 50);
+        CHECK(o.ok && o.report.ok());
+        CHECK(same(o.macro.actions, {in(10, true), in(20, false), in(30, true), in(55, false), in(90, true), in(95, false)}));
+        CHECK(o.message.find("Left out: 3 input(s) A has from there on and 3 B has before it") != std::string::npos);
+        // at 40 only A holds, at 48 of the other way round only B does
+        o = join(a, b, 40);
+        CHECK(o.ok && o.report.ok() && o.macro.actions[3].m_frame == 40 && !o.macro.actions[3].m_holding &&
+              o.macro.actions[4].m_frame == 45 && o.macro.actions[4].m_holding);
+        o = join(b, a, 40);
+        CHECK(o.ok && o.report.ok() && o.macro.actions[2].m_frame == 40 && o.macro.actions[2].m_holding &&
+              o.macro.actions[3].m_frame == 60 && !o.macro.actions[3].m_holding);
+        // a B click right on the frame, B whole: A's hold ends, then B's click
+        o = join(a, b, 45);
+        CHECK(o.ok && o.report.ok() && o.macro.actions[3].m_frame == 45 && !o.macro.actions[3].m_holding &&
+              o.macro.actions[4].m_frame == 45 && o.macro.actions[4].m_holding);
+        // 0 finds the frame only when A is done by then
+        CHECK(!join(a, b, 0).ok);
+        CHECK(join(trim(a, 1, 49, false).macro, trim(b, 50, 200, false).macro, 0).ok);
+        // nothing to join on one side
+        CHECK(!join(a, b, 10).ok && !join(a, b, 96).ok && !join(a, mk({}), 50).ok);
+        // another TPS before the frame: not the same moment
+        auto fast = b;
+        fast.header.tps = 480.f;
+        CHECK(!join(a, fast, 50).ok);
+        // ...but a change both have by then is fine, and one B has kept is added once
+        auto a2 = a, b2 = b;
+        a2.actions.insert(a2.actions.begin(), ev(5, T::TPS, 480.0));
+        b2.actions.insert(b2.actions.begin(), ev(5, T::TPS, 480.0));
+        o = join(a2, b2, 50);
+        CHECK(o.ok && tpsChanges(o.macro).size() == 1);
+        // a release after a death that was left out goes with it
+        auto d = mk({in(10, true), ev(15, T::Death), in(16, false), in(90, true), in(95, false)});
+        CHECK(macrocheck::check(d.actions).ok());
+        o = join(mk({in(2, true), in(4, false)}), d, 16);
+        CHECK(o.ok && o.report.ok() && o.macro.actions.size() == 4);
+    }
+
     // the GD version a macro was made on (2026-11-17): a file round trip and
     // a trim keep it, a merge keeps A's and says when B's differs
     {
@@ -217,7 +259,7 @@ int main() {
             }
             return mk(a);
         };
-        int ran = 0;
+        int ran = 0, joined = 0, halves = 0, mixed = 0;
         for (int it = 0; it < 3000; ++it) {
             auto m = randomMacro();
             auto rt = roundTrip(m);
@@ -232,8 +274,39 @@ int main() {
             auto o2 = merge(m, randomMacro(), rng() % 20);
             if (o2.ok)
                 CHECK(o2.report.ok());
+            // joined to itself, or to its own two halves, it is itself again
+            uint32_t const at = 1 + rng() % (last + 1);
+            auto j = join(m, m, at);
+            if (j.ok) {
+                CHECK(same(j.macro.actions, m.actions));
+                joined++;
+            }
+            auto left = trim(m, 0, at - 1, false), right = trim(m, at, last + 1, false);
+            if (left.ok && right.ok) {
+                auto k = join(left.macro, right.macro, at);
+                if (k.ok) {
+                    // a release that only followed a death in the left half
+                    // is the one thing Trim leaves out
+                    uint32_t const lost = macrocheck::check(m.actions).releaseAfterReset -
+                                          macrocheck::check(k.macro.actions).releaseAfterReset;
+                    CHECK(k.report.ok() && k.macro.actions.size() + lost == m.actions.size());
+                    if (!lost)
+                        CHECK(same(k.macro.actions, m.actions));
+                    halves++;
+                }
+            }
+            // and two macros at one rate: every lane stays paired
+            auto p = randomMacro(), q = randomMacro();
+            for (auto* x : {&p, &q})
+                std::erase_if(x->actions, [](gb::Action const& y) { return y.m_type == T::TPS; });
+            auto j2 = join(p, q, 1 + rng() % 400);
+            if (j2.ok) {
+                CHECK(j2.report.ok());
+                mixed++;
+            }
         }
         CHECK(ran > 1000);
+        CHECK(joined > 1000 && halves > 1000 && mixed > 500);
     }
 
     std::printf(fails ? "macro ops: %d FAILED\n" : "macro ops: all passed\n", fails);

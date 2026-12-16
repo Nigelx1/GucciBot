@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-16-b (Click Between Frames: a click before a level starts can't crash the game while the bot is Off)"
+    "2026-12-16-c (Macro Tools: Merge can keep B's frame numbers, so two attempts at one level join at a frame you pick)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
@@ -1333,8 +1333,10 @@ namespace gucci {
         };
         MacroToolResult trimMacro(const std::string& name, int startTick, int endTick, bool rebase,
                                   const std::string& ext = "");
+        // joinAt -1: B after A with the gap (macroops::merge). 0 and up: both
+        // on their own frame numbers, B from that frame on (macroops::join).
         MacroToolResult mergeMacros(const std::string& a, const std::string& b, int gapTicks,
-                                    const std::string& extA = "", const std::string& extB = "");
+                                    const std::string& extA = "", const std::string& extB = "", int joinAt = -1);
 
         std::string startPosWarning;
 

@@ -2145,7 +2145,7 @@ namespace gucci {
 
     GucciEngine::MacroToolResult GucciEngine::mergeMacros(const std::string& a, const std::string& b,
                                                           int gapTicks, const std::string& extA,
-                                                          const std::string& extB) {
+                                                          const std::string& extB, int joinAt) {
         MacroToolResult r;
         auto pa = findMacroFile(a, extA);
         auto pb = findMacroFile(b, extB);
@@ -2160,8 +2160,13 @@ namespace gucci {
             r.outcome.message = "Macro B: " + (pb.empty() ? "there's no macro called '" + b + "'." : err);
             return r;
         }
-        r = writeToolResult(*this, macroops::merge(*ma, *mb, (uint32_t)std::max(0, gapTicks)), pa, a, "_merged");
-        if (r.outcome.ok)
+        r = writeToolResult(*this,
+                            joinAt >= 0 ? macroops::join(*ma, *mb, (uint32_t)joinAt)
+                                        : macroops::merge(*ma, *mb, (uint32_t)std::max(0, gapTicks)),
+                            pa, a, "_merged");
+        if (r.outcome.ok && joinAt >= 0)
+            log::info("[GucciBot] Joined '{}' + '{}' (at {}) -> '{}'", a, b, joinAt, r.savedAs);
+        else if (r.outcome.ok)
             log::info("[GucciBot] Merged '{}' + '{}' (gap {}) -> '{}'", a, b, gapTicks, r.savedAs);
         return r;
     }

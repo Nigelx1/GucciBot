@@ -116,6 +116,20 @@ namespace gucci::macroops {
     // The header (level, seed) is A's.
     Outcome merge(Macro const& a, Macro const& b, uint32_t gap);
 
+    // Two attempts at one level made into one: A up to frame `at`, B from it
+    // on, every action on the frame number it already has (merge moves B
+    // after A instead). Both can be whole macros: what A does from `at` on and
+    // what B did before it are left out, and each button goes from how A holds
+    // it there to how B does, with one press or release on `at` if they
+    // differ. A button A holds and a cut B (nothing before `at`) presses right
+    // on `at` stays held: that press is the one Trim puts at the start of a
+    // hold. So a macro trimmed in two and joined is the macro again.
+    // `at` 0 is B's first action, if A does nothing more after it (both cut
+    // already). Refused when the two reach `at` at different times (another
+    // TPS before it): the number isn't the same moment in both then. The
+    // header is A's.
+    Outcome join(Macro const& a, Macro const& b, uint32_t at);
+
     // ---- diff
 
     enum class DiffKind : uint8_t {
