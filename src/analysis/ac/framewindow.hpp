@@ -812,7 +812,11 @@ class FrameWindowAnalyzer {
     std::vector<SetupGroup> m_setupGroups;
     size_t m_setupGroupCursor = 0;
 
-    std::vector<int> m_setupFollowerRange;
+    // GucciBot (2026-12-20): how far each input after a group's first may move
+    // earlier and later in its joint legs (beginSetupGroup); one symmetric
+    // range until then.
+    std::vector<int> m_setupFollowerEarlier;
+    std::vector<int> m_setupFollowerLater;
     int m_setupLeaderShift = 0;
     std::vector<int> m_setupCombo;
     bool m_setupLegActive = false;

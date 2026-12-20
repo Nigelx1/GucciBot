@@ -2010,8 +2010,17 @@ void FrameWindowAnalyzer::detectSetupGroups() {
                               static_cast<long>(m_originalFrames[cai - 1]) - 1;
             if (room >= static_cast<long>(m_sweep)) break;
 
-            long const range = std::clamp<long>(room, 0, m_sweep);
-            long const grown = combos * (2 * range + 1);
+            // GucciBot (2026-12-20): the input's two limits (beginSetupGroup),
+            // earlier from the action right before it, later from the
+            // previous input: one range of 2 * room + 1 when they're adjacent.
+            long const earlier = std::clamp<long>(room, 0, m_sweep);
+            long const later = std::clamp<long>(
+                static_cast<long>(m_samples[end].frame) -
+                    static_cast<long>(
+                        m_originalFrames[m_samples[end - 1].actionIndex]) -
+                    1,
+                0, m_sweep);
+            long const grown = combos * (earlier + later + 1);
             if (grown > MAX_SETUP_COMBOS) {
                 trimmed = true;
                 break;
@@ -2065,22 +2074,33 @@ void FrameWindowAnalyzer::applySetupFrames(SetupGroup const& sg,
 }
 
 void FrameWindowAnalyzer::beginSetupGroup(SetupGroup const& sg) {
-    m_setupFollowerRange.assign(sg.count - 1, 0);
+    // GucciBot (2026-12-20): two limits where anticroom's original has one
+    // range either way, the spacing to the group's previous input. Earlier:
+    // from the action right before this input, which with Across releases is
+    // the previous press's release (detectSetupGroups), as detectSetupGroups'
+    // room is, so a moved press stays after it. Later: that spacing, as
+    // before. A later move takes this input and everything after it along
+    // (applySetupFrames), so it never passes anything, and measured from the
+    // release it would have capped "Can be from x to y" below the input's
+    // own window (the 12-20 review, wf_72fdb345-95b). With adjacent inputs
+    // the two are the same action, and both limits the old range.
+    m_setupFollowerEarlier.assign(sg.count - 1, 0);
+    m_setupFollowerLater.assign(sg.count - 1, 0);
+    long const sweep = static_cast<long>(m_sweep);
     for (size_t j = 1; j < sg.count; j++) {
-        // GucciBot (2026-12-20): from the action right before this input, the
-        // previous press's release when there is one (detectSetupGroups), as
-        // detectSetupGroups' room is, so a moved press stays after it.
         size_t const aiCur = m_samples[sg.first + j].actionIndex;
-        long const spacing = static_cast<long>(m_originalFrames[aiCur]) -
-                             static_cast<long>(m_originalFrames[aiCur - 1]);
-        m_setupFollowerRange[j - 1] = static_cast<int>(
-            std::clamp<long>(spacing - 1, 0, static_cast<long>(m_sweep)));
+        size_t const aiPrev = m_samples[sg.first + j - 1].actionIndex;
+        long const cur = static_cast<long>(m_originalFrames[aiCur]);
+        m_setupFollowerEarlier[j - 1] = static_cast<int>(std::clamp<long>(
+            cur - static_cast<long>(m_originalFrames[aiCur - 1]) - 1, 0, sweep));
+        m_setupFollowerLater[j - 1] = static_cast<int>(std::clamp<long>(
+            cur - static_cast<long>(m_originalFrames[aiPrev]) - 1, 0, sweep));
     }
 
     m_setupLeaderShift = -m_maxNeg;
     m_setupCombo.assign(sg.count - 1, 0);
     for (size_t j = 0; j < m_setupCombo.size(); j++)
-        m_setupCombo[j] = -m_setupFollowerRange[j];
+        m_setupCombo[j] = -m_setupFollowerEarlier[j];
 
     m_setupSurvivors.clear();
     if (m_setupRange.size() != m_samples.size())
@@ -2093,7 +2113,8 @@ void FrameWindowAnalyzer::beginSetupGroup(SetupGroup const& sg) {
     m_setupBestCombo.assign(sg.count - 1, 0);
 
     long combos = m_maxNeg + m_maxPos + 1;
-    for (int r : m_setupFollowerRange) combos *= (2 * r + 1);
+    for (size_t j = 0; j < m_setupFollowerEarlier.size(); j++)
+        combos *= m_setupFollowerEarlier[j] + m_setupFollowerLater[j] + 1;
     FWLOG(
         "[fw][setup] resolving group at samples {}..{}: leader range "
         "-{}..+{}, {} follower(s), up to {} joint legs",
@@ -2128,8 +2149,8 @@ void FrameWindowAnalyzer::beginSetupLeg(SetupGroup const& sg) {
 bool FrameWindowAnalyzer::advanceSetupCombo(SetupGroup const& sg) {
     for (size_t j = 0; j < m_setupCombo.size(); j++) {
         m_setupCombo[j]++;
-        if (m_setupCombo[j] <= m_setupFollowerRange[j]) return true;
-        m_setupCombo[j] = -m_setupFollowerRange[j];
+        if (m_setupCombo[j] <= m_setupFollowerLater[j]) return true;
+        m_setupCombo[j] = -m_setupFollowerEarlier[j];
     }
 
     m_setupLeaderShift++;
