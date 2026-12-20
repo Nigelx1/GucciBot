@@ -325,7 +325,7 @@ int main() {
         char const* const keys[] = {
             "fwac_enabled", "fwac_subframe_probe", "fwac_cbf_whole_markers", "fwac_cbf_tick_ground",
             "fwac_lstar_use_nerve", "fwac_lstar_use_fatigue", "fwac_lstar_use_cps", "fwac_subframe_bisect",
-            "fwac_fast_subtick", "fwac_subframe_all", "fwac_joint_setup_sweep2", "fwac_entry_sweep",
+            "fwac_fast_subtick", "fwac_subframe_all", "fwac_joint_setup_sweep", "fwac_setup_across_releases", "fwac_entry_sweep",
             "fwac_show_setup_range", "fwac_mark_setup_varying", "fwac_setup_hold_modes", "fwac_show_hz",
             "fwac_analysis_visuals", "fwac_lock_camera", "fwac_hide_spawn", "fwac_leg_trail", "fwac_adaptive_budget",
             "fwac_full_range_sweep", "fwac_check_past_next", "fwac_two_player_fixes2", "fwac_ship_steering",

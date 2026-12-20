@@ -1964,17 +1964,21 @@ void FrameWindowAnalyzer::detectSetupGroups() {
     m_sampleBand.assign(m_samples.size(), {0, 0});
     if (!m_jointSetupSweep->inner()) return;
 
-    // GucciBot (2026-12-20): outside platformer a press always has its release
-    // between it and the next press, so "nothing in between" never held and no
-    // group ever formed (DenisGMD, 12-15: "never shows a range"; anticroom's
-    // original does the same). A group may now skip the previous press's
-    // releases: the same player's, not measured themselves (a measured one is
-    // a sample of its own and ends the group above). They move with their own
-    // press (applySetupFrames), and room below is still measured from the
-    // action right before this press, so a moved press never crosses them.
+    // GucciBot (2026-12-20): a group's presses are adjacent actions, as in
+    // anticroom's original, which outside platformer never holds: a press
+    // always has its release between it and the next press, so no group ever
+    // formed there (DenisGMD, 12-15: "never shows a range"). With Across
+    // releases on, a group may also skip the previous press's releases: the
+    // same player's, not measured themselves (a measured one is a sample of
+    // its own and ends the group above). They move with their own press
+    // (applySetupFrames), and room below is still measured from the action
+    // right before this press, so a moved press never crosses them. Off, the
+    // groups are the adjacent ones, as before.
     auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    bool const acrossReleases = m_setupAcrossReleases->inner();
     auto const onlyReleasesBetween = [&](size_t prevAi, size_t ai, bool p2) {
         if (ai <= prevAi || ai >= actions.size()) return false;
+        if (!acrossReleases) return ai == prevAi + 1;
         for (size_t k = prevAi + 1; k < ai; k++) {
             auto const& a = actions[k];
             if (!a.isInput() || a.m_holding || a.m_player2 != p2) return false;

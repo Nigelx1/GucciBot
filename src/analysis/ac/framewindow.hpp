@@ -575,6 +575,9 @@ class FrameWindowAnalyzer {
     SLValuePtr<bool> m_jointSetupSweep = SLValue<bool>::create(
         "framewindow.joint_setup_sweep",
         &SLSettings::get()->frameWindow.jointSetupSweep);
+    SLValuePtr<bool> m_setupAcrossReleases = SLValue<bool>::create(
+        "framewindow.setup_across_releases",
+        &SLSettings::get()->frameWindow.setupAcrossReleases);
     SLValuePtr<bool> m_subframeAll = SLValue<bool>::create(
         "framewindow.subframe_all", &SLSettings::get()->frameWindow.subframeAll);
     SLValuePtr<int> m_subframeScanPercent = SLValue<int>::create(

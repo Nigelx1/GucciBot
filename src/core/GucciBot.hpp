@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-20-b (JMF Trainer: the page list no longer jumps up when the page opens, so the next click lands where you aim)"
+    "2026-12-20-c (Calculate: the Joint setup sweep works in platformer again as before, and grouping clicks across releases in cube, ball, UFO and spider is a new switch of its own, off by default)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

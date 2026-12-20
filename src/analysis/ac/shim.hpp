@@ -190,7 +190,12 @@ struct FrameWindowSettings {
     // input. Off: today's count, while the two are compared.
     bool fastSubtick = false;
     int tightThreshold = 4;
-    bool jointSetupSweep = false;
+    bool jointSetupSweep = true;
+    // GucciBot (2026-12-20): the Joint setup sweep's groups may also skip the
+    // releases between presses (detectSetupGroups), which outside platformer
+    // is what makes groups form at all (DenisGMD, 12-15). Off by default: it
+    // changes those modes' counts.
+    bool setupAcrossReleases = false;
     bool entrySweep = false;
     bool showSetupRange = true;
     bool markSetupVarying = false;

@@ -397,10 +397,18 @@ namespace gucci::ui::pages {
                 kit::FeatureEnd();
             }
             if (feature("Joint setup sweep",
-                        "Resolves back-to-back inputs together instead of judging each against where the macro "
-                        "placed the others. An input is back-to-back when it comes within the Search distance of the "
-                        "input before it or that input's release. Costs extra tests",
+                        "Resolves back-to-back clicks together instead of judging each against where the macro "
+                        "placed the others. A click is back-to-back when it comes within the Search distance of the "
+                        "same player's press right before it, with nothing in between: platformer, where you can "
+                        "press while holding another button. Costs extra tests",
                         &FW::jointSetupSweep)) {
+                // GucciBot (2026-12-20): groups across releases (detectSetupGroups).
+                flag("Across releases",
+                     "Also joins a click to the press before it when all that's between them is that player's "
+                     "releases, and Calculate doesn't count those releases itself: cube, ball, UFO and spider, and "
+                     "ship and swing with Ship and swing releases off. With All releases on, nothing joins this way. "
+                     "Off by default because it changes those modes' counts",
+                     &FW::setupAcrossReleases);
                 flag("Show setup range", "Reports those inputs as the range their setup can produce, \"Can be from 1 "
                                          "to 4\"",
                      &FW::showSetupRange, true);
