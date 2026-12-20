@@ -113,6 +113,9 @@ class FrameWindowAnalyzer {
     static constexpr int64_t MAX_CBF_SLOTS = 134217728;
     static constexpr int64_t MAX_CBF_HZ = 32000000000LL;
     static constexpr long MAX_SETUP_COMBOS = 20000;
+    // GucciBot (2026-12-20): alignments commitSetupGroup tries after the
+    // closest, when committing that one would put the macro out of order.
+    static constexpr size_t MAX_SETUP_COMMIT_TRIES = 256;
     static constexpr int64_t MAX_RESOLVABLE_SLOTS = 524288;
 
     enum class Algorithm : int {
@@ -1062,6 +1065,10 @@ class FrameWindowAnalyzer {
     void beginSetupLeg(SetupGroup const& sg);
     bool advanceSetupCombo(SetupGroup const& sg);
     void commitSetupGroup(SetupGroup const& sg);
+    std::vector<size_t> setupCommitSet(SetupGroup const& sg) const;
+    bool setupCommitFits(SetupGroup const& sg, int leaderShift,
+                         std::vector<int> const& combo,
+                         std::vector<size_t> const& commit);
     void applySetupFrames(SetupGroup const& sg, int leaderShift,
                           std::vector<int> const& combo);
     std::string formatSubframe(float frames) const;
