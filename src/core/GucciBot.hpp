@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-20-f (Calculate: when the Joint setup sweep repairs a broken spot, it keeps only the releases its tests actually played, so a release far past the group stays where it was and no longer blocks the closest repair)"
+    "2026-12-20-g (Calculate: a Joint setup sweep repair keeps a same-tick click in one piece when another button's press sits inside it, instead of moving only part of it)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

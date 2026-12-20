@@ -2207,7 +2207,7 @@ void FrameWindowAnalyzer::deriveSetupRanges(SetupGroup const& sg) {
 
 // GucciBot (2026-12-20): places an alignment as its joint legs did
 // (applySetupFrames) and says what commitSetupGroup keeps of it: the group
-// from its first input through the rest of the last one's same-tick click
+// from its first input through the rest of its inputs' same-tick clicks
 // (groupTickPresses) and the other halves of its pairs (pairDualClicks), as
 // before; and now, straight after that, the group's own releases, with their
 // other halves, that this alignment's legs played. The legs moved everything
@@ -2237,7 +2237,17 @@ std::vector<size_t> FrameWindowAnalyzer::setupCommitFor(
     std::vector<size_t> commit;
     size_t const first = m_samples[sg.first].actionIndex;
     size_t const lastAi = m_samples[sg.first + sg.count - 1].actionIndex;
-    size_t const last = this->tickLastOf(lastAi);
+    // GucciBot (2026-12-20): through the end of every input's same-tick
+    // click, not only the last one's. In platformer an earlier input's tick
+    // can run past the last input (another button's press between one tick's
+    // Jump presses, which then makes a group with them): the legs moved that
+    // whole tick with its first press (followPartner), and the commit kept
+    // its first press moved and sent the rest back to their recorded frames,
+    // a split click no leg played (the second review, wf_35e1f10a-b8d).
+    size_t last = this->tickLastOf(lastAi);
+    for (size_t j = 0; j < sg.count; j++)
+        last = std::max(last,
+                        this->tickLastOf(m_samples[sg.first + j].actionIndex));
     for (size_t k = first; k <= last && valid(k); k++) commit.push_back(k);
     // The group's own releases after it, and their other halves: kept only
     // as the walk below allows.
