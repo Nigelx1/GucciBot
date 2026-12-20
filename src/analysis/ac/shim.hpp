@@ -190,7 +190,7 @@ struct FrameWindowSettings {
     // input. Off: today's count, while the two are compared.
     bool fastSubtick = false;
     int tightThreshold = 4;
-    bool jointSetupSweep = true;
+    bool jointSetupSweep = false;
     bool entrySweep = false;
     bool showSetupRange = true;
     bool markSetupVarying = false;

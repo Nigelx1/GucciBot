@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-16-c (Macro Tools: Merge can keep B's frame numbers, so two attempts at one level join at a frame you pick)"
+    "2026-12-20-a (Calculate: the Joint setup sweep works outside platformer now, and is off by default so nobody's counts change until they turn it on)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

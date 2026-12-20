@@ -398,7 +398,8 @@ namespace gucci::ui::pages {
             }
             if (feature("Joint setup sweep",
                         "Resolves back-to-back inputs together instead of judging each against where the macro "
-                        "placed the others. Costs extra tests",
+                        "placed the others. An input is back-to-back when it comes within the Search distance of the "
+                        "input before it or that input's release. Costs extra tests",
                         &FW::jointSetupSweep)) {
                 flag("Show setup range", "Reports those inputs as the range their setup can produce, \"Can be from 1 "
                                          "to 4\"",

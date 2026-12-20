@@ -1964,6 +1964,24 @@ void FrameWindowAnalyzer::detectSetupGroups() {
     m_sampleBand.assign(m_samples.size(), {0, 0});
     if (!m_jointSetupSweep->inner()) return;
 
+    // GucciBot (2026-12-20): outside platformer a press always has its release
+    // between it and the next press, so "nothing in between" never held and no
+    // group ever formed (DenisGMD, 12-15: "never shows a range"; anticroom's
+    // original does the same). A group may now skip the previous press's
+    // releases: the same player's, not measured themselves (a measured one is
+    // a sample of its own and ends the group above). They move with their own
+    // press (applySetupFrames), and room below is still measured from the
+    // action right before this press, so a moved press never crosses them.
+    auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    auto const onlyReleasesBetween = [&](size_t prevAi, size_t ai, bool p2) {
+        if (ai <= prevAi || ai >= actions.size()) return false;
+        for (size_t k = prevAi + 1; k < ai; k++) {
+            auto const& a = actions[k];
+            if (!a.isInput() || a.m_holding || a.m_player2 != p2) return false;
+        }
+        return true;
+    };
+
     size_t start = 0;
     while (start < m_samples.size()) {
         if (!setupChainable(m_samples[start])) {
@@ -1980,9 +1998,9 @@ void FrameWindowAnalyzer::detectSetupGroups() {
             if (m_samples[end].player2 != m_samples[start].player2) break;
 
             size_t const cai = m_samples[end].actionIndex;
-            bool const adjacent =
-                cai > 0 && m_samples[end - 1].actionIndex == cai - 1;
-            if (!adjacent) break;
+            if (!onlyReleasesBetween(m_samples[end - 1].actionIndex, cai,
+                                     m_samples[start].player2))
+                break;
 
             long const room = static_cast<long>(m_samples[end].frame) -
                               static_cast<long>(m_originalFrames[cai - 1]) - 1;
@@ -2045,10 +2063,12 @@ void FrameWindowAnalyzer::applySetupFrames(SetupGroup const& sg,
 void FrameWindowAnalyzer::beginSetupGroup(SetupGroup const& sg) {
     m_setupFollowerRange.assign(sg.count - 1, 0);
     for (size_t j = 1; j < sg.count; j++) {
-        size_t const aiPrev = m_samples[sg.first + j - 1].actionIndex;
+        // GucciBot (2026-12-20): from the action right before this input, the
+        // previous press's release when there is one (detectSetupGroups), as
+        // detectSetupGroups' room is, so a moved press stays after it.
         size_t const aiCur = m_samples[sg.first + j].actionIndex;
         long const spacing = static_cast<long>(m_originalFrames[aiCur]) -
-                             static_cast<long>(m_originalFrames[aiPrev]);
+                             static_cast<long>(m_originalFrames[aiCur - 1]);
         m_setupFollowerRange[j - 1] = static_cast<int>(
             std::clamp<long>(spacing - 1, 0, static_cast<long>(m_sweep)));
     }

@@ -64,7 +64,11 @@ namespace gucci::fwstore {
             {"fwac_subframe_bisect", &FW::subframeBisect},
             {"fwac_fast_subtick", &FW::fastSubtick},
             {"fwac_subframe_all", &FW::subframeAll},
-            {"fwac_joint_setup_sweep", &FW::jointSetupSweep},
+            // A new key (2026-12-20): until then the switch did nothing outside
+            // platformer (detectSetupGroups), and saves and shared settings
+            // hold true, its old default. Off is the new default, so nobody's
+            // counts change until they turn it on.
+            {"fwac_joint_setup_sweep2", &FW::jointSetupSweep},
             {"fwac_entry_sweep", &FW::entrySweep},
             {"fwac_show_setup_range", &FW::showSetupRange},
             {"fwac_mark_setup_varying", &FW::markSetupVarying},
