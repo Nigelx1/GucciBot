@@ -1069,10 +1069,9 @@ class FrameWindowAnalyzer {
     void beginSetupLeg(SetupGroup const& sg);
     bool advanceSetupCombo(SetupGroup const& sg);
     void commitSetupGroup(SetupGroup const& sg);
-    std::vector<size_t> setupCommitSet(SetupGroup const& sg) const;
-    bool setupCommitFits(SetupGroup const& sg, int leaderShift,
-                         std::vector<int> const& combo,
-                         std::vector<size_t> const& commit);
+    std::vector<size_t> setupCommitFor(SetupGroup const& sg, int leaderShift,
+                                       std::vector<int> const& combo);
+    bool setupCommitFits(std::vector<size_t> const& commit) const;
     void applySetupFrames(SetupGroup const& sg, int leaderShift,
                           std::vector<int> const& combo);
     std::string formatSubframe(float frames) const;

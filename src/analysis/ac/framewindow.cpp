@@ -2205,64 +2205,100 @@ void FrameWindowAnalyzer::deriveSetupRanges(SetupGroup const& sg) {
     }
 }
 
-// GucciBot (2026-12-20): what commitSetupGroup keeps of an alignment, as its
-// joint legs placed it (applySetupFrames): the group from its first input
-// through the rest of the last one's same-tick click (groupTickPresses), the
-// other halves of its pairs (pairDualClicks), as before, and now each press's
-// own release where that comes after the group, with its other half. The legs
-// moved those releases with everything after the group, by the whole shift.
-// The commit used to stop at the last input, so that input kept its shift and
-// its release went back to its recorded frame: a hold the legs never tested,
-// and with a shift of the hold or more, a press on or after its own release,
-// after which playback (frames matched in macro order) held that button and
-// played nothing more (the 12-20 review, wf_72fdb345-95b). In platformer too,
-// where an earlier input's release can come after the last input. The rest
-// of the macro stays at its recorded frames, as before. The same indexes for
-// every alignment of the group.
-std::vector<size_t> FrameWindowAnalyzer::setupCommitSet(
-    SetupGroup const& sg) const {
+// GucciBot (2026-12-20): places an alignment as its joint legs did
+// (applySetupFrames) and says what commitSetupGroup keeps of it: the group
+// from its first input through the rest of the last one's same-tick click
+// (groupTickPresses) and the other halves of its pairs (pairDualClicks), as
+// before; and now, straight after that, the group's own releases, with their
+// other halves, that this alignment's legs played. The legs moved everything
+// after the group by the whole shift, and the commit used to stop at the last
+// input, so that input kept its shift and its release went back to its
+// recorded frame: a hold no leg tested, and with a shift of the hold or more,
+// a press on or after its own release, after which playback (frames matched
+// in macro order) held that button and played nothing more (the 12-20
+// review, wf_72fdb345-95b). A release stays at its recorded frame, as before,
+// when the legs never reached it (past the frame they ran to, beginSetupLeg:
+// in platformer often a held direction's release, hundreds of frames on), or
+// when an action the legs moved comes between it and the group and goes back
+// to its recorded frame (another button's click): moving it would be a change
+// no leg tested, or a spacing to that action no leg had (the second review,
+// wf_35e1f10a-b8d). Actions the legs didn't move (the other player's with the
+// 2-player fixes in a 2-player level, and the macro's TPS and death actions
+// then) sit where the legs had them either way. setupCommitFits then says
+// whether what stays recorded is still in order. The rest of the macro stays
+// at its recorded frames, as before.
+std::vector<size_t> FrameWindowAnalyzer::setupCommitFor(
+    SetupGroup const& sg, int leaderShift, std::vector<int> const& combo) {
     auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    this->applySetupFrames(sg, leaderShift, combo);
+    auto const valid = [&](size_t k) {
+        return k != NO_INDEX && k < actions.size() && k < m_originalFrames.size();
+    };
     std::vector<size_t> commit;
     size_t const first = m_samples[sg.first].actionIndex;
-    size_t const last =
-        this->tickLastOf(m_samples[sg.first + sg.count - 1].actionIndex);
-    for (size_t k = first; k <= last && k < actions.size(); k++)
-        commit.push_back(k);
-    auto const keep = [&](size_t k) {
-        if (k != NO_INDEX && k < actions.size()) commit.push_back(k);
-    };
+    size_t const lastAi = m_samples[sg.first + sg.count - 1].actionIndex;
+    size_t const last = this->tickLastOf(lastAi);
+    for (size_t k = first; k <= last && valid(k); k++) commit.push_back(k);
+    // The group's own releases after it, and their other halves: kept only
+    // as the walk below allows.
+    std::vector<size_t> own;
     for (size_t j = 0; j < sg.count; j++) {
         size_t const ai = m_samples[sg.first + j].actionIndex;
         for (size_t k = ai, tl = this->tickLastOf(ai); k <= tl; k++) {
             if (k != ai && !this->inTickOf(k, ai)) continue;
-            keep(this->partnerOf(k));
+            if (size_t const pair = this->partnerOf(k); valid(pair))
+                commit.push_back(pair);
             if (size_t const rel = this->pairedReleaseFor(k, false);
-                rel != NO_INDEX && rel > last) {
-                keep(rel);
-                keep(this->partnerOf(rel));
+                valid(rel) && rel > last) {
+                own.push_back(rel);
+                if (size_t const pair = this->partnerOf(rel); valid(pair))
+                    own.push_back(pair);
             }
         }
     }
     std::sort(commit.begin(), commit.end());
     commit.erase(std::unique(commit.begin(), commit.end()), commit.end());
+    std::sort(own.begin(), own.end());
+
+    // How far this alignment's legs ran, as beginSetupLeg works it out; an
+    // action placed on or before that frame was played (stepToward).
+    int totalShift = leaderShift;
+    for (int o : combo) totalShift += o;
+    int64_t const lastFrame =
+        static_cast<int64_t>(m_originalFrames[lastAi]) + totalShift;
+    int64_t const legEnd =
+        lastFrame + this->legReach(lastAi, lastFrame,
+                                   this->pairedReleaseFor(lastAi), m_pastNext);
+
+    // With no whole shift nothing after the group moved, so there's nothing
+    // to keep.
+    std::vector<size_t> kept;
+    for (size_t k = last + 1; totalShift != 0 && valid(k); k++) {
+        if (std::binary_search(commit.begin(), commit.end(), k)) continue;
+        bool const moved = actions[k].m_frame != m_originalFrames[k];
+        if (!moved) continue;
+        if (!std::binary_search(own.begin(), own.end(), k) ||
+            static_cast<int64_t>(actions[k].m_frame) > legEnd)
+            break;
+        kept.push_back(k);
+    }
+    commit.insert(commit.end(), kept.begin(), kept.end());
+    std::sort(commit.begin(), commit.end());
     return commit;
 }
 
-// GucciBot (2026-12-20): places an alignment as its joint legs did and says
-// whether keeping `commit` of it (setupCommitSet) leaves the macro in order:
-// no action placed before the one ahead of it in the macro unless it already
-// was. Playback matches frames in macro order, so an action passed that way
-// never plays, and nothing after it does. It happens when the whole shift
-// carries a moved input or release past an action that stays where it was:
-// one after the group, or with the 2-player fixes in a 2-player level the
-// other player's (they move only the group player's inputs), and the macro's
-// TPS and death actions.
-bool FrameWindowAnalyzer::setupCommitFits(SetupGroup const& sg,
-                                          int leaderShift,
-                                          std::vector<int> const& combo,
-                                          std::vector<size_t> const& commit) {
+// GucciBot (2026-12-20): whether keeping `commit` of the alignment the last
+// setupCommitFor placed leaves the macro in order: no action placed before
+// the one ahead of it in the macro unless it already was. Playback matches
+// frames in macro order, so an action passed that way never plays, and
+// nothing after it does. It happens when the whole shift carries a moved
+// input or release past an action that stays where it was: one after the
+// commit, or with the 2-player fixes in a 2-player level the other player's
+// (they move only the group player's inputs), and the macro's TPS and death
+// actions.
+bool FrameWindowAnalyzer::setupCommitFits(
+    std::vector<size_t> const& commit) const {
     auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
-    this->applySetupFrames(sg, leaderShift, combo);
     auto const placed = [&](size_t k) -> uint64_t {
         return std::binary_search(commit.begin(), commit.end(), k)
                    ? actions[k].m_frame
@@ -2300,9 +2336,9 @@ void FrameWindowAnalyzer::commitSetupGroup(SetupGroup const& sg) {
     // before; else the next closest, ties in the order the legs ran them, up
     // to MAX_SETUP_COMMIT_TRIES of them; else recorded timing, as when no
     // alignment survives.
-    std::vector<size_t> const commit = this->setupCommitSet(sg);
-    bool fits = this->setupCommitFits(sg, m_setupBestLeaderShift,
-                                      m_setupBestCombo, commit);
+    std::vector<size_t> commit = this->setupCommitFor(
+        sg, m_setupBestLeaderShift, m_setupBestCombo);
+    bool fits = this->setupCommitFits(commit);
     if (!fits) {
         auto const deviationOf = [](std::pair<int, std::vector<int>> const& s) {
             int d = std::abs(s.first);
@@ -2327,7 +2363,8 @@ void FrameWindowAnalyzer::commitSetupGroup(SetupGroup const& sg) {
                 break;
             }
             tried++;
-            if (this->setupCommitFits(sg, leader, combo, commit)) {
+            commit = this->setupCommitFor(sg, leader, combo);
+            if (this->setupCommitFits(commit)) {
                 m_setupBestLeaderShift = leader;
                 m_setupBestCombo = combo;
                 m_setupBestDeviation = deviationOf(m_setupSurvivors[i]);
@@ -2354,7 +2391,8 @@ void FrameWindowAnalyzer::commitSetupGroup(SetupGroup const& sg) {
         return;
     }
 
-    this->applySetupFrames(sg, m_setupBestLeaderShift, m_setupBestCombo);
+    // Placed again, so the frames and `commit` are surely the chosen one's.
+    commit = this->setupCommitFor(sg, m_setupBestLeaderShift, m_setupBestCombo);
     for (size_t const k : commit) m_originalFrames[k] = actions[k].m_frame;
     // The inputs' samples, and a release's when it is measured itself.
     for (auto& s : m_samples)
