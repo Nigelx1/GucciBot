@@ -4230,14 +4230,22 @@ namespace gucci::ui {
             // every page, and its words show on all the others.
             bool const jmfPage = kPages[g_page].draw == pages::jupiterTrainer;
             bool const themeWords = !jmfPage;
-            if (themeWords)
-                sidebarName(pal);
+            // GucciBot (2026-12-20): off it, but they keep their room, drawn
+            // see-through: leaving them out made the page list jump up a row
+            // and a half when the page opened, so the next click hit the page
+            // below the one aimed at (DenisGMD, 12-18: "buttons offset when you
+            // click on jmf trainer"). The version stays where it always is.
+            if (jmfPage)
+                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.f);
+            sidebarName(pal);
             {
                 UseFont f(Font::Small);
                 ImGui::PushStyleColor(ImGuiCol_Text, pal.muted);
                 // The theme's subtitle, then the version.
-                if (themeWords && !themes::active().subtitle.empty())
+                if (!themes::active().subtitle.empty())
                     ImGui::TextWrapped("%s", themes::active().subtitle.c_str());
+                if (jmfPage)
+                    ImGui::PopStyleVar();
                 ImGui::TextUnformatted(MOD_VERSION);
                 ImGui::PopStyleColor();
             }
