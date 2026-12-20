@@ -405,9 +405,11 @@ namespace gucci::ui::pages {
                 // GucciBot (2026-12-20): groups across releases (detectSetupGroups).
                 flag("Across releases",
                      "Also joins a click to the press before it when all that's between them is that player's "
-                     "releases, and Calculate doesn't count those releases itself: cube, ball, UFO and spider, and "
-                     "ship and swing with Ship and swing releases off. With All releases on, nothing joins this way. "
-                     "Off by default because it changes those modes' counts",
+                     "releases Calculate doesn't measure: cube, ball, UFO and spider ones unless All releases is on, "
+                     "ship and swing ones with Ship and swing releases off, robot ones after a non-dash orb with "
+                     "Orb-aware release skip on, and any release on its press's frame. The Search distance then "
+                     "counts from the last of those releases, not from the press. Off by default because it changes "
+                     "those modes' counts",
                      &FW::setupAcrossReleases);
                 flag("Show setup range", "Reports those inputs as the range their setup can produce, \"Can be from 1 "
                                          "to 4\"",

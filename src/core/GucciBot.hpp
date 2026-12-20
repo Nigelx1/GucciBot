@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-20-h (Calculate: in a CBF-recorded macro, a Joint setup sweep repair no longer puts a moved click on the frame of one that stays put, where it would play at the other click's point in the tick)"
+    "2026-12-20-i (Calculate: the Across releases hint now says exactly which releases it joins across, and that the Search distance counts from the last of them)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
