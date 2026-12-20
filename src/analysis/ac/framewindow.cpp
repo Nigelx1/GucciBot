@@ -2314,12 +2314,32 @@ bool FrameWindowAnalyzer::setupCommitFits(
                    ? actions[k].m_frame
                    : m_originalFrames[k];
     };
+    // GucciBot (2026-12-20): nor, in a macro with sub-tick offsets, an
+    // action on the frame of a neighbour where neither the recording nor the
+    // legs had the two together, when both sit off the tick edge at
+    // different points. Playback splits a tick once, at the first offset on
+    // it (processReplayAction), and plays the next input on that tick at that
+    // point, not its own, for the rest of the run and in the saved macro (the
+    // second review, wf_35e1f10a-b8d). Inside the commit that never happens:
+    // there the legs placed both.
+    auto const offsetOf = [&](size_t k) {
+        return k < m_originalOffsets.size() ? m_originalOffsets[k] : 0.0;
+    };
+    auto const newShare = [&](size_t a, size_t b) {
+        return placed(a) == placed(b) &&
+               m_originalFrames[a] != m_originalFrames[b] &&
+               actions[a].m_frame != actions[b].m_frame && offsetOf(a) > 0.0 &&
+               offsetOf(b) > 0.0 && offsetOf(a) != offsetOf(b);
+    };
     for (size_t const k : commit) {
-        if (k > 0 && placed(k - 1) > placed(k) &&
-            m_originalFrames[k - 1] <= m_originalFrames[k])
+        if (k > 0 && ((placed(k - 1) > placed(k) &&
+                       m_originalFrames[k - 1] <= m_originalFrames[k]) ||
+                      newShare(k - 1, k)))
             return false;
-        if (k + 1 < actions.size() && placed(k) > placed(k + 1) &&
-            m_originalFrames[k] <= m_originalFrames[k + 1])
+        if (k + 1 < actions.size() &&
+            ((placed(k) > placed(k + 1) &&
+              m_originalFrames[k] <= m_originalFrames[k + 1]) ||
+             newShare(k, k + 1)))
             return false;
     }
     return true;
@@ -2385,7 +2405,7 @@ void FrameWindowAnalyzer::commitSetupGroup(SetupGroup const& sg) {
         FWLOG(
             "[fw][setup] group {}..{}: committing the closest alignment "
             "(deviation={}) would put an action before one the macro has "
-            "ahead of it; {}",
+            "ahead of it, or a sub-tick input on another's frame; {}",
             sg.first + 1, sg.first + sg.count, closest,
             fits ? fmt::format("taking the closest that doesn't, deviation={} "
                                "({} more tried)",

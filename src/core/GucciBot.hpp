@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-20-g (Calculate: a Joint setup sweep repair keeps a same-tick click in one piece when another button's press sits inside it, instead of moving only part of it)"
+    "2026-12-20-h (Calculate: in a CBF-recorded macro, a Joint setup sweep repair no longer puts a moved click on the frame of one that stays put, where it would play at the other click's point in the tick)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
