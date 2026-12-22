@@ -69,13 +69,40 @@
 
 // GB_WORLD_LAYOUTS: GD 2.2081's Windows memory layout and code addresses,
 // which the World (absense/world: the trigger model) and the pathfinder's
-// physics copies read raw. Windows on GD 2.2081 only: on GD 2.2091 they are
-// still to be found again (docs/PORT_2209_ASSESSMENT.md, section 2B), so the
-// World stays off there as it does on macOS and Android.
+// physics copies read raw. Windows on GD 2.2081 only: GD 2.2091's are known
+// now (GB_WORLD_TABLE below), but the World's logic isn't ported there yet,
+// so it stays off there as it does on macOS and Android.
 #if defined(GEODE_IS_WINDOWS) && !GB_GEODE6
 #define GB_WORLD_LAYOUTS 1
 #else
 #define GB_WORLD_LAYOUTS 0
+#endif
+
+// GB_WORLD_TABLE: which GD's Windows layout the World's tables hold in this
+// build: the constants in absense/world/offsets.hpp and the code sites
+// world/selftest.cpp and world/tierd.cpp check (World::init). 2081 in the
+// GD 2.2081 build; 2091 in the GD 2.2091 build (Windows, Geode 6), whose
+// values were found in the 2.2091 executable and its bindings (GucciBot,
+// lane world2209, 2026-11-23); 0 off Windows. The 2.2091 table is checked
+// against Geode 6's bindings when it compiles, and all 55 of its code sites
+// matched in a running 2.2091 game (2026-12-22), but the World does not run
+// on it yet: GB_WORLD_LAYOUTS (above) stays 0 there, for the reason below.
+#if defined(GEODE_IS_WINDOWS) && GB_GEODE6
+#define GB_WORLD_TABLE 2091
+#elif defined(GEODE_IS_WINDOWS)
+#define GB_WORLD_TABLE 2081
+#else
+#define GB_WORLD_TABLE 0
+#endif
+
+// The 2.2091 table only puts the World's reads and writes in the right
+// places. GD 2.2091 also changed what the World copies: m_parentGroupsDict
+// holds an array of parents per group (world/def.cpp reads one object), and
+// updateTimers' time step, updateTimeWarp and applyTimeWarp (GD's own speed),
+// spawnGroup's spawn-abuse exit and the Progress trigger (id 3663) are new or
+// different. GB_WORLD_LAYOUTS stays 0 there until the World follows them.
+#if GB_WORLD_LAYOUTS && GB_WORLD_TABLE == 2091
+#error "The World's copies of GD's code are still GD 2.2081's: see GB_WORLD_TABLE in core/platform.hpp"
 #endif
 
 // GB_HERE: how the menu names where it is running when a feature works

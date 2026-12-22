@@ -354,8 +354,12 @@ void bumpPlayerFromGJBGL(GJBaseGameLayer* pl, PlayerObject* player,
 // Raw Windows addresses Silicate kept and nothing calls (the collision pass
 // below calls the bound getOrientedBox / updateOrientedBox, which exist on every
 // platform). Off Windows these addresses mean nothing, so they are not even
-// worked out there (GucciBot multiplatform).
-#if GB_WORLD_LAYOUTS
+// worked out there (GucciBot multiplatform). They are not even these functions
+// in GD 2.2081 (0x38a8c0 is inside PlayerObject::updateMove, 0x19e5f0 inside
+// GameObject::objectFromVector; the bindings put PlayerObject::getOrientedBox
+// at 0x3a0650), so the GD 2.2091 build leaves them out (GucciBot, lane
+// world2209).
+#if GB_WORLD_LAYOUTS && GB_WORLD_TABLE == 2081
 static void* g_PlayerObject_getOrientedBox = nullptr;
 static void* g_PlayerObject_updateOrientedBox = nullptr;
 

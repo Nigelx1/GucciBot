@@ -2,6 +2,7 @@
 #include "gjbasegamelayer.hpp"
 
 #include <Geode/Geode.hpp>
+#include "core/geode_compat.hpp" // GB_GEODE6
 
 #include "absense/compat/bot.hpp"
 #include "absense/trajectory/trajectory.hpp"
@@ -73,8 +74,19 @@ float redirectPlayerForce(PlayerObject* player, float force,
 void teleportPlayer(GJBaseGameLayer* pl, TeleportPortalObject* object,
                     PlayerObject* player) {
     if (!player) {
+#if GB_GEODE6
+        // GucciBot (lane world2209, 2026-11-24): the game's own fallback, the
+        // layer's player 1, as teleportPlayer does it (GD 2.2091 0x315f66:
+        // test r8, r8 ; jne ; mov rdi, [rcx + 0xdb8]; GD 2.2081 0x20fdf6 the
+        // same with +0xda0). The pointer trick the 2.2081 file keeps below is
+        // neither: it lands at layer +0x11b1 there and +0x1291 on 2.2091. The
+        // copies' callers pass their own player; only the World's teleport
+        // trigger (world/fire.cpp) could pass a null one.
+        player = pl->m_player1;
+#else
         player = reinterpret_cast<PlayerObject*>(
             reinterpret_cast<uintptr_t>(pl->m_varianceValues.data()) + 0xe5);
+#endif
     }
     player->m_wasTeleported = true;
     // A run's movers far from the copy were left behind: the destination and

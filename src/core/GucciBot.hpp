@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-m (Macro page and Compact Mode: a grayed Save now says what it needs: a recording, a name, or both)"
+    "2026-12-22-n (GD 2.2091: the memory table the trigger model needs there is finished and checked in the game. The model itself stays off there until its trigger logic is updated, so nothing changes for players yet)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

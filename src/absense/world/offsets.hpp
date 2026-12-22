@@ -3,6 +3,14 @@
 // The raw offsets the World reads and writes in GD 2.2081 (Windows), each one
 // checked twice: against the Geode bindings here at compile time, and against
 // the game's own code bytes by World::init at level load (world/selftest.cpp).
+//
+// GucciBot (lane world2209, 2026-11-23): GD 2.2091's values sit next to them,
+// GB_W2091(2.2081 value, 2.2091 value), and the GD 2.2091 build (Windows,
+// Geode 6: core/platform.hpp GB_WORLD_TABLE 2091) takes the second. Each was
+// found in the 2.2091 executable and Geode 6's 2.2091 bindings, and the asserts
+// below check them against those bindings when that build compiles. Every
+// other build, the 2.2081 one included, takes the first, the value it had.
+// The World still runs only on GD 2.2081 (GB_WORLD_LAYOUTS).
 // A field whose binding name says nothing about what the game uses it for
 // (m_unk4C4 is the move marker, m_isDecoration2 the optimized-object flag) is
 // read through the raw accessors below, so the code says what it means; the
@@ -14,19 +22,27 @@
 // not widths; +0x351 and +0x368 are the other way round).
 
 #include <Geode/Geode.hpp>
-#include "core/platform.hpp" // GB_WORLD_LAYOUTS
+#include "core/platform.hpp" // GB_WORLD_LAYOUTS, GB_WORLD_TABLE
 
 #include <cstddef>
 #include <cstdint>
+
+// The 2.2081 value, or GD 2.2091's in the 2.2091 build (undefined again at
+// the end of this file).
+#if GB_WORLD_TABLE == 2091
+#define GB_W2091(v2081, v2091) (v2091)
+#else
+#define GB_W2091(v2081, v2091) (v2081)
+#endif
 
 namespace world::off {
 
 // ------------------------------------------------------------ GJBaseGameLayer
 inline constexpr std::ptrdiff_t kGameState = 0x1a8;
-inline constexpr std::ptrdiff_t kEffectManager = 0x950;
-inline constexpr std::ptrdiff_t kPlayer1 = 0xda0;
-inline constexpr std::ptrdiff_t kPlayer2 = 0xda8;
-inline constexpr std::ptrdiff_t kSpawnObjects = 0xdd0;
+inline constexpr std::ptrdiff_t kEffectManager = GB_W2091(0x950, 0x968);
+inline constexpr std::ptrdiff_t kPlayer1 = GB_W2091(0xda0, 0xdb8);
+inline constexpr std::ptrdiff_t kPlayer2 = GB_W2091(0xda8, 0xdc0);
+inline constexpr std::ptrdiff_t kSpawnObjects = GB_W2091(0xdd0, 0xdf0);
 // m_gameState.m_commandIndex: processCommands 0x239c60 adds 2 per whole step.
 inline constexpr std::ptrdiff_t kCommandIndex = 0x3e0;
 // m_gameState.m_currentProgress: processCommands adds 2 per whole step as well.
@@ -53,41 +69,41 @@ inline constexpr std::ptrdiff_t kCameraPadding = 0x2cc;
 // in the game state, but past the bytes a run's snapshot keeps of it, so the
 // trajectory's PortalState carries it on its own.
 inline constexpr std::ptrdiff_t kDualGroundMode = 0x540;
-inline constexpr std::ptrdiff_t kAreaTransformNode = 0x8c8;    // the rotate step's node chain (world/rotate.cpp (R6))
-inline constexpr std::ptrdiff_t kAreaSkewNode = 0x8d0;
-inline constexpr std::ptrdiff_t kAreaScaleNode = 0x8d8;
-inline constexpr std::ptrdiff_t kParentGroupsDict = 0xf60;     // m_parentGroupsDict: a rotate's centre first
-inline constexpr std::ptrdiff_t kObjectLayer = 0xfe8;          // m_objectLayer: parked by the rotate step
+inline constexpr std::ptrdiff_t kAreaTransformNode = GB_W2091(0x8c8, 0x8e0);    // the rotate step's node chain (world/rotate.cpp (R6))
+inline constexpr std::ptrdiff_t kAreaSkewNode = GB_W2091(0x8d0, 0x8e8);
+inline constexpr std::ptrdiff_t kAreaScaleNode = GB_W2091(0x8d8, 0x8f0);
+inline constexpr std::ptrdiff_t kParentGroupsDict = GB_W2091(0xf60, 0xf80);     // m_parentGroupsDict: a rotate's centre first
+inline constexpr std::ptrdiff_t kObjectLayer = GB_W2091(0xfe8, 0x10c8);          // m_objectLayer: parked by the rotate step
 // GJEffectManager +0x818: a rotate command replaces the older ones of its
 // target this tick (world/rotate.cpp (R3)); no binding names it.
-inline constexpr std::ptrdiff_t kEmRotateReplace = 0x818;
-inline constexpr std::ptrdiff_t kGroups = 0xf18;               // m_groups (vector<CCArray*>, null = empty)
-inline constexpr std::ptrdiff_t kStaticGroups = 0xf30;         // m_staticGroups
-inline constexpr std::ptrdiff_t kOptimizedGroups = 0xf48;      // m_optimizedGroups (decoration only, see step.cpp (e))
-inline constexpr std::ptrdiff_t kObjectsToDeactivate = 0x1030;
-inline constexpr std::ptrdiff_t kSections = 0x3598;            // every object, slot +0x270
-inline constexpr std::ptrdiff_t kCollBuckets = 0x35b0;         // m_nonEffectObjects, slot +0x274
-inline constexpr std::ptrdiff_t kCBBuckets = 0x35c8;           // m_collisionBlockSections (collision blocks 1816)
-inline constexpr std::ptrdiff_t kExtList = 0x35e0;             // m_calcNonEffectObjects (extended collision)
-inline constexpr std::ptrdiff_t kExtCount = 0x35f8;
-inline constexpr std::ptrdiff_t kCBExtList = 0x3600;           // m_calcCollisionBlockObjects
-inline constexpr std::ptrdiff_t kCBExtCount = 0x3618;
-inline constexpr std::ptrdiff_t kSectionCounts = 0x3640;       // m_sectionSizes
-inline constexpr std::ptrdiff_t kCollCounts = 0x3658;          // m_nonEffectObjectsSizes
-inline constexpr std::ptrdiff_t kCBCounts = 0x3670;            // m_collisionBlockSectionSizes
-inline constexpr std::ptrdiff_t kCollDirty = 0x3688;           // m_nonEffectObjectsFlags (a bit per bucket)
+inline constexpr std::ptrdiff_t kEmRotateReplace = GB_W2091(0x818, 0x820);
+inline constexpr std::ptrdiff_t kGroups = GB_W2091(0xf18, 0xf38);               // m_groups (vector<CCArray*>, null = empty)
+inline constexpr std::ptrdiff_t kStaticGroups = GB_W2091(0xf30, 0xf50);         // m_staticGroups
+inline constexpr std::ptrdiff_t kOptimizedGroups = GB_W2091(0xf48, 0xf68);      // m_optimizedGroups (decoration only, see step.cpp (e))
+inline constexpr std::ptrdiff_t kObjectsToDeactivate = GB_W2091(0x1030, 0x1110);
+inline constexpr std::ptrdiff_t kSections = GB_W2091(0x3598, 0x3698);            // every object, slot +0x270
+inline constexpr std::ptrdiff_t kCollBuckets = GB_W2091(0x35b0, 0x36b0);         // m_nonEffectObjects, slot +0x274
+inline constexpr std::ptrdiff_t kCBBuckets = GB_W2091(0x35c8, 0x36c8);           // m_collisionBlockSections (collision blocks 1816)
+inline constexpr std::ptrdiff_t kExtList = GB_W2091(0x35e0, 0x36e0);             // m_calcNonEffectObjects (extended collision)
+inline constexpr std::ptrdiff_t kExtCount = GB_W2091(0x35f8, 0x36f8);
+inline constexpr std::ptrdiff_t kCBExtList = GB_W2091(0x3600, 0x3700);           // m_calcCollisionBlockObjects
+inline constexpr std::ptrdiff_t kCBExtCount = GB_W2091(0x3618, 0x3718);
+inline constexpr std::ptrdiff_t kSectionCounts = GB_W2091(0x3640, 0x3740);       // m_sectionSizes
+inline constexpr std::ptrdiff_t kCollCounts = GB_W2091(0x3658, 0x3758);          // m_nonEffectObjectsSizes
+inline constexpr std::ptrdiff_t kCBCounts = GB_W2091(0x3670, 0x3770);            // m_collisionBlockSectionSizes
+inline constexpr std::ptrdiff_t kCollDirty = GB_W2091(0x3688, 0x3788);           // m_nonEffectObjectsFlags (a bit per bucket)
 // Not a width: addToSection 0x226549 multiplies m_positionX by it, and
 // GJBaseGameLayer::init 0x206fc8 sets both to 0.01f - one section per 100 units.
-inline constexpr std::ptrdiff_t kSectionW = 0x36a0;            // m_sectionXFactor
-inline constexpr std::ptrdiff_t kSectionH = 0x36a4;            // m_sectionYFactor
-inline constexpr std::ptrdiff_t kMovedCount = 0x3724;          // m_movedCount (moveObjects adds the array count)
+inline constexpr std::ptrdiff_t kSectionW = GB_W2091(0x36a0, 0x37a0);            // m_sectionXFactor
+inline constexpr std::ptrdiff_t kSectionH = GB_W2091(0x36a4, 0x37a4);            // m_sectionYFactor
+inline constexpr std::ptrdiff_t kMovedCount = GB_W2091(0x3724, 0x3824);          // m_movedCount (moveObjects adds the array count)
 // The game's operator new (malloc retried through the new handler) and sized
 // operator delete (a jump to free): addToSection 0x2265f7 allocates the
 // section vectors with the first. Image offsets, not fields.
-inline constexpr std::ptrdiff_t kGameNew = 0x4d0770;
-inline constexpr std::ptrdiff_t kGameDelete = 0x4d07ac;
-inline constexpr std::ptrdiff_t kHalfStep = 0x3798;            // the step is one half of a split step (fact (a))
-inline constexpr std::ptrdiff_t kClickBetweenSteps = 0x3799;   // m_clickBetweenSteps (game variable 0177)
+inline constexpr std::ptrdiff_t kGameNew = GB_W2091(0x4d0770, 0x677540);
+inline constexpr std::ptrdiff_t kGameDelete = GB_W2091(0x4d07ac, 0x67757c);
+inline constexpr std::ptrdiff_t kHalfStep = GB_W2091(0x3798, 0x38f0);            // the step is one half of a split step (fact (a))
+inline constexpr std::ptrdiff_t kClickBetweenSteps = GB_W2091(0x3799, 0x38f1);   // m_clickBetweenSteps (game variable 0177)
 
 // ------------------------------------------------------------ GJGameState
 inline constexpr std::ptrdiff_t kStateCommandIndex = 0x238;
@@ -180,19 +196,19 @@ inline constexpr std::ptrdiff_t kOrangePortal = 0x748;         // TeleportPortal
 inline constexpr std::ptrdiff_t kSpawnOnly = 0x741;            // m_isSpawnOnly (the ring's spawn branch, 0x398e84)
 
 // ------------------------------------------------------------ PlayerObject
-inline constexpr std::ptrdiff_t kPlayerDead = 0x9c0;           // m_isDead (handleButton's gate, 0x233aa3)
-inline constexpr std::ptrdiff_t kPlayerSideways = 0x9c3;       // m_isSideways
-inline constexpr std::ptrdiff_t kPlayerPlatformer = 0xb70;     // m_isPlatformer
+inline constexpr std::ptrdiff_t kPlayerDead = GB_W2091(0x9c0, 0x9c8);           // m_isDead (handleButton's gate, 0x233aa3)
+inline constexpr std::ptrdiff_t kPlayerSideways = GB_W2091(0x9c3, 0x9cb);       // m_isSideways
+inline constexpr std::ptrdiff_t kPlayerPlatformer = GB_W2091(0xb70, 0xb78);     // m_isPlatformer
 
 // ------------------------------------------------------------ GJEffectManager
-inline constexpr std::ptrdiff_t kCommands = 0x608;             // m_unkVector560: vector<GroupCommandObject2>
-inline constexpr std::ptrdiff_t kToggleBits = 0x4f8;           // m_unkVector438: vector<bool>
-inline constexpr std::ptrdiff_t kToggleSet = 0x518;            // m_unkMap460: unordered_set<int>
-inline constexpr std::ptrdiff_t kSpawnActions = 0x5a8;         // m_spawnTriggerActions
-inline constexpr std::ptrdiff_t kGroupNodes = 0x790;           // m_unkVector6c0: vector<CCMoveCNode*>
-inline constexpr std::ptrdiff_t kLocalOffsets = 0x7d8;         // m_unkVector708
-inline constexpr std::ptrdiff_t kLockInputs = 0x800;           // m_unk780 .. m_unk794: six floats up to +0x814
-inline constexpr std::ptrdiff_t kLockInputsEnd = 0x818;
+inline constexpr std::ptrdiff_t kCommands = GB_W2091(0x608, 0x610);             // m_unkVector560: vector<GroupCommandObject2>
+inline constexpr std::ptrdiff_t kToggleBits = GB_W2091(0x4f8, 0x500);           // m_unkVector438: vector<bool>
+inline constexpr std::ptrdiff_t kToggleSet = GB_W2091(0x518, 0x520);            // m_unkMap460: unordered_set<int>
+inline constexpr std::ptrdiff_t kSpawnActions = GB_W2091(0x5a8, 0x5b0);         // m_spawnTriggerActions
+inline constexpr std::ptrdiff_t kGroupNodes = GB_W2091(0x790, 0x798);           // m_unkVector6c0: vector<CCMoveCNode*>
+inline constexpr std::ptrdiff_t kLocalOffsets = GB_W2091(0x7d8, 0x7e0);         // m_unkVector708
+inline constexpr std::ptrdiff_t kLockInputs = GB_W2091(0x800, 0x808);           // m_unk780 .. m_unk794: six floats up to +0x814
+inline constexpr std::ptrdiff_t kLockInputsEnd = GB_W2091(0x818, 0x820);
 // What World::captureLive imports (world/capture.cpp). Several binding names
 // carry an older offset in their name (m_unkVector1e0 is at +0x1f0); the
 // asserts below pin each name to the place the game's code reads.
@@ -209,11 +225,11 @@ inline constexpr std::ptrdiff_t kItems = 0x330;                // m_itemCountMap
 // updateCountForItem 0x2625bb: the persistent copy at +0x370.
 inline constexpr std::ptrdiff_t kPersistentItems = 0x370;      // m_persistentItemCountMap
 // timeForItem 0x263949 / updateTimers 0x263384: TimerItem nodes, m_time at node +0x20.
-inline constexpr std::ptrdiff_t kTimers = 0x470;               // m_timerItemMap
+inline constexpr std::ptrdiff_t kTimers = GB_W2091(0x470, 0x478);               // m_timerItemMap
 // updateTimers 0x2635cc: the timer's listeners by item id, 0x38-byte entries.
-inline constexpr std::ptrdiff_t kTimerListeners = 0x4b0;       // m_unkMap3f8
+inline constexpr std::ptrdiff_t kTimerListeners = GB_W2091(0x4b0, 0x4b8);       // m_unkMap3f8
 // storeTriggeredID 0x262003: set<pair<int, int>>.
-inline constexpr std::ptrdiff_t kTriggeredIds = 0x558;         // m_unkMap498
+inline constexpr std::ptrdiff_t kTriggeredIds = GB_W2091(0x558, 0x560);         // m_unkMap498
 
 // ------------------------------------------------------------ GroupCommandObject2
 inline constexpr std::size_t kCommandSize = 0x208;
@@ -245,12 +261,12 @@ inline constexpr std::ptrdiff_t kCmdAlreadyUpdated = 0x1b0;
 // createKeyframeCommand 0x25ce05 5.
 // GroupCommandObject2::reset 0x25770c: mov eax, [rip + 0x462a5e] -> the
 // game's global counter of command uids (an image offset, not a field).
-inline constexpr std::ptrdiff_t kCommandUidCounter = 0x6ba170;
+inline constexpr std::ptrdiff_t kCommandUidCounter = GB_W2091(0x6ba170, 0x8fe47c);
 // The game's own random generator (an image offset as well), inlined wherever
 // it is used: the random triggers 0x4a7225 / 0x4b423c and a spawn trigger's
 // delay spread 0x4b9231 take seed = seed * 0x343fd + 0x269ec3 in 64 bits and
 // keep the 15 bits above the low word.
-inline constexpr std::ptrdiff_t kRandomState = 0x6c2e90;
+inline constexpr std::ptrdiff_t kRandomState = GB_W2091(0x6c2e90, 0x90bf68);
 inline constexpr int kCmdMove = 0;
 inline constexpr int kCmdRotate = 1;
 inline constexpr int kCmdFollow = 2;
@@ -291,7 +307,7 @@ inline constexpr std::ptrdiff_t kDynamicRotates = 0x748;       // (0x22e2ae)
 // processCreateObjectsFromSetup 0x3ad7a1 sets it to 1.0 right before
 // setupHasCompleted, which runs optimizeMoveGroups (0x3a672f): the group
 // arrays only hold their final static / optimized split from then on.
-inline constexpr std::ptrdiff_t kLoadingProgress = 0x31f4;     // m_loadingProgress
+inline constexpr std::ptrdiff_t kLoadingProgress = GB_W2091(0x31f4, 0x32e4);     // m_loadingProgress
 
 // ------------------------------------------------------------ EffectGameObject (continued)
 // triggerMoveCommand 0x21ea40 reads the move's settings from these.
@@ -357,17 +373,17 @@ inline constexpr std::ptrdiff_t kUnlinkedDual = 0x860;
 // level's attempt count, and the time it has been running - another sum of
 // dt / timeWarp, which update 0x237edd stops once the level has ended or the
 // player has died. Neither has a binding name that says so.
-inline constexpr std::ptrdiff_t kAttemptCount = 0x3084;
-inline constexpr std::ptrdiff_t kLevelTime = 0x3560;
+inline constexpr std::ptrdiff_t kAttemptCount = GB_W2091(0x3084, 0x3164);
+inline constexpr std::ptrdiff_t kLevelTime = GB_W2091(0x3560, 0x3660);
 // activatePlayerControlTrigger 0x2176a0-0x2176d8: what the stop-rotation and
 // stop-slide options clear on a player. The word at +0x728 is two flags.
-inline constexpr std::ptrdiff_t kPlayerRotateSpeed = 0x720;       // m_rotationSpeed
-inline constexpr std::ptrdiff_t kPlayerRotating = 0x728;          // m_isRotating, m_isBallRotating2 (+0x729)
-inline constexpr std::ptrdiff_t kPlayerBallRotating = 0x668;      // m_isBallRotating
-inline constexpr std::ptrdiff_t kPlayerAccelerating = 0x952;      // m_isAccelerating
-inline constexpr std::ptrdiff_t kPlayerAffectedByForces = 0xb94;  // m_affectedByForces
-inline constexpr std::ptrdiff_t kPlayerControlsDisabled = 0xa2b;  // m_controlsDisabled (pushButton 0x397f7a)
-inline constexpr std::ptrdiff_t kPlayerInputsLocked = 0xbc8;      // m_inputsLocked
+inline constexpr std::ptrdiff_t kPlayerRotateSpeed = GB_W2091(0x720, 0x728);       // m_rotationSpeed
+inline constexpr std::ptrdiff_t kPlayerRotating = GB_W2091(0x728, 0x730);          // m_isRotating, m_isBallRotating2 (+0x729)
+inline constexpr std::ptrdiff_t kPlayerBallRotating = GB_W2091(0x668, 0x670);      // m_isBallRotating
+inline constexpr std::ptrdiff_t kPlayerAccelerating = GB_W2091(0x952, 0x95a);      // m_isAccelerating
+inline constexpr std::ptrdiff_t kPlayerAffectedByForces = GB_W2091(0xb94, 0xb9c);  // m_affectedByForces
+inline constexpr std::ptrdiff_t kPlayerControlsDisabled = GB_W2091(0xa2b, 0xa33);  // m_controlsDisabled (pushButton 0x397f7a)
+inline constexpr std::ptrdiff_t kPlayerInputsLocked = GB_W2091(0xbc8, 0xbd0);      // m_inputsLocked
 
 // ------------------------------------------------------------ raw access
 // A field at a raw offset of an object of the game. The offsets are the
@@ -446,7 +462,9 @@ namespace world::off::detail {
 inline constexpr std::ptrdiff_t kGs = offsetof(GJBaseGameLayer, m_gameState);
 }
 
-#if GB_WORLD_LAYOUTS // Windows layouts only (core/platform.hpp)
+// Both Windows tables (core/platform.hpp GB_WORLD_TABLE): GD 2.2081's against
+// its bindings, GD 2.2091's against Geode 6's.
+#if GB_WORLD_TABLE
 static_assert(offsetof(GJBaseGameLayer, m_gameState) == world::off::kGameState);
 static_assert(offsetof(GJBaseGameLayer, m_effectManager) == world::off::kEffectManager);
 static_assert(offsetof(GJBaseGameLayer, m_player1) == world::off::kPlayer1);
@@ -666,9 +684,15 @@ static_assert(world::off::detail::kGs + offsetof(GJGameState, m_timeWarp) == wor
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_queuedTimeWarp) == world::off::kQueuedTimeWarp);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_timeWarpRelated) == world::off::kAppliedTimeWarp);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_timeModRelated2) == world::off::kParkedSpeedFlag);
+#if GB_WORLD_TABLE == 2091
+// Geode 6's 2.2091 bindings name the two event maps for what they hold.
+static_assert(world::off::detail::kGs + offsetof(GJGameState, m_gameEventTriggers) == world::off::kEventListeners);
+static_assert(world::off::detail::kGs + offsetof(GJGameState, m_gameEventCounts) == world::off::kEventStamps);
+#else
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_unkMapPairGJGameEventIntVectorEventTriggerInstance) ==
               world::off::kEventListeners);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_unkMapPairGJGameEventIntInt) == world::off::kEventStamps);
+#endif
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_moveEffectInstances) == world::off::kAreaMoves);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_rotateEffectInstances) == world::off::kAreaRotates);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_scaleEffectInstances) == world::off::kAreaScales);
@@ -765,7 +789,7 @@ static_assert(offsetof(PlayerObject, m_affectedByForces) == world::off::kPlayerA
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_unkBool31) == world::off::kUnlinkedDual);
 // activatePlayerControlTrigger 0x2175a4 asks the layer whether the level is a
 // platformer before it releases the movement buttons.
-static_assert(offsetof(GJBaseGameLayer, m_isPlatformer) == 0x309e);
+static_assert(offsetof(GJBaseGameLayer, m_isPlatformer) == GB_W2091(0x309e, 0x317e));
 // getItemValue 0x234203: item mode 3 is the level's points, which the item
 // edit trigger's target mode 3 writes (+0x864, with the flag at +0x868).
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_points) == 0x864);
@@ -776,6 +800,14 @@ static_assert(offsetof(EffectGameObject, m_timeWarpTimeMod) == 0x6f4);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_timeWarp) == 0x330);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_queuedTimeWarp) == 0x334);
 static_assert(world::off::detail::kGs + offsetof(GJGameState, m_timeWarpRelated) == 0x338);
+// Constants found in the code, pinned here to the members the bindings name
+// too (GucciBot, lane world2209): update's half-step flag (0x238081; 2.2091
+// 0x340d66) and what getItemValue reads for item modes 5 and 4 (0x2341e5;
+// 2.2091 0x33ced5).
+static_assert(offsetof(GJBaseGameLayer, m_isBetweenSteps) == world::off::kHalfStep);
+static_assert(offsetof(GJBaseGameLayer, m_isBetweenSteps) + 1 == world::off::kClickBetweenSteps);
+static_assert(offsetof(GJBaseGameLayer, m_attempts) == world::off::kAttemptCount);
+static_assert(offsetof(GJBaseGameLayer, m_timePlayed) == world::off::kLevelTime);
 #endif
 
 #if !GB_WORLD_LAYOUTS
@@ -804,3 +836,5 @@ static_assert(sizeof(GJGameState::m_dualRelated) == sizeof(uint32_t));
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #endif
+
+#undef GB_W2091

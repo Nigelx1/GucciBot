@@ -36,7 +36,7 @@
 //      leaves set only make the renderer recompute the same transform.
 
 #include "absense/world/materialize.hpp"
-#include "core/platform.hpp" // GB_WORLD_LAYOUTS
+#include "core/platform.hpp" // GB_WORLD_LAYOUTS, GB_WORLD_TABLE
 
 #include <optional>
 
@@ -71,9 +71,12 @@
 
 namespace world {
 
-#if GB_WORLD_LAYOUTS // Windows layouts only (core/platform.hpp)
+// Both Windows tables (core/platform.hpp GB_WORLD_TABLE): OBB2D is laid out
+// the same in GD 2.2091's bindings (GucciBot, lane world2209).
+#if GB_WORLD_TABLE
 static_assert(sizeof(RawVec) == sizeof(gd::vector<int>));
-// addToSection 0x226bb4 allocates 0x20 bytes for a column's flags.
+// addToSection 0x226bb4 allocates 0x20 bytes for a column's flags (GD 2.2091:
+// 0x32f840, mov ecx, 0x20 ; call operator new).
 static_assert(sizeof(RawBits) == 0x20 && sizeof(std::vector<bool>) == 0x20);
 static_assert(offsetof(OBB2D, m_center) + sizeof(cocos2d::CCPoint) - offsetof(OBB2D, m_corners) == 0x78);
 #endif

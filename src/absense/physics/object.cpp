@@ -22,8 +22,11 @@ void* hasBeenActivatedByPlayerOrig = nullptr;
 
 // A raw Windows address nothing calls any more (see the commented-out call
 // below; the check is done on the object's own fields). Off Windows it means
-// nothing, so it is not worked out there (GucciBot multiplatform).
-#if GB_WORLD_LAYOUTS
+// nothing, so it is not worked out there (GucciBot multiplatform). It is not
+// this function in GD 2.2081 either (the bindings put
+// EnhancedGameObject::hasBeenActivatedByPlayer at 0x1a4af0), so the GD 2.2091
+// build leaves it out (GucciBot, lane world2209).
+#if GB_WORLD_LAYOUTS && GB_WORLD_TABLE == 2081
 $execute {
     hasBeenActivatedByPlayerOrig =
         reinterpret_cast<void*>(geode::base::get() + 0x1a1b70);

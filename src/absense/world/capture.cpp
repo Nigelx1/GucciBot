@@ -107,7 +107,9 @@ namespace world {
     X(interpRelatedTrue, m_someInterpValue2RelatedTrue)       \
     X(unk204, m_unkInt204)
 
-#if GB_WORLD_LAYOUTS // Windows layouts only (core/platform.hpp)
+// Both Windows tables (core/platform.hpp GB_WORLD_TABLE): GroupCommandObject2
+// is laid out the same in GD 2.2091's bindings (GucciBot, lane world2209).
+#if GB_WORLD_TABLE
 #define WORLD_CMD_OFFSET(field, member) \
     static_assert(offsetof(WCmd, field) == offsetof(GroupCommandObject2, member), "WCmd." #field);
 WORLD_CMD_FIELDS(WORLD_CMD_OFFSET)

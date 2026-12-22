@@ -135,7 +135,7 @@
 //     (world/step.cpp).
 
 #include <Geode/Geode.hpp>
-#include "core/platform.hpp" // GB_WORLD_LAYOUTS
+#include "core/platform.hpp" // GB_WORLD_LAYOUTS, GB_WORLD_TABLE
 
 #include <algorithm>
 #include <cstdint>
@@ -175,6 +175,26 @@ static_assert(offsetof(GJBaseGameLayer, m_processedAreaObjectsCount) == 0xee8);
 static_assert(offsetof(GJBaseGameLayer, m_targetGroupsArray) == 0xf78);
 static_assert(offsetof(EffectGameObject, m_animationID) == 0x684);
 static_assert(offsetof(EffectGameObject, m_targetGroupID) == 0x5c8);
+#elif GB_WORLD_TABLE == 2091
+// GD 2.2091 (GucciBot, lane world2209): the instances are laid out as before;
+// the layer's arrays moved with the fields before them.
+static_assert(sizeof(EnterEffectInstance) == off::kAreaInstanceSize);
+static_assert(offsetof(EnterEffectInstance, m_gameObject) == 0xa0);
+static_assert(offsetof(EnterEffectInstance, m_targetID) == 0xac);
+static_assert(offsetof(EnterEffectInstance, m_centerID) == 0xb0);
+static_assert(offsetof(EnterEffectInstance, m_paused) == 0xbc);
+static_assert(offsetof(EnterEffectInstance, m_targetGroupIndex) == 0xc0);
+static_assert(offsetof(EnterEffectInstance, m_controlID) == 0xe0);
+static_assert(sizeof(AdvancedFollowInstance) == off::kAdvancedFollowSize);
+static_assert(offsetof(AdvancedFollowInstance, m_gameObject) == 0x00);
+static_assert(offsetof(AdvancedFollowInstance, m_group) == 0x08);
+static_assert(offsetof(GJBaseGameLayer, m_areaObjects) == 0xe48);
+static_assert(offsetof(GJBaseGameLayer, m_processedAreaObjects) == 0xe60);
+static_assert(offsetof(GJBaseGameLayer, m_areaObjectsCount) == 0xf04);
+static_assert(offsetof(GJBaseGameLayer, m_processedAreaObjectsCount) == 0xf08);
+static_assert(offsetof(GJBaseGameLayer, m_targetGroupsArray) == 0x1058);
+static_assert(offsetof(EffectGameObject, m_animationID) == 0x684);
+static_assert(offsetof(EffectGameObject, m_targetGroupID) == 0x5c8);
 #endif
 
 namespace {
@@ -186,6 +206,50 @@ namespace {
 // exactly how the World behaved until now, and turning it off would put every
 // run back on MovingObjects, which is worse.)
 
+#if GB_WORLD_TABLE == 2091
+// GD 2.2091 (GucciBot, lane world2209, 2026-11-23): the same checks at the
+// places 2.2091's code reads or writes the same fields. Each 2.2081 function
+// was matched to its 2.2091 one by the bindings' addresses and the instructions
+// found in it, by their bytes or their shape (the offsets moved with the
+// fields), or by hand where the code changed (each one's evidence is in the
+// private notes, WORLD_2209_OFFSETS.md). None holds a relocation, splits an instruction or touches a
+// patch or midhook the 2.2091 file places (core/gd_addresses.hpp).
+// processAreaEffects 0x331781: mov eax, [r15+0xc0] ; test ; jle ; mov rcx, [rdi+0x1058]
+const uint8_t kAreaTempGroup[] = {0x41, 0x8b, 0x87, 0xc0, 0x00, 0x00, 0x00, 0x85, 0xc0, 0x7e, 0x1b, 0x48, 0x8b, 0x8f,
+                                  0x58, 0x10, 0x00, 0x00};
+// processAreaEffects 0x3317a7: mov eax, [r15+0xac] ; clamp to 0..9999 ; mov rax, [rdi+0xf38]
+const uint8_t kAreaTargetGroup[] = {0x41, 0x8b, 0x87, 0xac, 0x00, 0x00, 0x00, 0xb9, 0x0f, 0x27, 0x00, 0x00, 0x3b,
+                                    0xc1, 0x0f, 0x4f, 0xc1, 0x85, 0xc0, 0x41, 0x0f, 0x48, 0xc5, 0x8b, 0xd8, 0x48,
+                                    0x8b, 0x87, 0x38, 0x0f, 0x00, 0x00, 0x4c, 0x8b, 0x2c, 0xd8};
+// addAreaEffect 0x33014c: the instance's +0xac / +0xb0 against the trigger's m_targetGroupID (+0x5c8) and
+// m_centerGroupID (+0x5cc)
+const uint8_t kAreaInstanceKey[] = {0x8b, 0x87, 0xc8, 0x05, 0x00, 0x00, 0x39, 0x81, 0xac, 0x00, 0x00, 0x00, 0x75,
+                                    0x1c, 0x8b, 0x87, 0xcc, 0x05, 0x00, 0x00, 0x39, 0x81, 0xb0, 0x00, 0x00, 0x00,
+                                    0x75, 0x0e};
+// processAreaActions 0x331cc0: mov rax, [rbx+0xe60] ; mov rdi, [r14+rax] ; mov eax, [rbx+0x3e0] (2.2091 loads the
+// list in the loop; its count +0xf08 is compared at 0x331ca0)
+const uint8_t kAreaProcessedList[] = {0x48, 0x8b, 0x83, 0x60, 0x0e, 0x00, 0x00, 0x49, 0x8b, 0x3c, 0x06, 0x8b, 0x83,
+                                      0xe0, 0x03, 0x00, 0x00};
+// processAreaActions 0x331d3d: mov eax, [rbx+0xf04] ; lea rdi, [rbx+0xf08]
+const uint8_t kAreaCounts[] = {0x8b, 0x83, 0x04, 0x0f, 0x00, 0x00, 0x48, 0x8d, 0xbb, 0x08, 0x0f, 0x00, 0x00};
+// processAreaActions 0x331d60: mov rax, [rbx+0xe48] ; mov rdx, [r14+rax]
+const uint8_t kAreaList[] = {0x48, 0x8b, 0x83, 0x48, 0x0e, 0x00, 0x00, 0x49, 0x8b, 0x14, 0x06};
+// processAdvancedFollowAction 0x338005: mov rcx, [r15+0x1058] ; lea edx, [r13-1] ; add edx, r14d
+const uint8_t kFollowTempGroup[] = {0x49, 0x8b, 0x8f, 0x58, 0x10, 0x00, 0x00, 0x41, 0x8d, 0x55, 0xff, 0x41, 0x03, 0xd6};
+// processAdvancedFollowAction 0x33801e: mov eax, [rsi+8] ; clamp ; mov rax, [r15+0xf38]
+const uint8_t kFollowGroup[] = {0x8b, 0x46, 0x08, 0x3b, 0xc1, 0x0f, 0x4f, 0xc1, 0x85, 0xc0, 0x0f, 0x48, 0xc3, 0x8b,
+                                0xf0, 0x49, 0x8b, 0x87, 0x38, 0x0f, 0x00, 0x00};
+// the dynamic action a trigger makes 0x337750: mov rcx, [rbx+0x1058] ; lea edx, [r15+rdi]
+const uint8_t kDynamicTempGroup[] = {0x48, 0x8b, 0x8b, 0x58, 0x10, 0x00, 0x00, 0x41, 0x8d, 0x14, 0x3f};
+// playKeyframeAnimation 0x31f29d: mov edx, [rdx+0x684] ; call getGroup 0x32bf10
+const uint8_t kKeyframeGroup[] = {0x8b, 0x92, 0x84, 0x06, 0x00, 0x00, 0xe8, 0x68, 0xcc, 0x00, 0x00};
+// playKeyframeAnimation 0x31f35c: cmp dword [rsi+0x40c], 0xbd8 ; jne ; mov edx, [rsi+0x750]
+const uint8_t kKeyframeObject[] = {0x81, 0xbe, 0x0c, 0x04, 0x00, 0x00, 0xd8, 0x0b, 0x00, 0x00, 0x0f, 0x85, 0x58, 0x01,
+                                   0x00, 0x00, 0x8b, 0x96, 0x50, 0x07, 0x00, 0x00};
+// playKeyframeAnimation 0x31f418: mov edx, [rbx+0x5c8] ; test ; jnz ; mov edx, [rsi+0x5c8]
+const uint8_t kKeyframeTarget[] = {0x8b, 0x93, 0xc8, 0x05, 0x00, 0x00, 0x85, 0xd2, 0x75, 0x06, 0x8b, 0x96, 0xc8, 0x05,
+                                   0x00, 0x00};
+#else
 // processAreaEffects 0x228b45: mov eax, [r15+0xc0] ; test ; jle ; mov rcx, [rdi+0xf78]
 const uint8_t kAreaTempGroup[] = {0x41, 0x8b, 0x87, 0xc0, 0x00, 0x00, 0x00, 0x85, 0xc0,
                                   0x7e, 0x1b, 0x48, 0x8b, 0x8f, 0x78, 0x0f, 0x00, 0x00};
@@ -221,6 +285,7 @@ const uint8_t kKeyframeObject[] = {0x81, 0xbe, 0x0c, 0x04, 0x00, 0x00, 0xd8, 0x0
 // playKeyframeAnimation 0x217d4e: mov edx, [rbx+0x5c8] ; test ; jnz ; mov edx, [rsi+0x5c8]
 const uint8_t kKeyframeTarget[] = {0x8b, 0x93, 0xc8, 0x05, 0x00, 0x00, 0x85, 0xd2,
                                    0x75, 0x06, 0x8b, 0x96, 0xc8, 0x05, 0x00, 0x00};
+#endif
 
 struct Site {
     uintptr_t rva;
@@ -230,6 +295,22 @@ struct Site {
 };
 
 #define TIER_SITE(rva, bytes, what) Site{rva, bytes, sizeof(bytes), what}
+#if GB_WORLD_TABLE == 2091
+const Site kSites[] = {
+    TIER_SITE(0x331781, kAreaTempGroup, "processAreaEffects target group index +0xc0"),
+    TIER_SITE(0x3317a7, kAreaTargetGroup, "processAreaEffects target group +0xac"),
+    TIER_SITE(0x33014c, kAreaInstanceKey, "addAreaEffect instance target / centre"),
+    TIER_SITE(0x331cc0, kAreaProcessedList, "processAreaActions processed list +0xe60"),
+    TIER_SITE(0x331d3d, kAreaCounts, "processAreaActions counts +0xf04 / +0xf08"),
+    TIER_SITE(0x331d60, kAreaList, "processAreaActions list +0xe48"),
+    TIER_SITE(0x338005, kFollowTempGroup, "processAdvancedFollowAction group array +0x1058"),
+    TIER_SITE(0x33801e, kFollowGroup, "processAdvancedFollowAction group +0x08"),
+    TIER_SITE(0x337750, kDynamicTempGroup, "dynamic action group array +0x1058"),
+    TIER_SITE(0x31f29d, kKeyframeGroup, "playKeyframeAnimation animation group +0x684"),
+    TIER_SITE(0x31f35c, kKeyframeObject, "playKeyframeAnimation keyframe object 3032"),
+    TIER_SITE(0x31f418, kKeyframeTarget, "playKeyframeAnimation target group +0x5c8"),
+};
+#else
 const Site kSites[] = {
     TIER_SITE(0x228b45, kAreaTempGroup, "processAreaEffects target group index +0xc0"),
     TIER_SITE(0x228b6b, kAreaTargetGroup, "processAreaEffects target group +0xac"),
@@ -244,6 +325,7 @@ const Site kSites[] = {
     TIER_SITE(0x217c6c, kKeyframeObject, "playKeyframeAnimation keyframe object 3032"),
     TIER_SITE(0x217d4e, kKeyframeTarget, "playKeyframeAnimation target group +0x5c8"),
 };
+#endif
 #undef TIER_SITE
 
 // The game's code does not change while it runs: checked once per process, and
