@@ -19,6 +19,9 @@ namespace gucci::ui::pages {
     // Assistant Access's theme_import_file, test launches only)
     void themesImportFile(const std::string& path);
     void clickSounds();  // pages/clicksounds.cpp
+    // ... as if its Import a .zip had brought this file back (UTF-8 path;
+    // Assistant Access's clickpack_import_file, test launches only)
+    void clickSoundsImportFile(std::string const& path);
     void editor();       // pages/editor.cpp: Frame Editor (timeline of the loaded macro's inputs)
     bool editorKeysLive();  // ... its shortcuts were listening at its last draw (Assistant Access: gucci_layout)
     // ... a key from the game's keyboard (hacks/keybinds.cpp), with Ctrl held

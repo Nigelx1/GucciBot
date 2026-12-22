@@ -585,6 +585,20 @@ namespace gucci::testset {
                                      clicks::refresh();  // the sounds of the pack now in use
                                  }});
                 }
+                // Import a .zip with this file, as if the picker had brought it
+                // back (a test can't use the system's dialog). Taken at the
+                // Click sounds page's next draw. What it unpacks stays in the
+                // clickpacks folder: the test deletes it.
+                v.push_back({"clickpack_import_file", "text", Store::Memory, [] { return matjson::Value(""); },
+                             [](matjson::Value const& val, bool restoring) {
+                                 if (restoring)
+                                     return;
+                                 if (!safemode::testLaunch())
+                                     throw ToolError("clickpack_import_file: only in a test launch (GUCCIBOT_FORCE_SAFE_MODE)");
+                                 if (!val.isString() || val.asString().unwrap().empty())
+                                     throw ToolError("clickpack_import_file: give a file's full path");
+                                 gucci::ui::pages::clickSoundsImportFile(val.asString().unwrap());
+                             }});
 
                 // The Trainer (Any macro), its saved settings read first.
                 auto tr = [] {

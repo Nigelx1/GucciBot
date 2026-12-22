@@ -401,6 +401,18 @@ namespace gucci::bundle {
 
     bool readZip(std::span<uint8_t const> bytes, std::vector<Entry>& out, std::string& error) {
         out.clear();
+        return readZip(
+            bytes, Limits{}, [](std::string const&) { return true; },
+            [&](Entry&& e, std::string&) {
+                out.push_back(std::move(e));
+                return true;
+            },
+            error);
+    }
+
+    bool readZip(std::span<uint8_t const> bytes, Limits const& limits,
+                 std::function<bool(std::string const& name)> const& wanted,
+                 std::function<bool(Entry&& entry, std::string& error)> const& take, std::string& error) {
         size_t const size = bytes.size();
         uint8_t const* p = bytes.data();
         if (size < 22) {
@@ -430,7 +442,7 @@ namespace gucci::bundle {
             error = "it's a zip64 file, which can't be read here";
             return false;
         }
-        if (count > kMaxEntries) {
+        if (count > limits.entries) {
             error = "it has too many files in it";
             return false;
         }
@@ -467,6 +479,8 @@ namespace gucci::bundle {
             }
             it.name.assign(reinterpret_cast<char const*>(p + at + 46), nameLen);
             at += 46 + nameLen + extraLen + commentLen;
+            if (!wanted(it.name))
+                continue;
             if (flags & 0x0001) {
                 error = "it's password protected";
                 return false;
@@ -479,7 +493,7 @@ namespace gucci::bundle {
                 error = "it's damaged (" + it.name + ")";
                 return false;
             }
-            if (it.usize > kMaxEntry || (total += it.usize) > kMaxTotal) {
+            if (it.usize > limits.entry || (total += it.usize) > limits.total) {
                 error = "it's too big to unpack";
                 return false;
             }
@@ -512,7 +526,8 @@ namespace gucci::bundle {
                 error = "it's damaged (" + it.name + " fails its check)";
                 return false;
             }
-            out.push_back(std::move(e));
+            if (!take(std::move(e), error))
+                return false;
         }
         return true;
     }

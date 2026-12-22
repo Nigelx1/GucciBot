@@ -3,16 +3,18 @@
 // alone. The sounds themselves are audio/clicks.*.
 
 #include "ui/pages.hpp"
-#if GEODE_COMP_GD_VERSION >= 22090
-#include "core/geode_compat.hpp" // openFolder on Geode 6
-#endif
+#include "core/geode_compat.hpp" // openFolder on Geode 6, stdPath
 
 #include "audio/clicks.hpp"
 #include "ui/kit.hpp"
+#include "ui/search.hpp"
 
 #include <Geode/Geode.hpp>
+#include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -81,11 +83,117 @@ namespace gucci::ui::pages {
                           Tone::Warn);
         }
 
+        // ------------------------------------------------------------ packs from a .zip
+        //
+        // Import a .zip, by the theme page's picker rules (pages/themes.cpp:
+        // file::pick is awaited only in an arc coroutine; what it brings back
+        // is taken at the page's next draw).
+
+        struct PickedZip {
+            bool ready = false;
+            std::optional<std::filesystem::path> path;  // nullopt: the dialog was cancelled
+            std::string error;
+        };
+        PickedZip s_pickedZip;
+        bool s_zipPicking = false;
+        // What the last import did, under the buttons.
+        std::string s_zipNote;
+        Tone s_zipTone = Tone::Muted;
+
+        arc::Future<int> pickZipTask() {
+            namespace gfile = geode::utils::file;
+            gfile::FilePickOptions options;
+            options.filters.push_back({"Click pack", {"*.zip"}});
+            gfile::PickResult result = co_await gfile::pick(gfile::PickMode::OpenFile, std::move(options));
+            PickedZip got;
+            got.ready = true;
+            if (result.isOk())
+                got.path = gucci::stdPath(std::move(result).unwrap());
+            else
+                got.error = std::move(result).unwrapErr();
+            geode::queueInMainThread([got = std::move(got)]() mutable {
+                s_pickedZip = std::move(got);
+                s_zipPicking = false;
+            });
+            co_return 0;
+        }
+
+        void say(clicks::Imported const& got, char const* where) {
+            bool const ok = got.problem.empty();
+            if (!s_zipNote.empty())
+                s_zipNote += "\n";
+            else
+                s_zipTone = Tone::Good;
+            if (!ok)
+                s_zipTone = Tone::Bad;
+            s_zipNote += ok ? fmt::format("Unpacked {}: {}. {}", got.file, counted(got.sounds, "sound"), where)
+                            : fmt::format("{} {}.", got.file, got.problem);
+            if (ok && got.leftOut > 0)
+                s_zipNote += fmt::format(" {} elsewhere in the .zip {} left out.", counted(got.leftOut, "sound"),
+                                         got.leftOut == 1 ? "was" : "were");
+        }
+
+        // A .zip the picker brought back: unpacked, and the chosen pack.
+        bool takePickedZip() {
+            if (!s_pickedZip.ready)
+                return false;
+            PickedZip const got = std::move(s_pickedZip);
+            s_pickedZip = PickedZip{};
+            s_zipNote.clear();
+            if (!got.error.empty()) {
+#if defined(GEODE_IS_ANDROID)
+                // Android's picker says the same when it was only cancelled.
+                s_zipNote = fmt::format("No file came back from the picker ({}). If you chose one, put it in the "
+                                        "clickpacks folder and press Refresh.",
+                                        got.error);
+#else
+                s_zipNote = fmt::format("The file picker failed: {}. You can put the .zip in the clickpacks folder "
+                                        "and press Refresh.",
+                                        got.error);
+#endif
+                s_zipTone = Tone::Bad;
+                return false;
+            }
+            if (!got.path)
+                return false;
+            auto const done = clicks::importZip(*got.path);
+            auto& s = clicks::settings();
+            say(done, s.enabled ? "It's your pack now." : "It's your pack once Click sounds are on.");
+            if (!done.problem.empty())
+                return false;
+            s.pack = done.name;
+            if (s.enabled)
+                clicks::playClick(false);  // hear it, as when it's picked from the list
+            return true;
+        }
+
+        void lookAgain() {
+            s_zipNote.clear();
+            for (auto const& done : clicks::importDropped())
+                say(done, "It's in the Pack list.");
+            clicks::refresh();
+        }
+
     } // namespace
+
+    void clickSoundsImportFile(std::string const& path) {
+        s_pickedZip = PickedZip{true, std::filesystem::path(std::u8string(path.begin(), path.end())), {}};
+    }
 
     void clickSounds() {
         auto& s = clicks::settings();
         bool dirty = false;
+        // Not in the search's hidden pass over the page: these write files.
+        if (!search::indexing()) {
+            // A .zip put in the folder before the game was started.
+            static bool s_looked = false;
+            if (!s_looked) {
+                s_looked = true;
+                for (auto const& done : clicks::importDropped())
+                    say(done, "It's in the Pack list.");
+            }
+            dirty |= takePickedZip();
+        }
 
         kit::BeginCard("Click sounds", "A click when jump is pressed, a release when it is let go.");
         // The Demonlist's allowed-mods sheet: "Click sounds are not acceptable
@@ -146,22 +254,29 @@ namespace gucci::ui::pages {
         dirty |= flipped;
         kit::EndCard();
 
-        kit::BeginCard("Your own packs", "Put a pack's folder in the clickpacks folder, then press Refresh.");
+        kit::BeginCard("Your own packs", "Import a pack's .zip, or put its folder or .zip in the clickpacks folder and "
+                                         "press Refresh.");
         kit::Paragraph("A pack is a folder holding up to four folders of sounds: clicks, releases, softClicks "
                        "and softReleases (WAV, MP3, OGG, FLAC or AIFF). Only clicks is needed, and its sounds "
                        "can also sit loose in the pack's own folder. A pack with player1 and player2 folders "
                        "gives each player their own sounds. Packs made for other bots usually work as they are.");
         kit::RowBegin("", nullptr);
-        ImGuiStyle const& style = ImGui::GetStyle();
-        bool const oneLine = ImGui::CalcTextSize("Open the clickpacks folder").x + ImGui::CalcTextSize("Refresh").x +
-                                 style.FramePadding.x * 4.f + style.ItemSpacing.x <=
-                             kit::Avail();
+        ImGui::BeginDisabled(s_zipPicking);
+        if (kit::Button(s_zipPicking ? "Choosing..." : "Import a .zip", Tone::Accent)) {
+            s_zipPicking = true;
+            // The handle is a temporary: dropping it detaches the task.
+            (void)geode::async::runtime().spawn(pickZipTask());
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (kit::Button("Refresh"))
+            lookAgain();
+        kit::RowEnd();
+        if (!s_zipNote.empty())
+            kit::Note(s_zipNote.c_str(), s_zipTone);
+        kit::RowBegin("", nullptr);
         if (kit::Button("Open the clickpacks folder"))
             geode::utils::file::openFolder(clicks::packsDir());
-        if (oneLine)
-            ImGui::SameLine();
-        if (kit::Button("Refresh"))
-            clicks::refresh();
         kit::RowEnd();
         kit::EndCard();
 

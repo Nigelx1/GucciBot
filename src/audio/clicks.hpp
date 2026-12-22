@@ -16,9 +16,11 @@
 // player2/, each holding the four folders) works too. Packs made for other
 // bots name some folders differently: hardClicks/ and hardReleases/ are read
 // when clicks/ or releases/ is missing, microClicks/ and microReleases/ when
-// the soft ones are. Folder names are not case sensitive (Windows).
+// the soft ones are. Folder names compare without case, spaces, _ or -
+// (tools/clickpack_zip.hpp).
 //
-// The player's own packs live in <save dir>/clickpacks/<pack>/. The built-in
+// The player's own packs live in <save dir>/clickpacks/<pack>/, straight in
+// that folder or one inside it. A .zip is unpacked there (importZip). The built-in
 // pack, Clickbot, ships in the mod's resources. Geode packages resource files
 // flat, so its sounds are named clickpack_<pack>_<folder>_<number>.flac
 // (resources/clicks/Clickbot/...), and any pack named that way is built in.
@@ -74,6 +76,20 @@ namespace gucci::clicks {
     std::vector<std::string> const& packNames();
     // Look for packs again and reload the sounds of the ones in use.
     void refresh();
+
+    // A click pack's .zip, unpacked into packsDir() under the file's name (or
+    // that and a number, when it's taken), then refresh(). The .zip stays where
+    // it is. It takes a moment for a big one.
+    struct Imported {
+        std::string file;     // the .zip's name
+        std::string name;     // the pack's
+        std::string problem;  // to follow the file's name; empty when it worked
+        int sounds = 0;
+        int leftOut = 0;      // sounds in the .zip that aren't in the pack
+    };
+    Imported importZip(std::filesystem::path const& zip);
+    // The .zips lying in packsDir() itself that have no folder of their name yet.
+    std::vector<Imported> importDropped();
 
     // How a player's pack loaded, for the settings page. Asking loads the pack
     // when it is not loaded yet.

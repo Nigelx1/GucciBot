@@ -145,7 +145,7 @@ A live green/red readout, right on screen while you play, for whether clicking *
 - Soft sounds for quick re-presses and releases, volume up to 200%, a looping background-noise track, and a separate pack for player 2 in two-player levels.
 - It clicks for a macro's inputs too, and optionally while rendering, so the clicks are in the video.
 - Lists like the Demonlist don't take click sounds as click audio for a record, and the Click sounds page says so. Record your real clicks.
-- Your own packs: a folder holding clicks, releases, softClicks and softReleases folders (WAV, MP3, OGG, FLAC or AIFF) in the clickpacks folder. Packs made for other bots usually work as they are.
+- Your own packs: import a pack's .zip, or put its folder in the clickpacks folder. A pack holds clicks, releases, softClicks and softReleases folders (WAV, MP3, OGG, FLAC or AIFF). Packs made for other bots usually work as they are.
 
 ## Click Indicators & Video Mode
 

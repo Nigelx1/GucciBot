@@ -11,6 +11,8 @@
 #include "absense/glue.hpp"
 #include "core/GucciBot.hpp"
 #include "render/renderer.hpp"
+#include "tools/clickpack_zip.hpp"
+#include "tools/utf8.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/fmod/fmod.hpp>
@@ -20,6 +22,7 @@
 #include <chrono>
 #include <cwctype>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <random>
 #include <string_view>
@@ -41,12 +44,8 @@ namespace gucci::clicks {
         enum Kind : int { Click, Release, SoftClick, SoftRelease, KindCount };
 
         // Each kind's folder in a pack, then the name other bots' packs use.
-        constexpr std::array<std::array<char const*, 2>, KindCount> kFolders{{
-            {"clicks", "hardClicks"},
-            {"releases", "hardReleases"},
-            {"softClicks", "microClicks"},
-            {"softReleases", "microReleases"},
-        }};
+        using clickzip::kFolders;
+        static_assert(kFolders.size() == KindCount);
 
         // What plays when a pack has none of the kind asked for.
         constexpr std::array<Kind, KindCount> kStandIn{SoftClick, SoftRelease, Click, Release};
@@ -136,15 +135,34 @@ namespace gucci::clicks {
                    name.find_first_of("/\\:") == std::string::npos;
         }
 
-        int kindNamed(std::string const& folder) {
-            std::string const want = lowerAscii(folder);
-            for (int k = 0; k < KindCount; ++k) {
-                for (char const* alias : kFolders[k]) {
-                    if (lowerAscii(alias) == want)
-                        return k;
-                }
+        // The folders directly inside one, without hidden ones and a Mac's
+        // __MACOSX.
+        std::vector<fs::path> foldersIn(fs::path const& dir) {
+            std::vector<fs::path> found;
+            std::error_code ec;
+            for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+                std::error_code typeEc;
+                if (!it->is_directory(typeEc))
+                    continue;
+                auto const name = it->path().filename().native();
+                if (name.empty() || name.front() == '.' || it->path().filename() == fs::path("__MACOSX"))
+                    continue;
+                found.push_back(it->path());
             }
-            return -1;
+            std::sort(found.begin(), found.end());
+            return found;
+        }
+
+        // The one called `name`, as packs spell it: "Soft Clicks" is
+        // softClicks (clickzip::plain), and a phone's file system tells
+        // "clicks" from "Clicks", which Windows doesn't. Empty if there's none.
+        fs::path folderNamed(std::vector<fs::path> const& folders, char const* name) {
+            std::string const want = clickzip::plain(name);
+            for (auto const& f : folders) {
+                if (clickzip::plain(utf8(f.filename())) == want)
+                    return f;
+            }
+            return {};
         }
 
         // The sound files directly inside a folder, in name order. Packs often
@@ -168,10 +186,10 @@ namespace gucci::clicks {
         // A pack's background noise: the first sound file with "noise" in its
         // name in the pack's own folder, or player1's.
         fs::path noiseIn(fs::path const& root) {
-            for (fs::path const& dir : {root, root / "player1"}) {
-                std::error_code ec;
-                if (!fs::is_directory(dir, ec))
+            for (fs::path const& dir : {root, folderNamed(foldersIn(root), "player1")}) {
+                if (dir.empty())
                     continue;
+                std::error_code ec;
                 std::vector<fs::path> found;
                 for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
                     std::error_code typeEc;
@@ -188,27 +206,45 @@ namespace gucci::clicks {
             return {};
         }
 
-        // One kind's folder inside a pack (or player) folder; empty if it has none.
-        fs::path folderOf(fs::path const& root, Kind kind) {
+        // One kind's folder among a pack's (or player's); empty if it has none.
+        fs::path folderOf(std::vector<fs::path> const& folders, Kind kind) {
             for (char const* name : kFolders[kind]) {
-                std::error_code ec;
-                if (fs::is_directory(root / name, ec))
-                    return root / name;
+                if (fs::path dir = folderNamed(folders, name); !dir.empty())
+                    return dir;
             }
             return {};
         }
 
         FileSet filesOf(fs::path const& root) {
             FileSet set;
+            auto const folders = foldersIn(root);
             for (int k = 0; k < KindCount; ++k) {
-                fs::path const dir = folderOf(root, static_cast<Kind>(k));
+                fs::path const dir = folderOf(folders, static_cast<Kind>(k));
                 if (!dir.empty())
                     set[k] = soundsIn(dir, false);
             }
             // No clicks folder: the clicks sit loose in the pack's own folder.
-            if (folderOf(root, Click).empty())
+            if (folderOf(folders, Click).empty())
                 set[Click] = soundsIn(root, true);
             return set;
+        }
+
+        // Where a pack's own folders are. A zip often holds the pack in a
+        // folder of its own, so unpacking it by hand gives My Pack/My Pack/clicks
+        // (QEMU Geometry Dash, 2026-12-06): a folder with nothing of a pack in
+        // it and one folder inside leads there.
+        fs::path packRoot(fs::path dir) {
+            for (int deeper = 0; deeper < 3; ++deeper) {
+                auto const folders = foldersIn(dir);
+                bool const isPack = !folderNamed(folders, "player1").empty() ||
+                                    std::any_of(folders.begin(), folders.end(),
+                                                [](fs::path const& f) { return clickzip::kindOf(utf8(f.filename())) >= 0; }) ||
+                                    !soundsIn(dir, false).empty();
+                if (isPack || folders.size() != 1)
+                    break;
+                dir = folders.front();
+            }
+            return dir;
         }
 
         // The packs in the mod's resources, read from their file names. The
@@ -232,7 +268,7 @@ namespace gucci::clicks {
                 auto const folderAt = rest.rfind('_', numberAt - 1);
                 if (folderAt == std::string::npos || folderAt == 0)
                     continue;
-                int const kind = kindNamed(rest.substr(folderAt + 1, numberAt - folderAt - 1));
+                int const kind = clickzip::kindOf(rest.substr(folderAt + 1, numberAt - folderAt - 1));
                 if (kind < 0)
                     continue;
                 std::string const name = rest.substr(0, folderAt);
@@ -288,19 +324,21 @@ namespace gucci::clicks {
             std::array<FileSet, 2> sets;  // [player]
             bool shared = true;           // player 2 plays player 1's sounds
             std::error_code ec;
-            fs::path const root = plainName(wanted) ? packsDir() / fromUtf8(wanted) : fs::path();
+            fs::path const folder = plainName(wanted) ? packsDir() / fromUtf8(wanted) : fs::path();
 
             if (auto const* b = builtInNamed(wanted)) {
                 pack.name = b->name;
                 pack.builtIn = true;
                 sets[0] = b->files;
-            } else if (!root.empty() && fs::is_directory(root, ec)) {
+            } else if (!folder.empty() && fs::is_directory(folder, ec)) {
                 pack.name = wanted;
+                fs::path const root = packRoot(folder);
                 noiseFile = noiseIn(root);
-                if (fs::is_directory(root / "player1", ec)) {
-                    sets[0] = filesOf(root / "player1");
-                    if (fs::is_directory(root / "player2", ec)) {
-                        sets[1] = filesOf(root / "player2");
+                auto const folders = foldersIn(root);
+                if (fs::path const p1 = folderNamed(folders, "player1"); !p1.empty()) {
+                    sets[0] = filesOf(p1);
+                    if (fs::path const p2 = folderNamed(folders, "player2"); !p2.empty()) {
+                        sets[1] = filesOf(p2);
                         shared = false;
                     }
                 } else {
@@ -601,6 +639,8 @@ namespace gucci::clicks {
             if (!it->is_directory(typeEc))
                 continue;
             std::string name = utf8(it->path().filename());
+            if (name.starts_with('.'))
+                continue;  // a .zip being unpacked (importZip)
             if (builtInNamed(name))
                 continue;  // a built-in pack of the same name wins
             own.push_back(std::move(name));
@@ -618,6 +658,111 @@ namespace gucci::clicks {
         g_voices.clear();
         g_namesValid = false;
         packNames();
+    }
+
+    // ---- packs from a .zip (tools/clickpack_zip.hpp)
+
+    namespace {
+
+        // What a .zip's pack is called: its file name, as a folder may be
+        // named. Two dots or a dot in front would hide it or lead elsewhere.
+        std::string nameFor(fs::path const& zip) {
+            std::string name = utf8(zip.stem());
+            for (char& c : name) {
+                if (static_cast<unsigned char>(c) < 0x20 || std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos)
+                    c = '_';
+            }
+            utf8::cut(name, 60);
+            while (!name.empty() && (name.back() == ' ' || name.back() == '.'))
+                name.pop_back();
+            while (!name.empty() && (name.front() == ' ' || name.front() == '.'))
+                name.erase(name.begin());
+            return name.empty() ? "Click pack" : name;
+        }
+
+        bool taken(std::string const& name) {
+            std::error_code ec;
+            return builtInNamed(name) || fs::exists(packsDir() / fromUtf8(name), ec);
+        }
+
+    } // namespace
+
+    Imported importZip(fs::path const& zip) {
+        Imported out;
+        out.file = utf8(zip.filename());
+        std::error_code ec;
+        auto const size = fs::file_size(zip, ec);
+        if (ec) {
+            out.problem = "couldn't be opened";
+            return out;
+        }
+        if (size > clickzip::kMaxZip) {
+            out.problem = "is too big to be a click pack";
+            return out;
+        }
+        std::vector<uint8_t> bytes(static_cast<size_t>(size));
+        std::ifstream in(zip, std::ios::binary);
+        if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
+            out.problem = "couldn't be read";
+            return out;
+        }
+
+        packNames();  // the built-in packs are known
+        // Unpacked next to the packs under a name the list skips, and renamed
+        // once it's whole: half a pack never shows up as one.
+        fs::path const part = packsDir() / ".unpacking";
+        fs::remove_all(part, ec);
+        bool wrote = true;
+        auto const got = clickzip::unpack(bytes, [&](std::string const& place, std::vector<uint8_t> const& sound) {
+            fs::path const to = part / place;  // plain ASCII
+            std::error_code dirEc;
+            fs::create_directories(to.parent_path(), dirEc);
+            std::ofstream f(to, std::ios::binary);
+            f.write(reinterpret_cast<char const*>(sound.data()), static_cast<std::streamsize>(sound.size()));
+            f.close();
+            wrote = f.good();
+            return wrote;
+        });
+        out.sounds = got.sounds;
+        out.leftOut = got.leftOut;
+        out.problem = wrote ? got.problem : "couldn't be unpacked: the clickpacks folder can't be written to, or the disk is full";
+        if (out.problem.empty()) {
+            std::string const own = nameFor(zip);
+            out.name = own;
+            for (int n = 2; n < 1000 && taken(out.name); ++n)
+                out.name = fmt::format("{} {}", own, n);
+            fs::rename(part, packsDir() / fromUtf8(out.name), ec);
+            if (ec)
+                out.problem = fmt::format("couldn't be put in the clickpacks folder ({})", ec.message());
+        }
+        if (!out.problem.empty()) {
+            fs::remove_all(part, ec);
+            log::warn("Click sounds: {} {}", out.file, out.problem);
+            return out;
+        }
+        log::info("Click sounds: unpacked {} into {} ({} sounds, {} left out)", out.file, out.name, out.sounds, out.leftOut);
+        refresh();
+        return out;
+    }
+
+    std::vector<Imported> importDropped() {
+        std::vector<fs::path> zips;
+        std::error_code ec;
+        for (fs::directory_iterator it(packsDir(), ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code typeEc;
+            if (it->is_regular_file(typeEc) && lowerAscii(utf8(it->path().extension())) == ".zip" &&
+                utf8(it->path().filename()).front() != '.')
+                zips.push_back(it->path());
+        }
+        std::sort(zips.begin(), zips.end());
+        std::vector<Imported> done;
+        packNames();
+        for (auto const& zip : zips) {
+            // Its folder is there: unpacked before.
+            if (!taken(nameFor(zip)))
+                done.push_back(importZip(zip));
+        }
+        return done;
     }
 
     PackStatus status(bool p2) {

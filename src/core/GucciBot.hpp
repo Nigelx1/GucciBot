@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-c (Themes: Import from file and Paste open a theme someone shared, so you see it before you save it. Copy puts one of yours on the clipboard as text)"
+    "2026-12-22-d (Click sounds: a click pack's .zip can be imported (Import a .zip, or drop it in the folder). It finds the pack inside, whatever the folders are called)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

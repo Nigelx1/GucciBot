@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -83,5 +84,20 @@ namespace gucci::bundle {
     // Every entry, unpacked and CRC-checked. Stored and deflated entries
     // only; no zip64, no encryption, no spanned archives.
     bool readZip(std::span<uint8_t const> bytes, std::vector<Entry>& out, std::string& error);
+
+    // How much a zip may hold; these are a share file's.
+    struct Limits {
+        size_t entries = kMaxEntries;
+        uint64_t entry = kMaxEntry;  // one file, unpacked
+        uint64_t total = kMaxTotal;  // all of them
+    };
+    // The same, one entry at a time, for a zip whose files needn't all be in
+    // memory at once (a click pack, tools/clickpack_zip.hpp). `wanted` picks
+    // entries by name; the others aren't unpacked, so nothing about them gets
+    // the zip refused. `take` gets each one in the zip's order; false stops,
+    // with what it put in `error`.
+    bool readZip(std::span<uint8_t const> bytes, Limits const& limits,
+                 std::function<bool(std::string const& name)> const& wanted,
+                 std::function<bool(Entry&& entry, std::string& error)> const& take, std::string& error);
 
 } // namespace gucci::bundle
