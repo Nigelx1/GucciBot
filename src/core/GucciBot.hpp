@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-k (Cleanup: the last traces of a code protector that was never built in are gone from the source)"
+    "2026-12-22-l (Cleanup: the build no longer downloads a macro library that nothing used)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

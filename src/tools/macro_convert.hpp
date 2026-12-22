@@ -8,7 +8,7 @@
 // Where the layouts come from: most of the 2.1-era formats are ported from the
 // site's converter, itself ported from peony's nat-converter
 // (https://github.com/peonii/nat-converter, with her permission, credited);
-// GDR from maxnut's GDReplayFormat, which GucciBot links; TcBot's .tcm from
+// GDR from the layout of maxnut's GDReplayFormat; TcBot's .tcm from
 // tcm-rs (MIT, tcbot.pro); Silicate's .slc v2 and v3 from peony's libslc
 // (git.puppy.lgbt/silicate/slc); .scbf1 from anticroom's Silicate fork; and
 // GucciBot 1.x's old .brrr worked out from a real 1.x macro, never from the

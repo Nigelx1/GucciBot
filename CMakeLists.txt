@@ -137,7 +137,6 @@ CPMAddPackage(
     GITHUB_REPOSITORY madler/zlib
     VERSION 1.3.1
 )
-CPMAddPackage("gh:maxnut/GDReplayFormat#9c32b5529067901418ea6e4dfbd36437dc8712bc")
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_BINARY_DIR}/_deps/zlib-src
@@ -156,7 +155,6 @@ set_source_files_properties(
 target_link_libraries(${PROJECT_NAME}
     imgui-cocos
     zlibstatic
-    libGDR
 )
 if (WIN32)
     # The midhooks, and Winsock for Assistant Access.
