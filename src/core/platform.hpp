@@ -5,11 +5,22 @@
 // GucciBot's engine is a port of Silicate, which is Windows-only: its tick
 // loop, TPS bypass and per-tick bookkeeping run on SafetyHook midhooks and byte
 // patches placed at fixed addresses in the Windows build of GD, and a few
-// subsystems call Windows APIs directly (the renderer loading FFmpeg, sub-tick
-// CBF recording's raw input). Those parts are compiled out on macOS, iOS and
-// Android or have a fallback there (Assistant Access uses BSD sockets), and off
-// Windows the engine ticks through GJBaseGameLayer::processCommands instead of
-// midhooks (GBPortableTick, engine_updater.cpp).
+// subsystems call Windows APIs directly (the renderer loading FFmpeg). Those
+// parts are compiled out on macOS, iOS and Android or have a fallback there
+// (Assistant Access uses BSD sockets), and off Windows the engine ticks through
+// GJBaseGameLayer::processCommands instead of midhooks (GBPortableTick,
+// engine_updater.cpp).
+//
+// GucciBot (2026-12-21): sub-tick clicks aren't one of those parts, though this
+// comment used to list "sub-tick CBF recording's raw input". Recording them
+// reads the time stamp GD keeps with each press (replay/scbf_input.cpp), which
+// Geode hands it with every touch on Android too. Calculate's Sub-tick (CBF)
+// counting reads no input at all: it splits the tick in PlayerObject::update
+// (hooks/hook_playerobject.cpp). In a GB_FORCE_PORTABLE build both worked: it
+// placed touches that carried such a stamp inside their tick, and counted the
+// same nine windows as the Windows engine. At 60 pictures a second most clicks
+// still land on the tick's edge, on Windows too: LiveRecorder::place looks at
+// most two ticks ahead. Neither has been checked on a phone yet.
 //
 // GB_NATIVE_ENGINE: the Windows engine (midhooks, patches, raw addresses).
 // GB_DESKTOP_GL: desktop OpenGL (pixel buffers for the renderer and Video Mode),
