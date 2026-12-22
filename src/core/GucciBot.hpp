@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ag (GD 2.2091: every tick rate works now (60, 120, 144 and the rest), and so do tick rate changes inside a macro and High TPS precision)"
+    "2026-12-22-ah (Calculate counts a level with Time Warp triggers one tick at a time, so a click near one gets its real window (both GD versions))"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

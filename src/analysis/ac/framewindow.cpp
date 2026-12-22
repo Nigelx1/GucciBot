@@ -572,7 +572,7 @@ FrameWindowAnalyzer::StepResult FrameWindowAnalyzer::stepToward(PlayLayer* pl,
 
         int batch = 1;
         if (m_stageId != Stage::Capture && !m_trackingPath) {
-            batch = std::clamp(m_stepBatch->inner(), 1, 64);
+            batch = this->stepBatch();
             batch = static_cast<int>(
                 std::min<uint32_t>(batch, until - updater.getFrame()));
 
@@ -1470,6 +1470,15 @@ bool resumeKeyHeld(std::vector<uint64_t> const& keys, uint32_t frame,
 bool twoPlayerLevelOf(PlayLayer* pl) {
     return pl && pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
 }
+// GucciBot (2026-12-22): how many Time Warp triggers (object 1935) the level
+// has: what changes the time warp in the middle of a level (startRun).
+int timeWarpTriggersIn(PlayLayer* pl) {
+    int found = 0;
+    if (pl && pl->m_objects)
+        for (auto* obj : CCArrayExt<GameObject*>(pl->m_objects))
+            if (obj && obj->m_objectID == 1935) found++;
+    return found;
+}
 }  // namespace
 
 FrameWindowAnalyzer::ResumePoint FrameWindowAnalyzer::resumePoint(
@@ -1737,6 +1746,16 @@ FrameWindowAnalyzer::Report FrameWindowAnalyzer::startRun(PlayLayer* pl,
     // flipping the switch mid-run changes nothing until the next one.
     m_twoPlayer = m_twoPlayerFixes->inner();
     m_twoPlayerLevel = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
+    // GucciBot (2026-12-22): a level with Time Warp triggers is counted one
+    // tick an update, as the capture pass runs it and as a macro plays back.
+    // In a batch the ticks after the trigger went wrong on both games. GD
+    // 2.2081 takes the new time warp once the update's ticks are done, so the
+    // rest of the batch kept the old speed. GD 2.2091 takes it at the tick's
+    // end and runs the ticks that are left in a second update, which got the
+    // whole batch again. The leg then met the next obstacles somewhere else
+    // than the level would have it, and the window came out short, or long.
+    int const timeWarps = timeWarpTriggersIn(pl);
+    m_timeWarpLevel = timeWarps > 0;
     // GucciBot (2026-11-16): the experimental sub-tick rules, for this run.
     m_offTickEdges = m_subtickOffTickEdgesV->inner();
     m_steerMerge = m_steerSubtickMergeV->inner();
@@ -1815,6 +1834,10 @@ FrameWindowAnalyzer::Report FrameWindowAnalyzer::startRun(PlayLayer* pl,
           m_turbo->inner(), m_turboBudgetMs->inner(),
           m_adaptiveBudget->inner(), m_budgetSharePercent->inner(),
           m_maxBudgetMs->inner());
+    if (m_timeWarpLevel)
+        FWLOG("[fw][start] {} Time Warp trigger(s) in the level: one tick an "
+              "update for this run (the Tick batch setting is {})",
+              timeWarps, m_stepBatch->inner());
 
     m_restoreNanos = 0;
     m_restoreCount = 0;
@@ -5290,7 +5313,7 @@ void FrameWindowAnalyzer::finish(std::string message, bool ok) {
             m_results.size(), desynced, notSolid, lg(notSolid), saturated,
             lg(saturated), split, lg(split), unbounded, wide, bufferAssisted, cbf,
             m_fineCrossedNeighbour, lg(m_fineCrossedNeighbour ? 1 : 0),
-            m_stepBatch->inner(), m_cbfInputHz->inner(), m_sweep, m_maxWin,
+            this->stepBatch(), m_cbfInputHz->inner(), m_sweep, m_maxWin,
             m_horizon, m_slack_, m_pastNext, m_baseTps, m_twoPlayer);
     }
 
@@ -5496,7 +5519,7 @@ void FrameWindowAnalyzer::finish(std::string message, bool ok) {
             m_stepCount, ms,
             static_cast<double>(m_stepNanos) / 1000.0 /
                 static_cast<double>(m_stepCount),
-            std::clamp(m_stepBatch->inner(), 1, 64));
+            this->stepBatch());
     }
     m_stepNanos = 0;
     m_stepCount = 0;

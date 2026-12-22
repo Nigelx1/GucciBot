@@ -890,6 +890,14 @@ class FrameWindowAnalyzer {
     // level is a 2-player one; both taken when it starts.
     bool m_twoPlayer = false;
     bool m_twoPlayerLevel = false;
+    // GucciBot (2026-12-22): this run's level has Time Warp triggers, so its
+    // legs run one tick an update whatever the Tick batch setting says (why:
+    // startRun). Taken when the run starts.
+    bool m_timeWarpLevel = false;
+    // The most ticks this run puts in one update.
+    int stepBatch() const {
+        return m_timeWarpLevel ? 1 : std::clamp(m_stepBatch->inner(), 1, 64);
+    }
 
     // GucciBot (2026-10-23): the replay's dispatch order for the actions as
     // they stand now, its cursor after the current frame (countsByPlayer
