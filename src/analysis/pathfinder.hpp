@@ -308,6 +308,10 @@ namespace gucci {
         uint64_t committedHash() const;
         uint64_t deadEndKey(uint32_t pressFrame, int holdFrames) const;
         gb::ActionAtom savedAtom;
+        // The loaded macro's start (core/start_kind.hpp), put back with
+        // savedAtom: during a search the replay has the search's own.
+        startkind::Kind savedStartKind = startkind::Unknown;
+        uint8_t savedStartRules = 0;
         std::vector<StoredFrame> ring;
 
         bool died = false;

@@ -393,7 +393,7 @@ namespace gucci::ui::themes {
         // File types GucciBot already reads or writes next to macros (imports,
         // sidecars, backups) or for themes and audio: a theme can't claim them.
         constexpr std::string_view kTaken[] = {
-            ".gdr", ".gdr2", ".xd", ".json", ".brr", ".fw", ".fwac", ".path", ".trainer",
+            ".gdr", ".gdr2", ".xd", ".json", ".brr", ".fw", ".fwac", ".path", ".start", ".trainer",
             ".bak", ".mp3", ".wav", ".ogg", ".txt", ".log", ".ini",
         };
 

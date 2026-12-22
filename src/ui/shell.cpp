@@ -1178,6 +1178,8 @@ namespace gucci::ui {
                 return "macro path";
             if (ext == ".trainer")
                 return "Trainer progress";
+            if (ext == ".start")
+                return "way to start";
             return ext;
         }
 

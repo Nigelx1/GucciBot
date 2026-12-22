@@ -501,9 +501,12 @@ bool AbsensePathfinder::start() {
         // GucciBot (2026-11-16): nothing of the loaded macro left, or it was
         // another level's: the result is a macro of its own, not that file's,
         // and saving it keeps both (saveResult; Save asks).
-        if (rs.m_actionAtom.empty())
+        // GucciBot (2026-12-22): its run is this attempt, with this attempt's
+        // start and random numbers, not the loaded macro's.
+        if (rs.m_actionAtom.empty()) {
             rs.m_savedFrom.clear();
-        else if (auto* pl = PlayLayer::get(); pl && pl->m_level)
+            rs.takeRunningAttempt(PlayLayer::get());
+        } else if (auto* pl = PlayLayer::get(); pl && pl->m_level)
             rs.forgetSourceIfOtherLevel(pl->m_level->m_levelName);
         rs.m_inputIndex = rs.m_actionAtom.length();
         bot->setMode(Bot::Mode::Recording);

@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <optional>
 
+#include "core/start_kind.hpp"
+
 #define GBR6_MAGIC "GBR6"
 #define GBR6_VERSION 1
 #define GBR6_HEADER_BASE 36
@@ -17,6 +19,9 @@
 #define GBR6_EXT_MAGIC "GBXT"
 // Chunk "GVER": two strings (u16 length + bytes): GD's version, GucciBot's.
 #define GBR6_CHUNK_GDVER "GVER"
+// Chunk "STRT" (2026-12-22): two bytes, how the run started (startkind::Kind)
+// and the start rules it was recorded under (startkind::kRules).
+#define GBR6_CHUNK_START "STRT"
 
 namespace gucci {
 
@@ -104,6 +109,11 @@ namespace gucci {
         // tail (see GBR6_EXT_MAGIC) only when one of them is set.
         std::string gdVersion;
         std::string gbVersion;
+        // How the macro's run started (2026-12-22, core/start_kind.hpp). Not
+        // known in a macro from before this or from another bot. In the
+        // extension tail too, only when it is known.
+        startkind::Kind startKind = startkind::Unknown;
+        uint8_t startRules = 0;
 
         bool twoPlayer() const {
             return flags & GBR6_TWO_PLAYER;

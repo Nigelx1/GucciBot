@@ -435,16 +435,25 @@ namespace gucci {
         }
 
         // The extension tail (GBR6_EXT_MAGIC). Only when there is something
-        // to put in it, so a macro without a version is byte for byte what
-        // the format wrote before.
-        if (!header.gdVersion.empty() || !header.gbVersion.empty()) {
+        // to put in it, so a macro without a version or a start is byte for
+        // byte what the format wrote before.
+        bool const hasVersion = !header.gdVersion.empty() || !header.gbVersion.empty();
+        bool const hasStart = header.startKind != startkind::Unknown || header.startRules != 0;
+        if (hasVersion || hasStart)
             buf.insert(buf.end(), GBR6_EXT_MAGIC, GBR6_EXT_MAGIC + 4);
+        if (hasVersion) {
             std::vector<uint8_t> chunk;
             writeStr(chunk, header.gdVersion);
             writeStr(chunk, header.gbVersion);
             buf.insert(buf.end(), GBR6_CHUNK_GDVER, GBR6_CHUNK_GDVER + 4);
             writeLE<uint32_t>(buf, static_cast<uint32_t>(chunk.size()));
             buf.insert(buf.end(), chunk.begin(), chunk.end());
+        }
+        if (hasStart) {
+            buf.insert(buf.end(), GBR6_CHUNK_START, GBR6_CHUNK_START + 4);
+            writeLE<uint32_t>(buf, 2u);
+            buf.push_back(header.startKind);
+            buf.push_back(header.startRules);
         }
 
         return buf;
@@ -545,6 +554,10 @@ namespace gucci {
                             std::string gbv = readStr(data, q, end);
                             f.header.gdVersion = std::move(gd);
                             f.header.gbVersion = std::move(gbv);
+                        } else if (std::memcmp(tag, GBR6_CHUNK_START, 4) == 0 && len >= 2) {
+                            f.header.startKind = startkind::kindFromByte(data[p]);
+                            // Rules from a later GucciBot: the ones this one has.
+                            f.header.startRules = std::min(data[p + 1], startkind::kRules);
                         }
                         p = end;
                     }

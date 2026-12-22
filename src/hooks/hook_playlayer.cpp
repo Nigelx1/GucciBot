@@ -465,6 +465,8 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // ...and Hide attempts the same way: off left the label hidden until
         // the next reset (in-game check, 2026-11-15).
         bool m_hidAttempts = false;
+        // No reset yet: the next one is the level opening.
+        bool m_opening = true;
     };
 
     CheckpointObject* markCheckpoint() {
@@ -848,7 +850,15 @@ class $modify(GB7PlayLayer, PlayLayer) {
         }
         rs.m_seedsNotMacros = false;
 
-        if (!gb->updater.m_expectsDeath)
+        // GucciBot (2026-12-22): m_expectsDeath is a playback at a death or
+        // restart that's part of the macro, and at a death the seed was
+        // replaced with GD's random state of that moment (processReplayAction).
+        // The recording never did that: its next attempt had the macro's seed
+        // again. So an Advanced Random trigger, a random teleport or a shake
+        // after such a death went another way than recorded. Under the start
+        // rules the macro's seed it is, for both.
+        bool const underRules = rs.m_startRules > 0;
+        if (!gb->updater.m_expectsDeath || underRules)
             rs.m_startingSeedThisAttempt = rs.m_startingSeed;
 
         // Every random source this attempt will consume is re-derived from the
@@ -896,6 +906,12 @@ class $modify(GB7PlayLayer, PlayLayer) {
                 rs.m_shakeRandomState = state & 0x7FFF;
                 rs.m_teleportRandomState = state & 0x7FFF;
                 gb->practiceFix.reseedAdvancedRandom(state);
+                seedVariance(state);
+            } else if (gb->updater.m_canDie && underRules) {
+                // GucciBot (2026-12-22): an intentional death or restart, the
+                // recording's side of the above: what its playback does here.
+                state = rs.m_startingSeed;
+                rs.m_startingSeedThisAttempt = state;
                 seedVariance(state);
             }
         } else {
@@ -1100,6 +1116,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
         gucci::mcp::Server::Hold mcpHold;
         gucci::mcp::Server::Busy mcpBusy;  // and nothing queued for later ends the level here
         GucciEngine::get()->updater.m_resetCount++;
+        GucciEngine::get()->updater.m_runningTick.forget();
         // Presses still waiting for their tick belong to the attempt that
         // just ended.
         scbf::LiveRecorder::get().reset();
@@ -1135,6 +1152,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
             ell->removeFromParent();
 
         m_practiceMusicSync = true;
+        gb->replay.m_restartToPlay = false;  // this one serves
         auto& upd = gb->updater;
         // The attempt GD's counter starts in this reset is counted after it
         // (countGdAttempts), unless GucciBot made the reset for itself.
@@ -1146,8 +1164,22 @@ class $modify(GB7PlayLayer, PlayLayer) {
         if (upd.m_logFrameIncrements)
             logFrameIncrement("resetLevel", upd.getFrame());
         uint64_t deathFrame = upd.getFrame();
+#if !GB_NATIVE_ENGINE
+        // GucciBot (2026-12-22): the tick a player dies in has been counted by
+        // now here (tickSettledWork runs before its collisions), and on
+        // Windows it hasn't. So a death that's part of a macro was saved one
+        // frame later here, and after it a macro from the other build played
+        // a tick off. Under the start rules it's the frame Windows gives it.
+        if (m_playerDied && gb->replay.m_startRules > 0)
+            deathFrame = upd.m_deathTick + 1;
+#endif
 
         checkIfResetWasExpected(deathFrame);
+        // GucciBot (2026-12-22): a playback of the whole macro ends here in a
+        // death the macro doesn't have: what startkind::Learned goes by.
+        if (gb->isPlaying() && !upd.m_expectsDeath && !engineReset(gb) &&
+            (m_player1->m_isDead || m_player2->m_isDead))
+            gb->replay.noteRunEnd(false);
         bool hasAddedCheckpoint = handleResetWithCheckpoints(deathFrame);
         // Safe mode's taint (hacks/safemode.cpp) is kept through a respawn at
         // a checkpoint, which this tells it. Its resetLevel hook goes around
@@ -1167,6 +1199,43 @@ class $modify(GB7PlayLayer, PlayLayer) {
         ::Bot::get()->trailBuffer().clear();
 
         updateRandomSeedOnReset();
+        // GucciBot (2026-12-22): a macro's run starts the way it was recorded
+        // (core/start_kind.hpp), here for playback and Calculate: the kind it
+        // says goes to GD in resetLevelVariables, which GD's reset calls once
+        // it has dealt with the music (hook_gjbasegamelayer.cpp). A respawn, a
+        // restore and a restart the macro itself makes aren't the run's start
+        // (their frame isn't 0) and stay GD's. A new recording keeps GD's own
+        // kind too, and says which it was (stampStart, from onReset). It runs
+        // under the start rules from here on: GD's reset already fires the
+        // triggers at the very start.
+        auto& replay = gb->replay;
+        bool const runStart = !hasAddedCheckpoint && upd.m_frameOnLastAttempt == 0;
+        bool const newRecording = runStart && gb->isRecording() && !gb->fwAnalyzing;
+        // The Classic search's first run has no clicks yet, and its states are
+        // what the later ones go back to.
+        bool const macroRun = runStart && !newRecording &&
+                              (Pathfinder::get()->active ||
+                               (!replay.m_actionAtom.empty() && (gb->isPlaying() || gb->analyzerOwnsRun())));
+        if (newRecording)
+            replay.m_startRules = startkind::kRules;
+        // One that doesn't say gets what its own playbacks showed, if they
+        // did (startkind::Learned). Held is then the start of a level that
+        // just opened, so what the last attempt left goes there as well. The
+        // same for one from before the rules that Record carried on: it says
+        // how that run started (beginResumeRecording).
+        upd.m_forceStart = macroRun ? replay.startToPlay() : startkind::Unknown;
+        bool const olderHeld =
+            macroRun && replay.m_startRules == 0 && replay.startToPlay() == startkind::Held;
+        bool const opening = std::exchange(m_fields->m_opening, false);
+        // A death or restart inside the macro (handleResetWithCheckpoints'
+        // intentional branch): its run goes on in the new attempt, from the
+        // level's start or a platformer checkpoint. Only its random numbers
+        // are the rules' business there: what the attempt before leaves is
+        // the macro's own.
+        bool const goesOn = upd.m_frameOnLastAttempt != 0 &&
+                            (!hasAddedCheckpoint || gb->practiceFix.m_shouldLoadPlatformer) &&
+                            (gb->isRecording() || gb->isPlaying() || gb->analyzerOwnsRun());
+        upd.m_ruledReset = (newRecording || macroRun || goesOn) && replay.m_startRules > 0;
         // GD's end state before its reset, for the playback log line below.
         bool const wasComplete = m_hasCompletedLevel;
         bool const wasEnding = m_levelEndAnimationStarted;
@@ -1182,6 +1251,32 @@ class $modify(GB7PlayLayer, PlayLayer) {
         g_attemptsSeen = m_attempts;
         g_restoredOwnState = false;
         PlayLayer::resetLevel();
+        // The spawn effect GD plays at a respawn, but not while the camera
+        // waits at the start, which applyCheckpoint just put back.
+        if (std::exchange(gb->practiceFix.m_heldPutBack, false)) {
+            m_player1->playSpawnEffect();
+            if (m_gameState.m_isDualMode)
+                m_player2->playSpawnEffect();
+        }
+        upd.m_forceStart = startkind::Unknown;
+        bool const ruledReset = std::exchange(upd.m_ruledReset, false);
+        bool const ruled = ruledReset && runStart;
+        replay.m_hasLeftovers = !opening;
+        if (ruled || olderHeld)
+            replay.forgetLastAttempt(this);
+        // Again for the first tick: a recording that starts from Off at frame 0
+        // begins with it too (takeRunningAttempt), whatever GD's reset drew,
+        // and a reset inside a tick (processReplayAction) leaves the rest of
+        // it to run.
+        if (ruledReset)
+            replay.seedGdRandom(static_cast<uint32_t>(upd.m_frameOnLastAttempt));
+        // What this run's end will say about the macro (noteRunEnd). GD's own
+        // full restart is neither kind: held, but with the last attempt's
+        // camera step still in it (forgetLastAttempt).
+        replay.m_runStart = !macroRun || engineReset(gb) ? startkind::Unknown
+                            : !m_unk322a                 ? startkind::Free
+                            : !replay.m_hasLeftovers     ? startkind::Held
+                                                         : startkind::Unknown;
         countGdAttempts(this, countsAttempt);
 
         if (hasAddedCheckpoint) {
@@ -1206,8 +1301,14 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // if it comes back (docs/ROAD_TO_2_0.md): compare the line before a bad
         // attempt with one before a good attempt.
         if (gb->isPlaying() && !gb->fwAnalyzing)
-            log::info("[GucciBot] Playback reset: died@{} respawn@{} next input {}/{} seed {} "
+            log::info("[GucciBot] Playback reset: attempt {} start {} (macro {}, learned {}, rules {}) died@{} respawn@{} "
+                      "next input {}/{} seed {} "
                       "completed {}->{} end animation {}->{} checkpoints {} canDie {} expectsDeath {}",
+                      m_attempts,
+                      startkind::word(m_unk322a ? startkind::Held : startkind::Free),
+                      startkind::word(gb->replay.m_startKind),
+                      startkind::word(gb->replay.m_startLearned.kind),
+                      gb->replay.m_startRules,
                       deathFrame,
                       respawnFrame,
                       gb->replay.m_inputIndex,
@@ -1236,6 +1337,9 @@ class $modify(GB7PlayLayer, PlayLayer) {
         gb->practiceFix.m_hasDiedNormally = false;
         gb->practiceFix.m_isBackstep = false;
         upd.breakLoop();
+        // A restart the macro makes can come inside a tick (playOwnRestart says
+        // when), whose rest is then the new attempt's first.
+        upd.m_runningTick.note(m_gameState.m_totalTime, upd.getFrame());
 
         // A reset Absense's pathfinder asked for is its way back; any other
         // stops it.
@@ -1437,7 +1541,10 @@ class $modify(GB7PlayLayer, PlayLayer) {
         auto const beforeDeath =
             noFlash ? snapshotChildren({this, m_objectLayer, player ? player->getParent() : nullptr}) : ChildSnapshot{};
 
+        bool const wasDead = m_playerDied;
         PlayLayer::destroyPlayer(player, obj);
+        if (m_playerDied && !wasDead)
+            upd.m_deathTick = upd.getRunningTick();
 
         if (noFlash)
             hideDeathFlash(beforeDeath);
@@ -1513,6 +1620,9 @@ class $modify(GB7PlayLayer, PlayLayer) {
             return;
 
         PlayLayer::levelComplete();
+        // A finish with noclip on says nothing about the macro.
+        if (gb->isPlaying() && !gb->noclipEnabled)
+            gb->replay.noteRunEnd(true);
         // A finished run's attempt was counted as it began (countGdAttempts),
         // as GD's own counter has it.
         if (!gb->isPlaying() && gbju::isJupiterLevel(this)) {

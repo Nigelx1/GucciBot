@@ -579,8 +579,14 @@ FrameWindowAnalyzer::StepResult FrameWindowAnalyzer::stepToward(PlayLayer* pl,
             if (auto const& next =
                     Bot::get()->replaySystem().getCurrentQueuedInput();
                 next.has_value()) {
-                int64_t const room = static_cast<int64_t>(next->m_frame) -
-                                     static_cast<int64_t>(updater.getFrame());
+                int64_t room = static_cast<int64_t>(next->m_frame) -
+                               static_cast<int64_t>(updater.getFrame());
+                // GucciBot (2026-12-22): a restart the macro makes comes
+                // before the tick it's on (playOwnRestart), so the batch ends
+                // there, and the leg goes on from it as the capture did.
+                if (room > 1 && Bot::get()->replaySystem().ownRestartAt(
+                                    next->m_frame))
+                    room--;
                 if (room > 0)
                     batch = static_cast<int>(
                         std::min<int64_t>(batch, room));

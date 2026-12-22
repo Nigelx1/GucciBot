@@ -5,6 +5,7 @@
 // defaults (static CRT, no optimisation) this toolchain fast-fails inside the
 // very first vector::insert in serialize(), which the mod runs on every save.
 #include "core/gbr6_format.hpp"
+#include "core/running_tick.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -257,6 +258,111 @@ int main() {
         bytes.resize(base + 4 + 11 + 8);  // GVER's length says 10, none are left
         auto h = GBR6File::deserialize(bytes.data(), bytes.size());
         CHECK(h.has_value() && h->header.gdVersion.empty() && h->p1Inputs.size() == 4);
+    }
+    // How the run started (2026-12-22): the chunk after GVER, and on its own.
+    for (int variant = 0; variant < 4; ++variant) {
+        auto f = make(variant & 1, true);
+        if (variant & 2) {
+            f.header.gdVersion = "2.2081";
+            f.header.gbVersion = "2.1.0";
+        }
+        auto const without = f.serialize();
+        CHECK(GBR6File::deserialize(without.data(), without.size())->header.startKind == startkind::Unknown);
+        f.header.startKind = variant & 1 ? startkind::Held : startkind::Free;
+        f.header.startRules = startkind::kRules;
+        auto const bytes = f.serialize();
+        // What an older GucciBot reads (up to and with GVER) is unchanged.
+        CHECK(bytes.size() > without.size());
+        CHECK(std::memcmp(bytes.data(), without.data(), without.size()) == 0);
+        auto g = GBR6File::deserialize(bytes.data(), bytes.size());
+        CHECK(g.has_value());
+        CHECK(g->header.startKind == f.header.startKind && g->header.startRules == startkind::kRules);
+        CHECK(g->header.gdVersion == f.header.gdVersion && g->header.gbVersion == f.header.gbVersion);
+        CHECK(g->p1Inputs.size() == 4 && g->p2Inputs.size() == 2 && g->subticks.size() == 3);
+        CHECK(g->serialize() == bytes);
+        // cut short: the macro still loads, without its start
+        auto h = GBR6File::deserialize(bytes.data(), bytes.size() - 1);
+        CHECK(h.has_value() && h->header.startKind == startkind::Unknown && h->header.startRules == 0 &&
+              h->p1Inputs.size() == 4);
+        // a kind nobody knows is no kind; rules from a later GucciBot are the ones this one has
+        auto odd = bytes;
+        odd[odd.size() - 2] = 7;
+        odd[odd.size() - 1] = 200;
+        auto o = GBR6File::deserialize(odd.data(), odd.size());
+        CHECK(o.has_value() && o->header.startKind == startkind::Unknown && o->header.startRules == startkind::kRules);
+    }
+    // A macro that doesn't say how it started learns it from its own runs.
+    {
+        using namespace startkind;
+        Learned l;
+        CHECK(!l.note(Unknown, true) && l.kind == Unknown);
+        // the reported one: dies on every first attempt, plays on the next
+        CHECK(!l.note(Held, false) && l.kind == Unknown);
+        CHECK(l.note(Free, true) && l.kind == Free);
+        CHECK(!l.note(Free, true) && l.kind == Free);
+        // a death on the pick takes it back, and it takes a new pair to pick again
+        CHECK(l.note(Free, false) && l.kind == Unknown);
+        CHECK(!l.note(Free, true) && l.kind == Unknown);
+        CHECK(l.note(Held, false) && l.kind == Free);
+        // the other way round: plays on the first attempt only
+        Learned m;
+        CHECK(!m.note(Held, true) && !m.note(Held, true) && m.kind == Unknown);
+        CHECK(m.note(Free, false) && m.kind == Held);
+        // plays on both, or on neither: nothing to pick
+        Learned both, none;
+        CHECK(!both.note(Held, true) && !both.note(Free, true) && both.kind == Unknown);
+        CHECK(!none.note(Held, false) && !none.note(Free, false) && !none.note(Held, false) && none.kind == Unknown);
+        // the pick was wrong (it died there after all), and the other kind plays: that one
+        Learned n;
+        CHECK(!n.note(Held, false) && n.note(Free, true) && n.note(Free, false) && n.note(Held, true) && n.kind == Held);
+    }
+    // The running tick's number (2026-12-22): the Windows engine counts a tick
+    // at its end, the others in the middle of it, and a trigger must read the
+    // same number on both, wherever in the tick it fires. GD's tick in its own
+    // order: the clock, the delayed spawns, processCommands, the triggers the
+    // player reaches. A restart the macro makes comes inside processCommands.
+    {
+        struct Read { uint32_t spawn, reached; };
+        auto run = [](bool windows, std::vector<Read>& out) {
+            RunningTick tick;
+            double clock = 0.0;
+            uint32_t frame = 0, offset = 0;
+            auto counter = [&] { return frame + offset; };
+            auto reset = [&](uint32_t at) {
+                tick.forget();
+                frame = 0;
+                offset = at;
+                CHECK(tick.number(clock, counter()) == at);  // a trigger GD's reset fires
+                tick.note(clock, counter());
+            };
+            reset(0);
+            for (int i = 0; i < 40; ++i) {
+                clock += 1.0 / 240.0;
+                Read r{};
+                r.spawn = tick.number(clock, counter());
+                tick.note(clock, counter());
+                if (i == 20)
+                    reset(77);  // the macro's own restart
+                if (!windows)
+                    ++frame;
+                r.reached = tick.number(clock, counter());
+                if (windows)
+                    ++frame;
+                out.push_back(r);
+                if (i == 30) {  // back to a checkpoint, between two ticks: the clock and the frame go back
+                    clock = 25.0 / 240.0;
+                    reset(82);
+                }
+            }
+        };
+        std::vector<Read> win, other;
+        run(true, win);
+        run(false, other);
+        for (size_t i = 0; i < win.size(); ++i) {
+            uint32_t const want = i < 20 ? (uint32_t)i : i <= 30 ? 77 + (uint32_t)i - 20 : 82 + (uint32_t)i - 31;
+            CHECK(win[i].reached == want && other[i].reached == want);
+            CHECK(win[i].spawn == other[i].spawn && win[i].spawn == (i == 20 ? 20u : want));
+        }
     }
     // the warning: only for a known, different version
     {

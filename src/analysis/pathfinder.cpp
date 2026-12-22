@@ -123,6 +123,13 @@ namespace gucci {
             return;
 
         savedAtom = gb->replay.m_actionAtom;
+        // GucciBot (2026-12-22): every run of the search is a plain restart
+        // (startRun), so that's the start its macro is good for, not the one
+        // the loaded macro was recorded on.
+        savedStartKind = gb->replay.m_startKind;
+        savedStartRules = gb->replay.m_startRules;
+        gb->replay.m_startKind = startkind::Free;
+        gb->replay.m_startRules = startkind::kRules;
         committed.clear();
         for (auto& n : stack)
             releaseStoredFrame(n.ckpt);
@@ -1659,6 +1666,8 @@ namespace gucci {
             stage = "done";
         } else {
             gb->replay.m_actionAtom = savedAtom;
+            gb->replay.m_startKind = savedStartKind;
+            gb->replay.m_startRules = savedStartRules;
             stage = "failed";
         }
         gb->replay.m_inputIndex = 0;

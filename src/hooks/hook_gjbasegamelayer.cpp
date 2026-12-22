@@ -317,6 +317,31 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::update(dt);
     }
 
+    // GucciBot (2026-12-22): a restart the macro itself makes, before the tick
+    // it's on: between two ticks, where a restart was when it was recorded.
+    // Handed out with that tick's inputs (processReplayAction) it came halfway
+    // through one. GD then did the rest of the tick, which moved the new
+    // attempt's player a tick nobody counted, and the macro played one tick
+    // late from there on. Under the start rules; an older macro plays as it
+    // always has. An update that holds several ticks can only take it here on
+    // its first: with Lock delta off, that is. Performance mode
+    // (runFastLockDelta) and Calculate (stepToward) end theirs before it.
+    bool playOwnRestart() {
+        auto* gb = GucciEngine::get();
+        uint32_t const frame = gb->updater.getFrame() + 1;
+        // The Classic search looks its inputs up by another frame.
+        if (!gb->isPlaying() || (gb->fwAnalyzing && !gb->analyzerOwnsRun()) || !m_started ||
+            PlayLayer::get() != static_cast<GJBaseGameLayer*>(this) || !gb->replay.ownRestartAt(frame))
+            return false;
+        while (auto action = gb->replay.getNextInput(frame)) {
+            if (action->m_type != gb::ActionType::Restart && action->m_type != gb::ActionType::RestartFull)
+                continue;
+            this->processReplayAction(*action);
+            break;
+        }
+        return true;
+    }
+
     void update(float dt) {
         auto* gb = GucciEngine::get();
         auto& upd = gb->updater;
@@ -325,6 +350,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             GJBaseGameLayer::update(dt);
             return;
         }
+        if (playOwnRestart())
+            return;
 
 #if GB_GD2091_SITES
         // GucciBot (2026-12-22): GD calling its own update a second time, for
@@ -427,6 +454,29 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             gbtr::renderTrainerGhost(fpl);
         }
 
+    }
+
+    // GucciBot (2026-12-22): the kind of start a macro's run was recorded on
+    // (core/start_kind.hpp), handed over by PlayLayer::resetLevel's hook. GD
+    // takes m_freezeStartCamera for the attempt in here, and clears it at the
+    // end of its reset. Set any earlier it would also decide what GD's reset
+    // does with the music first, which stays as GD does it for this restart.
+    void resetLevelVariables() {
+        if (auto const kind = GucciEngine::get()->updater.m_forceStart; kind != startkind::Unknown)
+            m_freezeStartCamera = kind == startkind::Held;
+        GJBaseGameLayer::resetLevelVariables();
+    }
+
+    // The first thing GD's reset calls after filling its random state from the
+    // clock, before the objects, the players and the first triggers: the
+    // macro's goes in here (seedGdRandom, hook_randtriggergameobject.cpp), by
+    // the frame the attempt starts on. The number is turned around (~), so the
+    // triggers at the level's very start, which fire inside the reset, don't
+    // draw the same values as the first tick's.
+    void resetActiveEnterEffects() {
+        GJBaseGameLayer::resetActiveEnterEffects();
+        if (auto* gb = GucciEngine::get(); gb->updater.m_ruledReset)
+            gb->replay.seedGdRandom(~static_cast<uint32_t>(gb->updater.m_frameOnLastAttempt));
     }
 
     void addInputToReplay(PlayerButtonCommand cmd) {

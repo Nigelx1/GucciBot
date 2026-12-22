@@ -136,6 +136,11 @@ uint32_t GucciUpdater::getFrame() const {
     return 0;
 }
 
+uint32_t GucciUpdater::getRunningTick() const {
+    auto* pl = PlayLayer::get();
+    return pl ? m_runningTick.number(pl->m_gameState.m_totalTime, getFrame()) : getFrame();
+}
+
 bool GucciUpdater::useFastLockDelta() const {
     // Was "return false" -- a stub, not a decision. Restored from Silicate
     // 2026-09-21 while tracing why a slope launch never fires during the
@@ -348,6 +353,11 @@ static void runFastLockDelta(GucciUpdater& upd, std::function<void(float)> updat
                                  ? input->m_frame - upd.getFrame()
                                  : (uint64_t)steps;
         safeSteps = std::min(safeSteps, (uint64_t)steps);
+        // GucciBot (2026-12-22): a restart the macro makes comes before the
+        // tick it's on, so the batch ends there (playOwnRestart).
+        if (safeSteps > 0 && input.has_value() && safeSteps == input->m_frame - upd.getFrame() &&
+            gb->replay.ownRestartAt(input->m_frame))
+            safeSteps--;
 
         if (safeSteps > 0) {
             upd.estimatedStepCount = (int)safeSteps;
@@ -805,6 +815,39 @@ static void tickStartWork() {
 static void earlyUpdateMidhook(SafetyHookContext&) {
     tickStartWork();
 }
+#endif
+
+// GucciBot (2026-12-22): as GD's processCommands begins, on every build: what
+// this tick's number is (core/running_tick.hpp), and for a macro under the
+// start rules, the random numbers the tick draws from (seedGdRandom).
+//
+// They were set a tick ahead in tickSettledWork at first. That's the end of
+// the tick on Windows and the middle of it elsewhere, before its collisions
+// and triggers: a macro recorded on one drew, on the other, the numbers of the
+// tick after, every time. Here all builds are at the same point of the same
+// tick, and none has counted it yet.
+//
+// The delayed spawns have fired by now. They draw on with what the tick before
+// left, which is the same everywhere too, and is put back with a checkpoint.
+static void tickCommandsWork() {
+    auto* gb = GucciEngine::get();
+    auto* pl = PlayLayer::get();
+    if (!gb->enabled || !pl || pl->m_playerDied)
+        return;
+    auto& upd = gb->updater;
+    upd.m_runningTick.note(pl->m_gameState.m_totalTime, upd.getFrame());
+    if (gb->replay.seedsGdRandom())
+        gb->replay.seedGdRandom(upd.getFrame());
+}
+
+#if GB_NATIVE_ENGINE
+// Elsewhere GBPortableTick (below) calls it, in the same hook.
+class $modify(GBTickCommands, GJBaseGameLayer) {
+    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+        tickCommandsWork();
+        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+    }
+};
 #endif
 
 static char gamemodeChar(PlayerObject* p) {
@@ -1368,6 +1411,9 @@ class $modify(GB7CCDirector, CCDirector) {
         // A start asked for from the pause menu or from the level's
         // beginning is carried out here, before this frame's slice.
         absense::servicePendingStart();
+        // And the restart a macro loaded inside a running attempt needs, when
+        // that attempt started the wrong way for it (seedRunningAttempt).
+        gb->replay.restartToPlay();
         gb->updater.m_frozenSeconds = 0.0;
         bool absPathfinding = false;
         auto const frameT0 = std::chrono::steady_clock::now();
@@ -1578,6 +1624,7 @@ class $modify(GBPortableTick, GJBaseGameLayer) {
         gucci::tick2209::g_halfTicksRun += isHalfTick ? 1u : 2u;  // for GD's own second update (tick2209.hpp)
 #endif
         tickStartWork();
+        tickCommandsWork();
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
         tickSettledWork();
     }

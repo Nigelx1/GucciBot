@@ -17,6 +17,7 @@
 #include "core/standdown.hpp"
 #include "hacks/hud.hpp"
 #include "mcp/test_settings.hpp"
+#include "tools/edit_core.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/macro_names.hpp"
 #include "tools/save_target.hpp"
@@ -121,6 +122,7 @@ namespace gucci {
         state.m_calcNonEffectObjects = pl->m_calcNonEffectObjects;
         state.m_calcNonEffectObjectsSize = pl->m_calcNonEffectObjectsSize;
         state.m_hasLevelState = true;
+        state.m_heldCamera = pl->m_unk322a;
         state.m_p2DualGravity = m_p2DualGravity;
 
         return state;
@@ -273,6 +275,23 @@ namespace gucci {
             // 193 in build -r where it previously reached 3943. The two
             // value-typed fields above are kept: they are plain data, GD does
             // not rebuild them, and they are what a restore genuinely loses.
+
+            // GucciBot (2026-12-22): a held start's camera waits at the
+            // level's start for the whole attempt (core/start_kind.hpp), and
+            // GD drops that at every respawn. So a practice respawn in the
+            // first 0.75 s of a held recording sent the camera on, and a move
+            // locked to it carried its objects somewhere else than the
+            // macro's playback does, which has no respawn there. Calculate's
+            // test runs restore from there too. Put back here, inside GD's
+            // reset and before it moves the camera. A respawn in plain play
+            // stays GD's.
+            auto* gb = GucciEngine::get();
+            bool const plainRespawn = gb->isIdle() && !gb->analyzerOwnsRun() &&
+                                      !m_forcedState && !m_loadCheckpoint;
+            if (!plainRespawn) {
+                m_heldPutBack = state.m_heldCamera && !pl->m_unk322a;
+                pl->m_unk322a = state.m_heldCamera;
+            }
         }
         if (GucciEngine::get()->updater.m_logFrameIncrements) {
             logFrameIncrement(
@@ -477,6 +496,18 @@ namespace gucci {
         return std::nullopt;
     }
 
+    // Inputs on the same frame before the restart don't matter: the reset
+    // throws them away. (Calculate's 2-player order keeps to the tick.)
+    bool GucciReplaySystem::ownRestartAt(uint32_t frame) const {
+        if (m_startRules == 0 || this->dispatchByOrder())
+            return false;
+        auto const& acts = m_actionAtom.m_actions;
+        for (size_t i = m_inputIndex; i < acts.size() && acts[i].m_frame == frame; i++)
+            if (acts[i].m_type == gb::ActionType::Restart || acts[i].m_type == gb::ActionType::RestartFull)
+                return true;
+        return false;
+    }
+
     // GucciBot (2026-10-23): Calculate's 2-player fixes; see m_dispatchOrder.
     // Only while Calculate owns the run with them on (fixed for the whole run
     // when it starts) and has set the order, for the actions the order was
@@ -672,6 +703,7 @@ namespace gucci {
                 m_pathSamples.clear();
                 // A new recording, made on this game.
                 stampMadeHere();
+                stampStart();
                 // The run starts over here, from the level's start or from a
                 // start position; Save marks the file with which.
                 auto* pl = PlayLayer::get();
@@ -1265,6 +1297,57 @@ namespace gucci {
         return f ? bestX : 0.f;
     }
 
+    // GucciBot (2026-12-22): the start a macro's playbacks showed it needs
+    // (startkind::Learned): "GBST", a version, the kind, and the macro's
+    // fingerprint. Only for the very inputs it was learned on: another macro
+    // saved or copied over the file under the same name doesn't take it over.
+    static void saveLearnedStart(const fs::path& macroPath, startkind::Kind kind,
+                                 std::vector<gb::Action> const& actions) {
+        auto const sc = sidecarPath(macroPath, ".start");
+        std::error_code ec;
+        if (kind == startkind::Unknown) {
+            fs::remove(sc, ec);
+            return;
+        }
+        std::ofstream f(sc, std::ios::binary);
+        if (!f)
+            return;
+        uint8_t const head[2] = {1, kind};
+        uint64_t const print = edit::fingerprint(actions);
+        f.write("GBST", 4);
+        f.write((const char*)head, 2);
+        f.write((const char*)&print, 8);
+    }
+
+    static startkind::Kind loadLearnedStart(const fs::path& macroPath,
+                                            std::vector<gb::Action> const& actions) {
+        std::ifstream f(sidecarPath(macroPath, ".start"), std::ios::binary);
+        char magic[4] = {};
+        uint8_t head[2] = {};
+        uint64_t print = 0;
+        if (!f || !f.read(magic, 4) || std::memcmp(magic, "GBST", 4) != 0 || !f.read((char*)head, 2) ||
+            head[0] != 1 || !f.read((char*)&print, 8) || print != edit::fingerprint(actions))
+            return startkind::Unknown;
+        return startkind::kindFromByte(head[1]);
+    }
+
+    void GucciReplaySystem::noteRunEnd(bool finished) {
+        auto const run = std::exchange(m_runStart, startkind::Unknown);
+        if (m_startKind != startkind::Unknown || !m_startLearned.note(run, finished))
+            return;
+        auto const kind = m_startLearned.kind;
+        if (kind == startkind::Unknown)
+            log::info("[GucciBot] \"{}\" died on the start it was given ({}): back to GD's own start",
+                      m_replayName, startkind::word(run));
+        else
+            log::info("[GucciBot] \"{}\" doesn't say how its run started. It finished on a {} start and died on "
+                      "the other kind: from now on it plays on a {} one (core/start_kind.hpp)",
+                      m_replayName, startkind::word(kind), startkind::word(kind));
+        // Beside its file, when what's in memory is what the file holds.
+        if (!m_savedFrom.empty() && !hasUnsavedInputs())
+            saveLearnedStart(m_savedFrom, kind, m_actionAtom.m_actions);
+    }
+
     void GucciReplaySystem::saveTrainerProgressNow() {
         saveTrainerProgress(getCurrentPath(), m_trainerBestX);
     }
@@ -1450,6 +1533,8 @@ namespace gucci {
         // something recorded on top (stampMadeHere). Unknown stays unknown.
         hdr.gdVersion = m_madeOnGd;
         hdr.gbVersion = m_madeWithGb;
+        hdr.startKind = m_startKind;
+        hdr.startRules = m_startRules;
         if (m_recordedFromStartPos)
             hdr.flags |= GBR6_FROM_START_POS;
         hdr.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
@@ -1514,6 +1599,7 @@ namespace gucci {
         saveAcResults(path);
         savePathSamples(path, m_pathSamples);
         saveTrainerProgress(path, m_trainerBestX);
+        saveLearnedStart(path, m_startKind == startkind::Unknown ? m_startLearned.kind : startkind::Unknown, actions);
         // GucciBot (2026-10-23): saved under the name in the name field, the
         // windows in memory are that file's now (see forgetMacroWindows). A
         // save elsewhere (Absense's furthest path) leaves them unattached.
@@ -1534,6 +1620,90 @@ namespace gucci {
             m_madeOnGd = currentGdVersion();
         if (m_madeWithGb != MOD_VERSION)
             m_madeWithGb = MOD_VERSION;
+    }
+
+    // GucciBot (2026-12-22): GD copies m_freezeStartCamera into m_unk322a in
+    // every reset (resetLevelVariables), and that copy decides the camera for
+    // the whole attempt.
+    void GucciReplaySystem::stampStart() {
+        auto* pl = PlayLayer::get();
+        m_startKind = !pl ? startkind::Unknown : pl->m_unk322a ? startkind::Held : startkind::Free;
+        m_startRules = startkind::kRules;
+        m_startLearned = {};
+        m_runStart = startkind::Unknown;
+    }
+
+    // GucciBot (2026-12-22): three things GD's reset leaves as the last
+    // attempt had them, each 0 on a level that just opened and each read on
+    // the first tick (measured in GD 2.2081's memory, first attempt against
+    // later ones):
+    //  - the camera's last step, here its jump back to the start: a move
+    //    locked to the camera from the first tick carried its objects by it
+    //    (988 units in the test) when the camera waits at the start;
+    //  - the height of the ceiling on the tick before (m_unkUint17, a float;
+    //    the 2.2091 bindings call it m_maxPortalY): a level that starts as a
+    //    ship or a swing, or in a dual, had no floor or ceiling for one tick
+    //    on the first attempt only, and a press on frame 2 then flew another
+    //    path;
+    //  - the players' last position, which a flying start's first rotation is
+    //    taken from.
+    void GucciReplaySystem::forgetLastAttempt(PlayLayer* pl) {
+        if (!pl)
+            return;
+        m_hasLeftovers = false;
+        pl->m_gameState.m_cameraStepDiff = cocos2d::CCPoint(0.f, 0.f);
+        pl->m_gameState.m_unkUint17 = 0.f;
+        for (auto* p : {pl->m_player1, pl->m_player2})
+            if (p)
+                p->m_shipRotation = cocos2d::CCPoint(0.f, 0.f);
+    }
+
+    // GucciBot (2026-12-22): what a playback's reset does for a run, for one
+    // that's already going. At frame 0 no tick has run yet, so the run is then
+    // the one a playback plays. Later on, frames 0 to here weren't recorded,
+    // so nothing can replay them anyway.
+    void GucciReplaySystem::takeRunningAttempt(PlayLayer* pl) {
+        stampStart();
+        // This attempt's seed (the reset gave GucciBot's random sources a
+        // fresh one in Off), not the old macro's.
+        m_startingSeed = m_startingSeedThisAttempt;
+        m_seedsNotMacros = false;
+        if (!pl || GucciEngine::get()->updater.getFrame() != 0)
+            return;
+        forgetLastAttempt(pl);
+        // Off's reset left GD's variance table and random state alone. The
+        // table is the same fill as a playback reset's (hook_playlayer.cpp).
+        uint64_t v = m_startingSeed;
+        for (auto& x : pl->m_varianceValues) {
+            x = (float)(v & 0xFFFF) / 32768.0 - 1.0;
+            v = 214013 * v + 2531011;
+        }
+        seedGdRandom(0);
+    }
+
+    // Whether something in the level goes by where the camera is, and so another
+    // way on the other kind of start (core/start_kind.hpp) or with the last
+    // attempt's camera step in its first tick (forgetLastAttempt). GD (2.2081
+    // and 2.2091) asks for the camera's place in these triggers only, looks and
+    // sound apart. The two kinds differ in its X, that step has a Y as well.
+    static bool goesByCamera(PlayLayer* pl) {
+        for (auto* obj : CCArrayExt<GameObject*>(pl->m_objects)) {
+            int const id = obj ? obj->m_objectID : 0;
+            bool const move = id == 901;
+            bool const area = id >= 3006 && id <= 3008;  // Move, Rotate, Scale; Fade and Tint are only looks
+            bool const follow = id == 3016 || id == 3661;  // Advanced Follow, and the one that retargets it
+            if (!move && !area && !follow)
+                continue;
+            auto* trigger = typeinfo_cast<EffectGameObject*>(obj);
+            if (!trigger)
+                continue;
+            // An area's center: -1 and -2 are the players, from -3 on it's a
+            // point of the screen.
+            if ((move && (trigger->m_lockToCameraX || trigger->m_lockToCameraY)) ||
+                (area && trigger->m_specialTarget <= -3) || (follow && trigger->m_followCPP))
+                return true;
+        }
+        return false;
     }
 
     // GucciBot (2026-12-22): a level opened in Off, then a macro loaded or
@@ -1557,8 +1727,50 @@ namespace gucci {
             x = (float)(v & 0xFFFF) / 32768.0 - 1.0;
             v = 214013 * v + 2531011;
         }
-        log::info("[GucciBot] Playback began at frame {} of a running attempt: the macro's seed {} is in use from here",
-                  GucciEngine::get()->updater.getFrame(), m_startingSeed);
+
+        // Its start can't be changed any more, and a macro that says it needs
+        // the other kind broke here just the same (core/start_kind.hpp). So
+        // did one in a later attempt than the first: Off leaves the last
+        // attempt's camera step in it, which the macro's own run never had
+        // (forgetLastAttempt), so a move locked to the camera from the first
+        // tick had carried its objects somewhere else. While none of the macro
+        // has gone by, the attempt is its whole run: the level starts over
+        // then, and what comes of it counts for an older macro that doesn't
+        // say (noteRunEnd).
+        auto* gb = GucciEngine::get();
+        auto const& acts = m_actionAtom.m_actions;
+        auto const here = pl->m_unk322a ? startkind::Held : startkind::Free;
+        auto const wants = startToPlay();
+        bool const whole = gb->updater.m_frameOnLastAttempt == 0 && !acts.empty() &&
+                           gb->updater.getFrame() < acts.front().m_frame && !pl->m_player1->m_isDead &&
+                           !pl->m_player2->m_isDead && !pl->m_hasCompletedLevel;
+        // As at a reset (hook_playlayer.cpp): held with leftovers is neither
+        // kind, and only a run under the rules, or an older macro's on a held
+        // start its playbacks showed, is without them.
+        if (whole)
+            m_runStart = here == startkind::Held && m_hasLeftovers ? startkind::Unknown : here;
+        bool const otherKind = wants != startkind::Unknown && wants != here;
+        bool const leftovers = m_hasLeftovers && (m_startRules > 0 || wants == startkind::Held);
+        m_restartToPlay = whole && (otherKind || leftovers) && gb->practiceFix.m_savedCheckpoints.empty() &&
+                          goesByCamera(pl);
+        log::info("[GucciBot] Playback began at frame {} of a running attempt (start {}, macro {}, learned {}): "
+                  "the macro's seed {} is in use from here{}",
+                  gb->updater.getFrame(), startkind::word(here), startkind::word(m_startKind),
+                  startkind::word(m_startLearned.kind), m_startingSeed,
+                  m_restartToPlay ? ". It needs its own start: the level starts over" : "");
+    }
+
+    void GucciReplaySystem::restartToPlay() {
+        if (!m_restartToPlay)
+            return;
+        auto* gb = GucciEngine::get();
+        auto* pl = PlayLayer::get();
+        if (!pl || !gb->isPlaying() || gb->analyzerOwnsRun()) {
+            m_restartToPlay = false;
+            return;
+        }
+        if (pl->m_started && !pl->m_isPaused && pl->m_resumeTimer <= 0)
+            pl->resetLevel();
     }
 
     std::string GucciReplaySystem::gdVersionWarning() const {
@@ -1628,6 +1840,8 @@ namespace gucci {
             m_recordedFromStartPos = f.header.fromStartPos();
             m_madeOnGd = f.header.gdVersion;
             m_madeWithGb = f.header.gbVersion;
+            m_startKind = f.header.startKind;
+            m_startRules = f.header.startRules;
             m_seedsNotMacros = true;  // an attempt already running drew its own
             if (auto const warn = gdVersionWarning(); !warn.empty()) {
                 // Never a reason not to play it: a note on the Macro card
@@ -1674,6 +1888,10 @@ namespace gucci {
                 log::info("[GucciBot] Loaded {} TPS change(s), starting at {} TPS", f.tpsChanges.size(),
                           f.header.tps);
             std::stable_sort(m_actionAtom.m_actions.begin(), m_actionAtom.m_actions.end());
+            m_startLearned = {};
+            m_runStart = startkind::Unknown;
+            if (m_startKind == startkind::Unknown)
+                m_startLearned.kind = loadLearnedStart(path, m_actionAtom.m_actions);
             gb->setMode(GucciEngine::Mode::Playing);
             log::info("[GucciBot] Loaded GBR6: {} inputs, {} death marker(s)",
                       m_actionAtom.length(),
@@ -1701,6 +1919,10 @@ namespace gucci {
         }
         Mode prev = mode;
         mode = m;
+        // An attempt that didn't play the macro all the way through says
+        // nothing about its start (noteRunEnd).
+        if (m != prev)
+            replay.m_runStart = startkind::Unknown;
         // Intentional death is armed only while recording (its key does
         // nothing otherwise) and lasts until the next reset. Left armed when
         // the recording stopped, the next death in plain play took the
@@ -1796,6 +2018,15 @@ namespace gucci {
         userTpsSaved = 0.0;
         setMode(Mode::Recording);
 
+        // GucciBot (2026-12-22): and it says how this run started. That's the
+        // macro's own way when the attempt was a playback of it, but one
+        // loaded, or switched to Play, in a running attempt is on that
+        // attempt's. The file went on saying the macro's, and every playback
+        // of it then started the wrong way. An older macro that didn't say
+        // does now.
+        if (updater.m_frameOnLastAttempt == 0)
+            replay.m_startKind = pl->m_unk322a ? startkind::Held : startkind::Free;
+
         // A lane is a stored flag: in a 2-player level each is released on
         // the side playback plays it on, playerFlipped(flag), which records
         // the release on the same lane (addInputToReplay flips the side back)
@@ -1850,33 +2081,11 @@ namespace gucci {
         forgetMacroWindows();
         rs.m_recordedFromStartPos = pl->m_startPosObject != nullptr;
         rs.stampMadeHere();
-        rs.m_seedsNotMacros = false;  // the macro takes this attempt's, below
         // The Macro card's note was the dropped file's ("Recorded from a
         // start position"), not this recording's.
         startPosWarning.clear();
         rs.m_initialTPS = updater.m_tps;
-        // This attempt's seed (the reset gave GucciBot's random sources a
-        // fresh one in Off), not the old macro's.
-        rs.m_startingSeed = rs.m_startingSeedThisAttempt;
-        // Off's reset left GD's own random and the variance table alone (the
-        // last macro's, or GD's), and a playback reset sets both from the
-        // saved seed (hook_playlayer.cpp). At frame 0 no tick has drawn from
-        // either yet, so they're set here the way playback sets them. The
-        // variance table then matches playback's exactly (the same fill as
-        // hook_playlayer.cpp's reset). GD's random only starts from the same
-        // value: a test (2026-11-10) saw it move between playback restarts
-        // while paused at frame 0, so an unknown number of draws follow the
-        // write in both paths, and I'm not sure a run that uses GD's random
-        // replays the same. Mid-level, frames 0 to here were never recorded,
-        // so nothing can replay them anyway.
-        if (now == 0) {
-            uint64_t v = rs.m_startingSeed;
-            for (auto& x : pl->m_varianceValues) {
-                x = (float)(v & 0xFFFF) / 32768.0 - 1.0;
-                v = 214013 * v + 2531011;
-            }
-            writeGdRandom(rs.m_startingSeed);
-        }
+        rs.takeRunningAttempt(pl);
 
         setMode(Mode::Recording);
 

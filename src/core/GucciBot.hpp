@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ak (A macro loaded or played in the middle of an attempt uses its own random numbers from there on, so it no longer breaks on that attempt)"
+    "2026-12-22-al (A macro starts the level the way it was recorded, so one that broke only on the first attempt plays on every attempt now, and an older macro learns its start from one good run)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "core/action_types.hpp"
+#include "core/running_tick.hpp"
+#include "core/start_kind.hpp"
 #include "tools/macro_ops.hpp"
 #include "core/checkpoint_player.hpp"
 
@@ -116,6 +118,9 @@ namespace gucci {
         std::vector<GameObject*> m_calcNonEffectObjects;
         int m_calcNonEffectObjectsSize = 0;
         bool m_hasLevelState = false;
+        // GucciBot (2026-12-22): the attempt's camera was one that waits at
+        // the level's start (m_unk322a, core/start_kind.hpp).
+        bool m_heldCamera = false;
 
         // GucciPracticeFix::m_p2DualGravity at this checkpoint (Maintain
         // gravity's upright for player 2 in a 2-player dual). -1: not known
@@ -158,6 +163,10 @@ namespace gucci {
         // processQueuedButtons, cleared at every reset and put back from the
         // checkpoint a respawn restores.
         int m_p2DualGravity = -1;
+
+        // GucciBot (2026-12-22): this reset put a waiting camera back
+        // (applyCheckpoint), so GD's reset leaves out its spawn effect.
+        bool m_heldPutBack = false;
 
         SavedCheckpointState* m_forcedState = nullptr;
 
@@ -333,12 +342,55 @@ namespace gucci {
         std::string m_madeOnGd;
         std::string m_madeWithGb;
         void stampMadeHere();
+        // How the macro's run started, and the start rules it was recorded
+        // under (2026-12-22, core/start_kind.hpp): read from the file, saved
+        // with it, and taken from the running attempt when a recording begins
+        // (stampStart). A playback starts each run the same way
+        // (hook_playlayer.cpp, resetLevel).
+        startkind::Kind m_startKind = startkind::Unknown;
+        uint8_t m_startRules = 0;
+        void stampStart();
+        // Clears what the attempt before left that GD's reset doesn't, so a
+        // run starts as it does on a level that just opened. For a run under
+        // the start rules, right after GD's reset and before its first tick.
+        void forgetLastAttempt(PlayLayer* pl);
+        // The running attempt began with that still in it: every one does in
+        // Off, but the one that opened the level.
+        bool m_hasLeftovers = false;
+        // For a macro that doesn't say how it started: what its own playbacks
+        // showed, kept beside it as replays/sidecars/<file>.start.
+        startkind::Learned m_startLearned;
+        // The kind of start the running playback of the whole macro had.
+        // Unknown in an attempt that isn't one: a respawn, a macro loaded or
+        // Play switched on part way.
+        startkind::Kind m_runStart = startkind::Unknown;
+        startkind::Kind startToPlay() const {
+            return m_startKind != startkind::Unknown ? m_startKind : m_startLearned.kind;
+        }
+        // That playback ended: it finished the level, or it died.
+        void noteRunEnd(bool finished);
+        // The attempt that's running becomes a new macro's own run: a
+        // recording, or the pathfinder, starts in it from Off. Its start and
+        // its random numbers are the macro's.
+        void takeRunningAttempt(PlayLayer* pl);
+        // Under the start rules everything GD draws from its shared random
+        // state is the macro's too: this sets the state tick `frame` draws
+        // from (hook_randtriggergameobject.cpp).
+        bool seedsGdRandom() const;
+        void seedGdRandom(uint32_t frame) const;
         // This attempt's random numbers aren't the loaded macro's: it began
         // in Off, which draws fresh ones, or the macro was loaded after it
         // began. Playback starting in it puts the macro's in
         // (seedRunningAttempt, from setMode).
         bool m_seedsNotMacros = false;
         void seedRunningAttempt();
+        // GucciBot (2026-12-22): ...and that attempt didn't start the way the
+        // macro's own run did, in a level where it matters: the level starts
+        // over before any of the macro has played. Any reset
+        // will do; restartToPlay makes one, from drawScene, once the level
+        // runs (not in GD's pause menu, or while the level still opens).
+        bool m_restartToPlay = false;
+        void restartToPlay();
         // GucciBot (2026-11-24, 2.0.1): something was recorded into the macro
         // in memory, or a pathfinder made it (both stampMadeHere), since it
         // was last loaded or saved to its own file (m_savedFrom).
@@ -384,6 +436,10 @@ namespace gucci {
 
         [[nodiscard]] std::optional<gb::Action> getCurrentQueuedInput() const;
         [[nodiscard]] std::optional<gb::Action> getNextInput(uint32_t frame);
+        // GucciBot (2026-12-22): the macro restarts the attempt by itself on
+        // `frame`, and that's played between two ticks, where it was recorded
+        // (playOwnRestart, hook_gjbasegamelayer.cpp): under the start rules.
+        [[nodiscard]] bool ownRestartAt(uint32_t frame) const;
 
         // GucciBot (2026-11-10): the index of the action getNextInput handed out
         // last (Ship Steering's gate). Read only.
@@ -578,6 +634,14 @@ namespace gucci {
 
         uint32_t m_frame = 0;
         uint64_t m_frameOnLastAttempt = 0;
+        // The kind of start GD's reset must give the attempt, only while that
+        // reset runs (PlayLayer::resetLevel to resetLevelVariables). Unknown:
+        // GD's own.
+        startkind::Kind m_forceStart = startkind::Unknown;
+        // That reset starts an attempt of a macro under the start rules: its
+        // run's first, or the next one after a death or restart inside the
+        // macro.
+        bool m_ruledReset = false;
         int totalStepCount = 1;
         int estimatedStepCount = 1;
         float m_lastTfp = 0.f;
@@ -682,6 +746,12 @@ namespace gucci {
             return getPhysicsDt() * std::fmin(getTimeWarp(), 1.0f);
         }
         uint32_t getFrame() const;
+        // The tick GD is in the middle of, one number in every build, where
+        // getFrame() has or hasn't counted it yet (core/running_tick.hpp).
+        uint32_t getRunningTick() const;
+        RunningTick m_runningTick;
+        // That number for the tick the player last died in (destroyPlayer).
+        uint32_t m_deathTick = 0;
 
         void incrementFrame() {
             m_frame++;
