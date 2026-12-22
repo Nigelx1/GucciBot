@@ -2,6 +2,9 @@
 REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, and the Frame Editor's rules.
 
 setlocal
+REM Always this folder's own files. Started from another folder, this used to compile and test that
+REM folder's copy of the code (seen 2026-12-22: a worktree's run had tested master's files).
+cd /d "%~dp0"
 set VCVARS="C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
 if not exist %VCVARS% (
     echo Could not find vcvars64.bat -- edit the path at the top of this file.
