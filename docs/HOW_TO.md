@@ -122,7 +122,7 @@ The other three are **new in 2.1**:
 
 To change tabs, press the arrows at the top of the window, or **Shift+Right** and **Shift+Left** on a keyboard. While the small window shows, those two go to the tabs and not to the game, so your player doesn't move in a platformer. To pick other keys, go to **Settings > Keybinds** and click the one next to **Next compact tab** or **Previous compact tab**. Then press the new key, on its own or with Shift held.
 
-**Full menu**, at the bottom of every tab, goes back to the whole menu. Compact Mode opens on the tab you last used, and it has no search box.
+**Full menu**, at the bottom of every tab, goes back to the whole menu, on the page that goes with the tab (Hacks for Practice). Compact Mode opens on the tab you last used, and it has no search box.
 
 ![Compact Mode's four tabs](images/howto/compact.png)
 *Compact Mode: the quick controls in one small window, on each of its four tabs.*

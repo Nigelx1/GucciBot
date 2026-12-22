@@ -4787,12 +4787,13 @@ namespace gucci::ui {
         struct CompactTab {
             const char* name;  // shown, and saved (ui_compact_tab)
             void (*draw)();
+            void (*page)();  // the page Full menu opens from it (Nigel, 2026-12-22)
         };
         const CompactTab kCompactTabs[] = {
-            {"Macro", compactMacro},
-            {"Calculate", compactCalculate},
-            {"Render", compactRender},
-            {"Practice", compactPractice},
+            {"Macro", compactMacro, pageMacro},
+            {"Calculate", compactCalculate, pages::calculate},
+            {"Render", compactRender, pageRender},
+            {"Practice", compactPractice, pageHacks},  // where most of its rows are
         };
         constexpr int kCompactTabCount = static_cast<int>(std::size(kCompactTabs));
 
@@ -4877,8 +4878,12 @@ namespace gucci::ui {
             if (ImGui::Begin(fmt::format("{}###compact", brandName()).c_str(), &open, ImGuiWindowFlags_NoCollapse)) {
                 int const by = compactHeader();
                 kCompactTabs[g_compactTab].draw();
-                if (kit::Button("Full menu", Tone::Plain, -1.f))
+                if (kit::Button("Full menu", Tone::Plain, -1.f)) {
+                    for (int i = 0; i < kPageCount; ++i)
+                        if (kPages[i].draw == kCompactTabs[g_compactTab].page)
+                            g_page = i;
                     setCompactMode(false);
+                }
                 if (by)
                     stepCompactTab(by);
             }

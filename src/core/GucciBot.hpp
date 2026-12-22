@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-aw (The Showcase render preset has no fades and leaves the bitrate at 0, the way Nigel's own render settings are)"
+    "2026-12-22-ax (Compact Mode's Full menu button opens the page that goes with the tab: Macro, Calculate, Render, and Hacks from Practice)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
