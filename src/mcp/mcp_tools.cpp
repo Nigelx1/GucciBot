@@ -323,6 +323,7 @@ namespace gucci::mcp {
             auto menu = obj();
             menu["open"] = s.open;
             menu["compact"] = s.compact;
+            menu["compact_tab"] = s.compactTab;
             menu["page"] = s.page;
             menu["theme"] = s.themeName;
             menu["test_theme"] = s.testTheme;
@@ -330,7 +331,7 @@ namespace gucci::mcp {
             out["menu"] = menu;
             if (out.contains("outline")) {
                 std::string head = fmt::format("menu {}  page={}  theme={}{}{}\n", s.open ? "open" : "shut", s.page,
-                                               s.themeName, s.compact ? "  compact" : "",
+                                               s.themeName, s.compact ? "  compact: " + s.compactTab : "",
                                                s.testTheme ? "  (a test's theme)" : "");
                 out["outline"] = head + out["outline"].asString().unwrapOr("");
             }
@@ -1115,8 +1116,8 @@ namespace gucci::mcp {
             "(the Pages layout, not on a phone; gucci_ui's windows give its rect a frame "
             "later). Returns open, page, pages (the sidebar's, in "
             "order), theme {id, name, custom}, themes (every name), effects, test "
-            "{theme, effects} and compact (with Compact mode on, its small window "
-            "shows instead of the pages).",
+            "{theme, effects}, compact (with Compact mode on, its small window "
+            "shows instead of the pages) and compact_tab, the tab that window is on.",
             schemaOf({{"open", "boolean", "show (true) or hide (false) the menu"},
                       {"page", "string", "a page's title as the sidebar shows it"},
                       {"theme", "string", "a theme's name, built-in or custom; \"\" puts the user's own back"},
@@ -1197,6 +1198,7 @@ namespace gucci::mcp {
                 test["effects"] = s.testEffects;
                 out["test"] = test;
                 out["compact"] = s.compact;
+                out["compact_tab"] = s.compactTab;
                 return out;
             },
         });

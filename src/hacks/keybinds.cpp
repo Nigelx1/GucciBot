@@ -310,7 +310,19 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
         // A key-capture control in the menu takes the key first.
         if (down && !repeat && ui::feedKeyCapture(k))
             return false;
-        if (ImGui::GetIO().WantTextInput)
+        // Ctrl, Alt and the Windows/Command key as Geode set them for this
+        // key: with one held it's some other shortcut, not one of the menu's
+        // own keys below.
+        bool const otherMods = ui::ctrlHeld() || this->getAltKeyPressed() || this->getCommandKeyPressed();
+        bool const typing = ImGui::GetIO().WantTextInput;
+        // Compact Mode's tab hotkeys (Shift and an arrow, unless rebound) are
+        // its window's alone while it shows: neither the game nor another
+        // hotkey on that key gets them, so the arrow doesn't move a platformer
+        // player. Asked even while a text box has the keys, for the release of
+        // one pressed just before the box was clicked.
+        if (ui::compactTabKey(k, down, repeat, otherMods, typing))
+            return false;
+        if (typing)
             return true;
         // Ctrl+Z, Ctrl+Y (Ctrl+Shift+Z) and Ctrl+A while the Frame Editor has
         // the keyboard are its undo, redo and select all, and go no further:
@@ -323,9 +335,6 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
         // only while something is selected for them to act on: with nothing
         // selected, Escape still pauses the level, the arrows still move a
         // platformer player, and a hotkey on the key still fires.
-        // Ctrl, Alt and the Windows/Command key as Geode set them for this
-        // key: with one held it's a shortcut, not the editor's.
-        bool const otherMods = ui::ctrlHeld() || this->getAltKeyPressed() || this->getCommandKeyPressed();
         if (ui::pages::editorKey(k, down, repeat, otherMods))
             return false;
         // Ctrl+F in the menu goes to its search box (ui/search.cpp), not to a

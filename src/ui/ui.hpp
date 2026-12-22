@@ -6,6 +6,8 @@
 // Pages, widgets, the look and the settings registry live in src/ui/ and are
 // not included from outside it.
 
+#include "hacks/key_chord.hpp"
+
 #include <imgui.h>
 
 #include <filesystem>
@@ -58,6 +60,10 @@ namespace gucci::ui {
         int onPreventDeath = 0;
         int onMirrorInputs = 0;
         int onCompactMode = 0;
+        // Compact Mode's tabs: the two hotkeys that can hold Shift with their
+        // key (hacks/key_chord.hpp).
+        int onCompactNext = keychord::kShift | 0x27;  // Shift+Right
+        int onCompactPrev = keychord::kShift | 0x25;  // Shift+Left
     };
     Keys& keys();
 
@@ -65,6 +71,13 @@ namespace gucci::ui {
     // hands it here first. True when the key was taken (Escape unbinds).
     bool feedKeyCapture(int keyCode);
     bool capturingKey();
+
+    // Compact Mode's two tab hotkeys, from the keyboard hook: true when this
+    // key is theirs (the press, its repeats and its release), so nothing else
+    // gets it, the game's movement keys included. A press counts only while
+    // the small window is on screen, and not while `typing` (a text box has
+    // the keyboard). `otherMods`: Ctrl, Alt or the Windows/Command key held.
+    bool compactTabKey(int keyCode, bool down, bool repeat, bool otherMods, bool typing);
 
     // Ctrl is held (on a Mac, Cmd counts too), for a Ctrl-click or a Ctrl key
     // in the menu, as the game's keyboard has it (hacks/keybinds.hpp,
@@ -77,7 +90,8 @@ namespace gucci::ui {
     // has the same two faults on Windows.
     bool shiftHeld();
 
-    // Human-readable name of a key code ("Left Alt", "F5", "Unbound").
+    // Human-readable name of a hotkey ("Left Alt", "F5", "Shift+Right",
+    // "Unbound").
     std::string keyName(int keyCode);
 
     // ---- themes, as far as other features need them
@@ -227,6 +241,7 @@ namespace gucci::ui {
     struct MenuState {
         bool open = false;
         bool compact = false;              // Compact mode: its small window shows instead of the pages
+        std::string compactTab;            // ... and the tab it's on
         std::string page;                  // the page showing
         std::vector<std::string> pages;    // pageTitles()
         int themeId = 0;                   // as activeThemeId()

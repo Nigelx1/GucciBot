@@ -71,6 +71,7 @@ namespace gucci::ui::pages {
         void wheel(float turns);
     }
     void calculate();    // pages/calculate.cpp: Calculate (frame-window analyzer) settings + run
+    void calculateCompact();  // ... the rows Compact Mode's Calculate tab has
     void macroTools();   // pages/macro_tools.cpp: Macro Tools (diff, trim, merge, metadata, TPS changes)
     void editorTools();  // pages/editor_tools.cpp: Replace All and Macro Buffing (level editor)
     void jupiterTrainer();  // pages/trainer_pages.cpp: Nigel's Jupiter My Favourite Trainer
@@ -92,6 +93,7 @@ namespace gucci::ui::pages {
     void trainerVideoOverlay();  // ... the Trainer's, over the video you picked
     void anyTrainer();      // pages/trainer_pages.cpp: Trainer (any saved macro)
     void clickIndicators();  // pages/click_indicators_card.cpp: Click Indicators (both trainer pages)
+    void clickIndicatorsCompact();  // ... its on/off switch alone (Compact Mode's Practice tab)
     void indicators();      // pages/indicators.cpp: Survival Indicator, click cue + calibration, accuracy/streak (both trainer pages)
 
     // Cards drawn inside other pages

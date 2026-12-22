@@ -9,7 +9,8 @@ namespace gucci::keybinds {
 
     // Key-downs (not repeats) of that key code the hook handed on to the game
     // since launch, and the ones it kept (the Frame Editor's Ctrl keys, a
-    // key-capture control's key). 0 on iOS (no hook there).
+    // key-capture control's key, Compact Mode's tab hotkeys). 0 on iOS (no
+    // hook there).
     uint32_t handedOn(int keyCode);
     uint32_t kept(int keyCode);
 

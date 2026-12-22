@@ -80,6 +80,9 @@ namespace gucci::ui {
     namespace {
         bool g_open = false;
         bool g_compact = false;
+        int g_compactTab = 0;  // the tab it shows, in kCompactTabs' order (drawCompact)
+        int g_compactFrame = -10;  // the ImGui frame its window was last drawn in
+        int compactTabNamed(std::string const& name);  // 0, Macro, when none has that name
         int g_page = 0;
         Keys g_keys;
         int* g_captureTarget = nullptr;
@@ -93,7 +96,10 @@ namespace gucci::ui {
             const char* saveKey;
             const char* label;
             int Keys::*field;
+            const char* hint = nullptr;
         };
+        constexpr const char* kCompactTabHint =
+            "Only while Compact Mode's window shows. Can be a key with Shift held";
         // Saved names are the old menu's, so existing bindings carry over.
         const KeySlot kKeySlots[] = {
             {"key_menu", "Open the menu", &Keys::onMenu},
@@ -113,6 +119,8 @@ namespace gucci::ui {
             {"key_prevent_death", "Prevent death", &Keys::onPreventDeath},
             {"key_mirror_inputs", "Mirror inputs", &Keys::onMirrorInputs},
             {"key_compact_mode", "Compact mode", &Keys::onCompactMode},
+            {"key_compact_next", "Next compact tab", &Keys::onCompactNext, kCompactTabHint},
+            {"key_compact_prev", "Previous compact tab", &Keys::onCompactPrev, kCompactTabHint},
             {"key_trajectory", "Show Trajectory", &Keys::onTrajectory},
             {"key_hitboxes", "Hitboxes", &Keys::onHitboxes},
             {"key_hitborders", "Hitborders", &Keys::onHitborders},
@@ -195,6 +203,7 @@ namespace gucci::ui {
                 g_keys.*(slot.field) = static_cast<int>(mod->getSavedValue<int64_t>(slot.saveKey, g_keys.*(slot.field)));
             applySavedTheme();
             g_compact = mod->getSavedValue<bool>("ui_compact_mode", false);
+            g_compactTab = compactTabNamed(mod->getSavedValue<std::string>("ui_compact_tab", "Macro"));
             look().textScale = static_cast<float>(mod->getSavedValue<double>("ui_text_scale", 1.0));
             look().effects = mod->getSavedValue<bool>("ui_effects", true);
             look().accentCycle = mod->getSavedValue<bool>("theme_glow_cycle", false);
@@ -347,7 +356,16 @@ namespace gucci::ui {
     bool feedKeyCapture(int keyCode) {
         if (!g_captureTarget)
             return false;
-        *g_captureTarget = keyCode == static_cast<int>(enumKeyCodes::KEY_Escape) ? 0 : keyCode;
+        // Compact Mode's tab hotkeys can be a key with Shift held. Shift goes
+        // down first, so their buttons go on waiting for the key.
+        int hotkey = keyCode;
+        if (g_captureTarget == &g_keys.onCompactNext || g_captureTarget == &g_keys.onCompactPrev) {
+            auto const got = keychord::captured(keyCode, shiftHeld());
+            if (!got)
+                return true;
+            hotkey = *got;
+        }
+        *g_captureTarget = keyCode == static_cast<int>(enumKeyCodes::KEY_Escape) ? 0 : hotkey;
         g_justCaptured = g_captureTarget;
         g_captureTarget = nullptr;
         saveSettings();
@@ -387,6 +405,8 @@ namespace gucci::ui {
     }
 
     std::string keyName(int k) {
+        if (keychord::hasShift(k))
+            return "Shift+" + keyName(keychord::keyOf(k));
         if (k == 0)
             return "Unbound";
         if ((k >= '0' && k <= '9') || (k >= 'A' && k <= 'Z'))
@@ -1842,6 +1862,22 @@ namespace gucci::ui {
             kit::EndCard();
         }
 
+        // Game speed: under Tick rate (speedRows), and by itself on Compact
+        // Mode's Practice tab.
+        void gameSpeedRow(bool hints) {
+            auto* gb = GucciEngine::get();
+            kit::LegitGate gate;  // 1.00x while Legit only is on
+            // Typed, not a slider: any speed, exactly (a slider was the only
+            // way in, between 0.05x and 2x).
+            float speed = static_cast<float>(gb->updater.m_speedhack);
+            kit::RowBegin("Game speed", hints ? "Type it, e.g. 0.5 or 3 (1 is normal)" : nullptr);
+            if (kit::InputFloat("speed", &speed, 0.05f, "%.2f") && speed >= 0.01f && speed <= 20.f) {
+                gb->updater.m_speedhack = speed;
+                Mod::get()->setSavedValue<double>("eng_speed", speed);
+            }
+            kit::RowEnd();
+        }
+
         // Tick rate and Game speed: the Speed card's rows, and Compact Mode's
         // (without the hints there).
         void speedRows(bool hints) {
@@ -1869,15 +1905,7 @@ namespace gucci::ui {
                     gb->recordTpsChange(tps);
             }
             kit::RowEnd();
-            // Typed, not a slider: any speed, exactly (a slider was the only
-            // way in, between 0.05x and 2x).
-            float speed = static_cast<float>(gb->updater.m_speedhack);
-            kit::RowBegin("Game speed", hints ? "Type it, e.g. 0.5 or 3 (1 is normal)" : nullptr);
-            if (kit::InputFloat("speed", &speed, 0.05f, "%.2f") && speed >= 0.01f && speed <= 20.f) {
-                gb->updater.m_speedhack = speed;
-                Mod::get()->setSavedValue<double>("eng_speed", speed);
-            }
-            kit::RowEnd();
+            gameSpeedRow(hints);
         }
 
         void pageMacro() {
@@ -2257,11 +2285,30 @@ namespace gucci::ui {
             }
         }
 
+        // The Hacks page's switches that Compact Mode's Practice tab has too
+        // (without the hints there).
+        void noclipRow(bool hints) {
+            cheatSwitch("Noclip", hints ? "Pass through hazards" : nullptr, &GucciEngine::get()->noclipEnabled,
+                        "hack_noclip");
+        }
+        void instantRespawnRow(bool hints) {
+            engineSwitch("Instant respawn", hints ? "Respawn the moment you die" : nullptr,
+                         &GucciEngine::get()->hackRespawnInstant, "hack_respawn_instant");
+        }
+        void practiceRangeRow(bool hints) {
+            cheatSwitch("Practice range", hints ? "Shows the loaded macro's clicks near you in the level" : nullptr,
+                        &GucciEngine::get()->practiceRangeEnabled, "practice_range");
+        }
+        void macroPathRow(bool hints) {
+            cheatSwitch("Macro path", hints ? "Draws the loaded macro's path and its clicks in the level" : nullptr,
+                        &GucciEngine::get()->showMacroPath, "show_macro_path");
+        }
+
         void pageHacks() {
             auto* gb = GucciEngine::get();
             auto& upd = gb->updater;
             kit::BeginCard("Gameplay", nullptr);
-            cheatSwitch("Noclip", "Pass through hazards", &gb->noclipEnabled, "hack_noclip");
+            noclipRow(true);
             if (gb->noclipEnabled)
                 engineSwitch("Flash on a blocked death", "Tints the player when noclip saves you", &gb->noclipDeathFlash,
                              "hack_noclip_flash");
@@ -2285,8 +2332,7 @@ namespace gucci::ui {
                                    &legitOnly))
                     legit::setOn(legitOnly);
             }
-            engineSwitch("Instant respawn", "Respawn the moment you die", &gb->hackRespawnInstant,
-                         "hack_respawn_instant");
+            instantRespawnRow(true);
             engineSwitch("Auto retry", "Respawn after your own delay instead of GD's", &gb->hackAutoRetry,
                          "hack_auto_retry");
             if (gb->hackAutoRetry && !gb->hackRespawnInstant) {
@@ -2333,10 +2379,8 @@ namespace gucci::ui {
                          "Every icon, color, trail, death effect and ship fire is yours to pick while it's on. Only "
                          "looks: nothing else unlocks",
                          &gb->hackIconHack, "hack_icon_hack");
-            cheatSwitch("Practice range", "Shows the loaded macro's clicks near you in the level",
-                        &gb->practiceRangeEnabled, "practice_range");
-            cheatSwitch("Macro path", "Draws the loaded macro's path and its clicks in the level", &gb->showMacroPath,
-                        "show_macro_path");
+            practiceRangeRow(true);
+            macroPathRow(true);
             if (gb->showMacroPath) {
                 if (kit::SliderRow("Marker size", nullptr, &gb->macroPathMarkerSize, 2.f, 24.f, "%.0f"))
                     saveFloat("macro_path_marker_size", gb->macroPathMarkerSize);
@@ -3048,14 +3092,20 @@ namespace gucci::ui {
             kit::EndCard();
         }
 
-        void pageRender() {
+        // ---- the Render page's rows that Compact Mode's Render tab has too
+
+        void renderPlatformNote() {
 #if !GB_FFMPEG
-        kit::Note("Rendering is Windows and Mac only for now: GucciBot doesn't ship FFmpeg for phones yet.",
-                  Tone::Warn);
+            kit::Note("Rendering is Windows and Mac only for now: GucciBot doesn't ship FFmpeg for phones yet.",
+                      Tone::Warn);
 #endif
+        }
+
+        // Start and stop, and why a render can't run: the Render card's.
+        // `compact`: shorter words on the buttons, since Compact Mode's window
+        // is too narrow for the card's at the larger text sizes.
+        void renderRunRows(bool compact) {
             auto* sl = SLRenderer::get();
-            auto* mod = Mod::get();
-            kit::BeginCard("Render", "Records the level to a video with FFmpeg.");
             if (sl->isRecording()) {
                 kit::Chip("Rendering", Tone::Bad);
                 kit::Hint(fmt::format("{} frames written{}, {:.1f} s of the level so far",
@@ -3080,7 +3130,7 @@ namespace gucci::ui {
                 // From frame 0 rather than wherever the attempt is: the level
                 // goes back to its start (in practice mode too), then the render
                 // starts on the next frame (startIfQueued, the drawScene hook).
-                if (kit::Button("Start from the beginning", Tone::Plain, -1.f)) {
+                if (kit::Button(compact ? "From the beginning" : "Start from the beginning", Tone::Plain, -1.f)) {
                     sl->loadSettingsFromGeode();
                     pl->resetLevelFromStart();
                     sl->queueStart();
@@ -3088,7 +3138,7 @@ namespace gucci::ui {
                 ImGui::EndDisabled();
             } else {
                 ImGui::BeginDisabled(!sl->isFFmpegLoaded());
-                if (kit::Button("Render the next level I open", Tone::Accent, -1.f))
+                if (kit::Button(compact ? "Render the next level" : "Render the next level I open", Tone::Accent, -1.f))
                     sl->m_startOnNextLevel = true;
                 ImGui::EndDisabled();
             }
@@ -3125,11 +3175,10 @@ namespace gucci::ui {
                     geode::utils::file::openFolder(gucci::stdPath(Mod::get()->getPersistentDir()) / "libraries");
             }
 #endif
-            kit::EndCard();
+        }
 
-            renderPresetsCard();
-
-            kit::BeginCard("Video", nullptr);
+        void renderSizeRows() {
+            auto* mod = Mod::get();
             int width = static_cast<int>(mod->getSavedValue<int64_t>("render_width", 1920));
             int height = static_cast<int>(mod->getSavedValue<int64_t>("render_height", 1080));
             int fps = static_cast<int>(mod->getSavedValue<int64_t>("render_fps", 60));
@@ -3145,14 +3194,45 @@ namespace gucci::ui {
             if (kit::InputInt("fps", &fps, 0) && fps > 0)
                 mod->setSavedValue<int64_t>("render_fps", fps);
             kit::RowEnd();
-            // Every row below is a saved setting the renderer reads when a
-            // render starts (SLRenderer::loadSettingsFromGeode, which loads the
-            // intro card's too), so a change applies from the next render.
-            auto saveSwitch = [&](const char* label, const char* hint, const char* key, bool def) {
-                bool v = mod->getSavedValue<bool>(key, def);
-                if (kit::SwitchRow(label, hint, &v))
-                    mod->setSavedValue<bool>(key, v);
-            };
+        }
+
+        // A row of the Render page kept as a saved value. The renderer reads
+        // these when a render starts (SLRenderer::loadSettingsFromGeode, which
+        // loads the intro card's too), so a change applies from the next one.
+        void saveSwitch(const char* label, const char* hint, const char* key, bool def) {
+            auto* mod = Mod::get();
+            bool v = mod->getSavedValue<bool>(key, def);
+            if (kit::SwitchRow(label, hint, &v))
+                mod->setSavedValue<bool>(key, v);
+        }
+        void saveText(const char* label, const char* hint, const char* key, const char* def, const char* placeholder) {
+            auto* mod = Mod::get();
+            std::string v = mod->getSavedValue<std::string>(key, def);
+            kit::RowBegin(label, hint);
+            if (kit::InputText(key, &v, placeholder))
+                mod->setSavedValue<std::string>(key, v);
+            kit::RowEnd();
+        }
+
+        void renderNameRow(bool hints) {
+            saveText("File name", hints ? "Blank picks one for you" : nullptr, "render_name", "", "automatic");
+        }
+        void renderAudioRow() {
+            saveSwitch("Include audio", nullptr, "render_include_audio", true);
+        }
+
+        void pageRender() {
+            renderPlatformNote();
+            auto* mod = Mod::get();
+            kit::BeginCard("Render", "Records the level to a video with FFmpeg.");
+            renderRunRows(false);
+            kit::EndCard();
+
+            renderPresetsCard();
+
+            kit::BeginCard("Video", nullptr);
+            renderSizeRows();
+            // The rows below are saved values too, as saveSwitch's are.
             auto saveSeconds = [&](const char* label, const char* key, double def, float most) {
                 float v = static_cast<float>(mod->getSavedValue<double>(key, def));
                 if (kit::SliderRow(label, nullptr, &v, 0.f, most, "%.1f s"))
@@ -3165,14 +3245,6 @@ namespace gucci::ui {
                 // Explained on hover, over the label or the slider (Nigel,
                 // 2026-11-20: the two sound sliders weren't clear).
                 kit::RowTooltip(tip);
-            };
-            auto saveText = [&](const char* label, const char* hint, const char* key, const char* def,
-                                const char* placeholder) {
-                std::string v = mod->getSavedValue<std::string>(key, def);
-                kit::RowBegin(label, hint);
-                if (kit::InputText(key, &v, placeholder))
-                    mod->setSavedValue<std::string>(key, v);
-                kit::RowEnd();
             };
             // The renderer keeps these as text holding a whole number.
             auto saveWhole = [&](const char* label, const char* hint, const char* key, int def, int least, int most) {
@@ -3230,7 +3302,7 @@ namespace gucci::ui {
             kit::EndCard();
 
             kit::BeginCard("Audio", nullptr);
-            saveSwitch("Include audio", nullptr, "render_include_audio", true);
+            renderAudioRow();
             saveText("Audio codec", nullptr, "render_audio_codec", "aac", "aac");
             saveVolume("Music volume", "render_music_volume");
             saveVolume("Sound effects volume", "render_sfx_volume",
@@ -3254,7 +3326,7 @@ namespace gucci::ui {
 
             kit::BeginCard("Output", nullptr);
             saveText("Folder", "Blank uses the default folder", "render_output_folder", "", "default");
-            saveText("File name", "Blank picks one for you", "render_name", "", "automatic");
+            renderNameRow(true);
             kit::EndCard();
 
             kit::BeginCard("Intro card", "anticroom's title card at the start of the video, inspired by NaN GD");
@@ -3547,7 +3619,7 @@ namespace gucci::ui {
 #else
             kit::BeginCard("Keybinds", "Click a key, then press the new one. Right-click unbinds.");
             for (auto const& slot : kKeySlots)
-                if (kit::KeyRow(slot.label, nullptr, &(g_keys.*(slot.field))))
+                if (kit::KeyRow(slot.label, slot.hint, &(g_keys.*(slot.field))))
                     saveSettings();
 #endif
             kit::EndCard();
@@ -4618,12 +4690,192 @@ namespace gucci::ui {
                 setOpen(false);
         }
 
-        // The quick controls while you play: the mode, a saved macro to load,
-        // its name, Save and Calculate, the tick rate and speed, and frame
-        // stepping in a level. Everything acts as it does in the full menu.
-        void drawCompact() {
+        // ------------------------------------------------------- Compact Mode
+        //
+        // GucciBot (2026-12-22): tabs, Juice's suggestion for 2.1. The small
+        // window has one for Calculate, one for Render and one for practice
+        // beside the first, each with only what's wanted in the middle of a
+        // level. Their rows are the full pages' own, drawn without the hints,
+        // so a switch does the same, and grays out the same, in both.
+
+        // The first tab: the quick controls while you play. The mode, a saved
+        // macro to load, its name, Save and Calculate, the tick rate and
+        // speed, and frame stepping in a level. Everything acts as it does in
+        // the full menu.
+        void compactMacro() {
             auto* gb = GucciEngine::get();
-            ImGui::SetNextWindowPos(ImVec2(12.f, 60.f), ImGuiCond_FirstUseEver);
+            int mode = gb->isRecording() ? 1 : gb->isPlaying() ? 2 : 0;
+            const char* modes[] = {"Off", "Rec", "Play"};
+            {
+                kit::LegitGate gate;  // Off only while Legit only is on
+                if (kit::Choice("mode", &mode, modes, 3))
+                    gb->setModeFromMenu(mode == 1   ? GucciEngine::Mode::Recording
+                                        : mode == 2 ? GucciEngine::Mode::Playing
+                                                    : GucciEngine::Mode::Idle);
+            }
+            // A saved macro, loaded as a click in the Saved macros list
+            // loads it (not while recording). One entry per file, tagged
+            // with its theme as the list is: a name saved under two
+            // themes is two entries, each loading its own file.
+            auto const& files = gb->storedMacroFiles;
+            auto const loadedExt = gb->replayName.empty() ? std::string()
+                                                          : gb->replay.getCurrentPath().extension().string();
+            std::vector<std::string> labels;
+            labels.reserve(files.size());
+            int pick = -1;
+            for (auto const& [name, ext] : files) {
+                if (name == gb->replayName && ext == loadedExt)
+                    pick = static_cast<int>(labels.size());
+                labels.push_back(pages::macroFileLabel(name, ext));
+            }
+            ImGui::BeginDisabled(gb->isRecording() || pages::macroLoadLock());
+            if (kit::Dropdown("macro", &pick, labels, labels.empty() ? "No saved macros" : "Load a saved macro") &&
+                pick >= 0 && pick < static_cast<int>(files.size())) {
+                auto const [name, ext] = files[static_cast<size_t>(pick)];
+                loadMacroByName(name, ext);
+            }
+            ImGui::EndDisabled();
+            kit::InputText("name", &gb->replayName, "macro name");
+            float const half = (kit::Avail() - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+            char const* const needs = saveNeeds();
+            ImGui::BeginDisabled(needs != nullptr);
+            if (kit::Button("Save", Tone::Accent, half))
+                saveLoadedMacro();
+            ImGui::EndDisabled();
+            saveQuestion();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!PlayLayer::get() || gb->replay.m_actionAtom.empty() || legit::on());
+            if (kit::Button("Calculate", Tone::Plain, -1.f))
+                startCalculate();
+            ImGui::EndDisabled();
+            saveNeedsRow(needs);
+            saveNoteRow();
+            // Nigel (2026-11-12): Compact Mode's quick controls, in his
+            // order: tick rate, speed, hitboxes, Show Trajectory, then the
+            // frame stepper. Both switches are cheats (grayed out under
+            // Legit only) and save the same keys as their full rows.
+            speedRows(false);
+            {
+                kit::LegitGate gate;
+                if (kit::SwitchRow("Show hitboxes", nullptr, &gb->showHitboxes))
+                    Mod::get()->setSavedValue<bool>("hack_hitboxes", gb->showHitboxes);
+                if (kit::SwitchRow("Show Trajectory", nullptr, &gb->pathPreview))
+                    Mod::get()->setSavedValue<bool>("hack_trajectory", gb->pathPreview);
+            }
+            if (PlayLayer::get())
+                stepButtons(true);
+        }
+
+        void compactCalculate() {
+            pages::calculateCompact();
+            if (PlayLayer::get())
+                stepButtons(true);
+        }
+
+        void compactRender() {
+            renderPlatformNote();
+            renderRunRows(true);
+            renderSizeRows();
+            renderNameRow(false);
+            renderAudioRow();
+        }
+
+        // What helps while practicing a level. The last three show the loaded
+        // macro.
+        void compactPractice() {
+            gameSpeedRow(false);
+            noclipRow(false);
+            instantRespawnRow(false);
+            practiceRangeRow(false);
+            macroPathRow(false);
+            pages::clickIndicatorsCompact();
+        }
+
+        struct CompactTab {
+            const char* name;  // shown, and saved (ui_compact_tab)
+            void (*draw)();
+        };
+        const CompactTab kCompactTabs[] = {
+            {"Macro", compactMacro},
+            {"Calculate", compactCalculate},
+            {"Render", compactRender},
+            {"Practice", compactPractice},
+        };
+        constexpr int kCompactTabCount = static_cast<int>(std::size(kCompactTabs));
+
+        int compactTabNamed(std::string const& name) {
+            for (int i = 0; i < kCompactTabCount; ++i)
+                if (name == kCompactTabs[i].name)
+                    return i;
+            return 0;
+        }
+
+        const char* compactTabName() {
+            return kCompactTabs[g_compactTab].name;
+        }
+
+        // The next tab (1) or the one before (-1), round from the last to the
+        // first. Saved at once, as Compact Mode's own switch is.
+        void stepCompactTab(int by) {
+            g_compactTab = (g_compactTab + by + kCompactTabCount) % kCompactTabCount;
+            Mod::get()->setSavedValue<std::string>("ui_compact_tab", compactTabName());
+        }
+
+        // Which tab this is, between an arrow to the one before and one to the
+        // next (phones have no keyboard for the hotkeys). How far to go: 0
+        // unless one was clicked.
+        int compactHeader() {
+            ImVec2 const start = ImGui::GetCursorPos();
+            float const wide = kit::Avail();
+            float const arrow = ImGui::GetFrameHeight();
+#if defined(GEODE_IS_MOBILE)
+            // No tip on a phone: a tap would leave it up over the rows below.
+            auto const tip = [](const char*, int) {};
+#else
+            auto const tip = [](const char* what, int hotkey) {
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", hotkey ? fmt::format("{} ({})", what, keyName(hotkey)).c_str() : what);
+            };
+#endif
+            int by = 0;
+            if (kit::Arrow("##prev", ImGuiDir_Left, "Previous tab"))
+                by = -1;
+            tip("Previous tab", g_keys.onCompactPrev);
+            {
+                UseFont f(Font::Strong);
+                const char* const name = compactTabName();
+                ImVec2 const size = ImGui::CalcTextSize(name);
+                ImGui::SetCursorPos(ImVec2(start.x + (wide - size.x) * 0.5f, start.y + (arrow - size.y) * 0.5f));
+                kit::Label(name);
+            }
+            ImGui::SetCursorPos(ImVec2(start.x + wide - arrow, start.y));
+            if (kit::Arrow("##next", ImGuiDir_Right, "Next tab"))
+                by = 1;
+            tip("Next tab", g_keys.onCompactNext);
+            return by;
+        }
+
+        void drawCompact() {
+            g_compactFrame = ImGui::GetFrameCount();
+            // GucciBot (2026-12-22): a phone's screen is 400 units tall, and a
+            // game's window on a PC can be as short. From 60 down, the taller
+            // tabs ended below it, and Full menu, their last row, couldn't be
+            // reached however far they scrolled. On such a screen the window
+            // starts at the top and is only as tall as the room under its
+            // top, wherever it's dragged. On a taller one nothing changes.
+            ImVec2 areaMin(12.f, 6.f);
+            ImVec2 areaMax(ImGui::GetIO().DisplaySize.x - 6.f, ImGui::GetIO().DisplaySize.y - 6.f);
+#if defined(GEODE_IS_MOBILE)
+            touch::screenArea(&areaMin, &areaMax);  // inside the notch
+#endif
+            bool const shortScreen = areaMax.y - areaMin.y < 560.f;
+            ImVec2 const place(areaMin.x, shortScreen ? areaMin.y : 60.f);
+            ImGui::SetNextWindowPos(place, ImGuiCond_FirstUseEver);
+            if (shortScreen) {
+                ImGuiWindow const* const drawn = ImGui::FindWindowByName("###compact");
+                float const room = areaMax.y - (drawn ? drawn->Pos.y : place.y);
+                ImGui::SetNextWindowSizeConstraints(ImVec2(260.f, 0.f), ImVec2(260.f, std::max(160.f, room)));
+            }
             ImGui::SetNextWindowSize(ImVec2(260.f, 0.f), ImGuiCond_Always);
             bool open = true;
             // The title bar shows the name (GBot's while disguised); after
@@ -4631,72 +4883,26 @@ namespace gucci::ui {
             // No search box here (Nigel, 2026-11-15: "i dont really like
             // search in compact mode"): it lives on the full menu's pages.
             if (ImGui::Begin(fmt::format("{}###compact", brandName()).c_str(), &open, ImGuiWindowFlags_NoCollapse)) {
-                int mode = gb->isRecording() ? 1 : gb->isPlaying() ? 2 : 0;
-                const char* modes[] = {"Off", "Rec", "Play"};
-                {
-                    kit::LegitGate gate;  // Off only while Legit only is on
-                    if (kit::Choice("mode", &mode, modes, 3))
-                        gb->setModeFromMenu(mode == 1   ? GucciEngine::Mode::Recording
-                                            : mode == 2 ? GucciEngine::Mode::Playing
-                                                        : GucciEngine::Mode::Idle);
-                }
-                // A saved macro, loaded as a click in the Saved macros list
-                // loads it (not while recording). One entry per file, tagged
-                // with its theme as the list is: a name saved under two
-                // themes is two entries, each loading its own file.
-                auto const& files = gb->storedMacroFiles;
-                auto const loadedExt = gb->replayName.empty() ? std::string()
-                                                              : gb->replay.getCurrentPath().extension().string();
-                std::vector<std::string> labels;
-                labels.reserve(files.size());
-                int pick = -1;
-                for (auto const& [name, ext] : files) {
-                    if (name == gb->replayName && ext == loadedExt)
-                        pick = static_cast<int>(labels.size());
-                    labels.push_back(pages::macroFileLabel(name, ext));
-                }
-                ImGui::BeginDisabled(gb->isRecording() || pages::macroLoadLock());
-                if (kit::Dropdown("macro", &pick, labels, labels.empty() ? "No saved macros" : "Load a saved macro") &&
-                    pick >= 0 && pick < static_cast<int>(files.size())) {
-                    auto const [name, ext] = files[static_cast<size_t>(pick)];
-                    loadMacroByName(name, ext);
-                }
-                ImGui::EndDisabled();
-                kit::InputText("name", &gb->replayName, "macro name");
-                float const half = (kit::Avail() - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-                char const* const needs = saveNeeds();
-                ImGui::BeginDisabled(needs != nullptr);
-                if (kit::Button("Save", Tone::Accent, half))
-                    saveLoadedMacro();
-                ImGui::EndDisabled();
-                saveQuestion();
-                ImGui::SameLine();
-                ImGui::BeginDisabled(!PlayLayer::get() || gb->replay.m_actionAtom.empty() || legit::on());
-                if (kit::Button("Calculate", Tone::Plain, -1.f))
-                    startCalculate();
-                ImGui::EndDisabled();
-                saveNeedsRow(needs);
-                saveNoteRow();
-                // Nigel (2026-11-12): Compact Mode's quick controls, in his
-                // order: tick rate, speed, hitboxes, Show Trajectory, then the
-                // frame stepper. Both switches are cheats (grayed out under
-                // Legit only) and save the same keys as their full rows.
-                speedRows(false);
-                {
-                    kit::LegitGate gate;
-                    if (kit::SwitchRow("Show hitboxes", nullptr, &gb->showHitboxes))
-                        Mod::get()->setSavedValue<bool>("hack_hitboxes", gb->showHitboxes);
-                    if (kit::SwitchRow("Show Trajectory", nullptr, &gb->pathPreview))
-                        Mod::get()->setSavedValue<bool>("hack_trajectory", gb->pathPreview);
-                }
-                if (PlayLayer::get())
-                    stepButtons(true);
+                int const by = compactHeader();
+                kCompactTabs[g_compactTab].draw();
                 if (kit::Button("Full menu", Tone::Plain, -1.f))
                     setCompactMode(false);
+                if (by)
+                    stepCompactTab(by);
             }
             ImGui::End();
             if (!open)
                 setOpen(false);
+        }
+
+        // Compact Mode's window is on screen with nothing over it that wants
+        // the keys (a question box, like Save's): its tab hotkeys act.
+        bool compactListens() {
+            if (!g_open || !g_compact || !ImGui::GetCurrentContext())
+                return false;
+            // Drawn in the last frame, or in this one: a video over the menu,
+            // or GucciBot switched off, draws something else in its place.
+            return ImGui::GetFrameCount() - g_compactFrame <= 1 && !ImGui::GetTopMostPopupModal();
         }
 
         // ------------------------------------------------------------ overlay
@@ -4736,11 +4942,26 @@ namespace gucci::ui {
             ImGui::End();
         }
 
+        // Where Calculate's box over the level goes: the top left corner, or
+        // to the right of Compact Mode's window while that's there too.
+        // GucciBot (2026-12-22): the box lay over the small window's title and
+        // its tab arrows, and took their clicks.
+        ImVec2 calculateBoxPos() {
+            ImVec2 const corner(10.f, 10.f);
+            ImGuiWindow const* compact = ImGui::FindWindowByName("###compact");
+            ImGuiWindow const* box = ImGui::FindWindowByName("##calculateBox");
+            if (!compact || !compact->WasActive || !box ||
+                !compact->Rect().Overlaps(ImRect(corner, ImVec2(corner.x + box->Size.x, corner.y + box->Size.y))))
+                return corner;
+            float const beside = compact->Pos.x + compact->Size.x + 8.f;
+            return beside + box->Size.x <= ImGui::GetIO().DisplaySize.x ? ImVec2(beside, corner.y) : corner;
+        }
+
         void drawOverlay() {
             // Calculate's progress and its Cancel in the level, menu open or
             // not (they were only on the Calculate page).
             if (auto& fw = ::Bot::get()->frameWindow(); fw.running() && PlayLayer::get()) {
-                ImGui::SetNextWindowPos(ImVec2(10.f, 10.f), ImGuiCond_Always);
+                ImGui::SetNextWindowPos(calculateBoxPos(), ImGuiCond_Always);
                 ImGui::SetNextWindowBgAlpha(overLevelAlpha(0.7f));
                 ImGuiWindowFlags const flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
@@ -5041,6 +5262,16 @@ namespace gucci::ui {
 
     } // namespace
 
+    bool compactTabKey(int keyCode, bool down, bool repeat, bool otherMods, bool typing) {
+        static keychord::Taken s_taken;
+        int const hotkeys[] = {g_keys.onCompactNext, g_keys.onCompactPrev};
+        auto const got = s_taken.on(hotkeys, keyCode, down, repeat, shiftHeld(), otherMods,
+                                    !typing && compactListens());
+        if (got.pressed >= 0)
+            stepCompactTab(got.pressed == 0 ? 1 : -1);
+        return got.mine;
+    }
+
     std::string savedMacroTag(std::string const& ext) {
         return macroTag(ext);
     }
@@ -5226,6 +5457,7 @@ namespace gucci::ui {
         MenuState s;
         s.open = g_open;
         s.compact = g_compact;
+        s.compactTab = compactTabName();
         s.page = pageTitle();
         s.pages = pageTitles();
         s.themeId = themes::activeId();

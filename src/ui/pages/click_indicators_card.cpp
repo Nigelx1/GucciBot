@@ -31,7 +31,22 @@ namespace gucci::ui::pages {
             ImGui::PopID();
             return changed;
         }
+
+        // The card's own switch, and Compact Mode's.
+        bool onRow(bool hints) {
+            kit::LegitGate gate;
+            return kit::SwitchRow("Click Indicators",
+                                  hints ? "In a trainer's level, that trainer's macro; anywhere else, the macro loaded on "
+                                          "the Macro page, in its own level. Hidden while a macro plays or records."
+                                        : nullptr,
+                                  &gucci::clickind::settings().enabled);
+        }
     } // namespace
+
+    void clickIndicatorsCompact() {
+        if (onRow(false))
+            gucci::clickind::save();
+    }
 
     void clickIndicators() {
         namespace ci = gucci::clickind;
@@ -39,13 +54,7 @@ namespace gucci::ui::pages {
         bool changed = false;
         kit::BeginCard("Click Indicators",
                        "Where the macro clicks, in the level and down a lane. It never clicks for you.");
-        {
-            kit::LegitGate gate;
-            changed |= kit::SwitchRow("Click Indicators",
-                                      "In a trainer's level, that trainer's macro; anywhere else, the macro loaded on "
-                                      "the Macro page, in its own level. Hidden while a macro plays or records.",
-                                      &s.enabled);
-        }
+        changed |= onRow(true);
         if (s.enabled) {
             if (auto const* what = ci::showing(); what && *what)
                 kit::Hint(fmt::format("Showing {}.", what).c_str());

@@ -104,19 +104,28 @@ Phones always use Pages, because the windows need a mouse.
 
 Want a small window instead of the whole menu? Switch on **Settings > Look > Compact mode** (or bind a key to **Compact mode** in Settings > Keybinds).
 
-Compact Mode has the things you use most:
+Compact Mode has the things you use most. Since 2.1 it has four tabs, each a short list of its own.
+
+**Macro** is the first one:
 
 - **Mode** (Off, Rec, Play) and **Load a saved macro**
 - the macro's **Name**, **Save** and **Calculate**
 - **Tick rate** and **Game speed**
 - **Show hitboxes** and **Show Trajectory**
 - **Pause** (or **Resume**) and the **<** and **>** step buttons
-- **Full menu**, to go back to the whole menu
 
-Everything in that list except Mode, Name and Save is **new in 2.0**. Compact Mode has no search box.
+The other three are **new in 2.1**:
 
-![Compact Mode](images/howto/compact.png)
-*Compact Mode: the quick controls in one small window.*
+- **Calculate**: start a run, see how far it is, cancel it, or continue one that stopped. Then **Show windows**, **Play sounds**, **Sub-tick (CBF)** (Count sub-tick windows, on the Calculate page) and the Pause and step buttons.
+- **Render**: start and stop a render, the video's **Width**, **Height** and **FPS**, its **File name**, and **Include audio**.
+- **Practice**: **Game speed**, **Noclip**, **Instant respawn**, **Practice range**, **Macro path** and **Click Indicators**.
+
+To change tabs, press the arrows at the top of the window, or **Shift+Right** and **Shift+Left** on a keyboard. While the small window shows, those two go to the tabs and not to the game, so your player doesn't move in a platformer. To pick other keys, go to **Settings > Keybinds** and click the one next to **Next compact tab** or **Previous compact tab**. Then press the new key, on its own or with Shift held.
+
+**Full menu**, at the bottom of every tab, goes back to the whole menu. Compact Mode opens on the tab you last used, and it has no search box.
+
+![Compact Mode's four tabs](images/howto/compact.png)
+*Compact Mode: the quick controls in one small window, on each of its four tabs.*
 
 ---
 

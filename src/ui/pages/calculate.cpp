@@ -175,32 +175,37 @@ namespace gucci::ui::pages {
 
         // ---- cards
 
-        void runCard() {
+        // The run and its results: the Calculate card's rows, and (compact)
+        // Compact Mode's Calculate tab's. That window is narrow: its buttons
+        // fill the line, what's only for afterwards (Copy info, Clear, Share
+        // my windows) stays on the page, and so do the long hints.
+        void runRows(bool compact) {
             auto* gb = GucciEngine::get();
             auto& fw = analyzer();
             auto const& actions = gb->replay.m_actionAtom.m_actions;
-
-            kit::BeginCard("Calculate", "Measures how far each input of the loaded macro can move and still pass. "
-                                         "The whole frame-window trend started with NaN GD.");
+            float const width = compact ? -1.f : 0.f;
 
             if (fw.running()) {
-                kit::Progress(fw.progress(), fw.status().c_str());
+                // What it's doing is in the corner box over the level too
+                // (ui/shell.cpp drawOverlay), with the room for it.
+                std::string const done = fmt::format("{:.0f}%", fw.progress() * 100.f);
+                kit::Progress(fw.progress(), compact ? done.c_str() : fw.status().c_str());
                 kit::Gap(0.25f);
-                if (kit::Button("Cancel", Tone::Bad))
+                if (kit::Button("Cancel", Tone::Bad, width))
                     gb->cancelAnalysis();
             } else if (fw.returning()) {
                 std::string const back = fmt::format("Back to frame {}", fw.returnFrame());
                 kit::Progress(fw.returnProgress(), back.c_str());
                 kit::Gap(0.25f);
-                if (kit::Button("Stop"))
+                if (kit::Button("Stop", Tone::Plain, width))
                     fw.stopReturn();
             } else {
                 bool const canRun = PlayLayer::get() && !actions.empty();
                 ImGui::BeginDisabled(!canRun || legit::on());  // a Calculate run is a cheat
-                if (kit::Button("Calculate", Tone::Accent))
+                if (kit::Button("Calculate", Tone::Accent, width))
                     gb->analyzeFrameWindows();
                 ImGui::EndDisabled();
-                if (!fw.results().empty()) {
+                if (!compact && !fw.results().empty()) {
                     ImGui::SameLine();
                     if (kit::Button("Copy info")) {
                         bool const ok = geode::utils::clipboard::write(fw.describe());
@@ -213,19 +218,22 @@ namespace gucci::ui::pages {
                 }
                 // GucciBot (2026-11-15): Share my windows (ui/share.hpp), Nigel's ask of 11-11. On the
                 // row's next line when it wouldn't fit beside the others (a phone's narrow menu).
-                ImGui::SameLine();
-                if (ImGui::GetContentRegionAvail().x <
-                    ImGui::CalcTextSize("Share my windows").x + ImGui::GetStyle().FramePadding.x * 4.f)
-                    ImGui::NewLine();
-                share::button();
+                if (!compact) {
+                    ImGui::SameLine();
+                    if (ImGui::GetContentRegionAvail().x <
+                        ImGui::CalcTextSize("Share my windows").x + ImGui::GetStyle().FramePadding.x * 4.f)
+                        ImGui::NewLine();
+                    share::button();
+                }
                 if (!canRun)
                     kit::Hint("Needs a level open and a macro loaded.");
                 else if (legit::on())
                     kit::Hint(legit::kReason);
-                else if (!fw.results().empty())
+                else if (!compact && !fw.results().empty())
                     kit::Hint("Copy info: the precision and window breakdown in the format NaN uses in video "
                               "descriptions, grouped by your bands.");
-                share::notes();
+                if (!compact)
+                    share::notes();
                 // GucciBot (2026-11-15): a user's ask, after a 7-hour run stopped at about 85% and was
                 // saved with its windows. Only when some clicks have a window and some don't
                 // (FrameWindowAnalyzer::resumePoint); it counts every input without one and keeps the rest.
@@ -233,12 +241,19 @@ namespace gucci::ui::pages {
                     if (auto const rp = fw.resumePoint(PlayLayer::get()); rp.valid) {
                         kit::Gap(0.25f);
                         ImGui::BeginDisabled(legit::on());
-                        if (kit::Button("Continue from where it stopped"))
+                        if (kit::Button(compact ? "Continue" : "Continue from where it stopped", Tone::Plain, width))
                             gb->analyzeFrameWindows(true);
                         ImGui::EndDisabled();
+                        // GucciBot (2026-12-22): the page's two lines below in short, the settings part too:
+                        // Sub-tick (CBF) is a few rows under Continue in that window, and only the TPS is
+                        // checked against the first part (startRun).
+                        if (compact)
+                            kit::Hint(fmt::format("{} of {} clicks are counted. Keep the same settings.", rp.counted,
+                                                  rp.counted + rp.left)
+                                          .c_str());
                         // GucciBot (2026-11-15): after a run that stopped while counting again
                         // windows from an older one, those past the stop are counted again too.
-                        if (rp.recount)
+                        else if (rp.recount)
                             kit::Hint(fmt::format("{} of {} clicks are counted. The last run stopped while counting "
                                                   "again windows from an older run, so Continue counts the other {} "
                                                   "from click {}, those windows among them, and keeps the rest. Use "
@@ -286,7 +301,12 @@ namespace gucci::ui::pages {
                           "this macro's ship and wave clicks as cube clicks on this level. Press Calculate to count "
                           "them again from the start.",
                           Tone::Warn);
+        }
 
+        void runCard() {
+            kit::BeginCard("Calculate", "Measures how far each input of the loaded macro can move and still pass. "
+                                         "The whole frame-window trend started with NaN GD.");
+            runRows(false);
             kit::EndCard();
         }
 
@@ -635,15 +655,21 @@ namespace gucci::ui::pages {
                 gb->saveAcFrameWindowResults();
         }
 
+        // The Overlay card's first row, and one of Compact Mode's.
+        void showWindowsRow(bool hints) {
+            if (flag("Show windows",
+                     hints ? "While a macro plays, markers appear once the player reaches each input. Off hides the "
+                             "markers, the HUD and the L* readout"
+                           : nullptr,
+                     &FW::enabled, true))
+                g_lstar = true;
+        }
+
         void overlayCard() {
             auto& s = S();
             kit::BeginCard("Overlay", "What the measured windows look like over the level.");
 
-            if (flag("Show windows",
-                     "While a macro plays, markers appear once the player reaches each input. Off hides the "
-                     "markers, the HUD and the L* readout",
-                     &FW::enabled, true))
-                g_lstar = true;
+            showWindowsRow(true);
             if (s.enabled) {
                 // Default Look (Nigel's 1.7 ask, rebuilt 2026-10-27): NaN GD's look
                 // drawn over the player's bands, which stay as they are
@@ -2158,6 +2184,19 @@ namespace gucci::ui::pages {
             }
         }
 
+        // What a frame's changes need, once all its rows are drawn.
+        void applyChanges() {
+            if (g_changed)
+                fwstore::save();
+            // Redraw from here with the new look. Never mid-run: the analyzer
+            // owns the screen then, and everything is redrawn when it finishes.
+            auto& fw = analyzer();
+            if (g_look && !fw.running())
+                fw.clearDisplay();
+            if (g_lstar)
+                lstar::Solver::get()->markDirty();
+        }
+
     } // namespace
 
     void calculate() {
@@ -2183,16 +2222,19 @@ namespace gucci::ui::pages {
         importExportCard();
         advancedCard();
         confirms();
+        applyChanges();
+    }
 
-        if (g_changed)
-            fwstore::save();
-        // Redraw from here with the new look. Never mid-run: the analyzer
-        // owns the screen then, and everything is redrawn when it finishes.
-        auto& fw = analyzer();
-        if (g_look && !fw.running())
-            fw.clearDisplay();
-        if (g_lstar)
-            lstar::Solver::get()->markDirty();
+    // Start a run, see it through, and the three switches worth changing
+    // without leaving the level. The page's note about this platform isn't
+    // repeated here: the first tab's Calculate button hasn't had it either.
+    void calculateCompact() {
+        g_changed = g_look = g_lstar = false;
+        runRows(true);
+        showWindowsRow(false);
+        flag("Play sounds", nullptr, &FW::playSounds);
+        flag("Sub-tick (CBF)", nullptr, &FW::subframeProbe);
+        applyChanges();
     }
 
 } // namespace gucci::ui::pages
