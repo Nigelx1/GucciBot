@@ -18,6 +18,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include "hooks/gd_checkpoints.hpp"
+#include "hooks/pause_hold.hpp"
 #include <Geode/modify/GJEffectManager.hpp>
 #include <Geode/binding/GJGroundLayer.hpp>
 
@@ -143,6 +144,16 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         // and the drawn frame it was last asked in.
         std::vector<PlayerButtonCommand> m_heldFromCbf;
         unsigned m_cbfFrame = 0;
+
+        // A pause while recording (hooks/pause_hold.hpp): the clicks still
+        // waiting for their tick, kept from GD's pauseGame; how many events at
+        // the front of the queue are those and the pause's let-go; whether
+        // that let-go still waits for a tick; and the key-ups it left with
+        // nothing to let go of.
+        std::vector<PlayerButtonCommand> m_waitingAtPause;
+        size_t m_fromPause = 0;
+        bool m_letGoWaits = false;
+        pausehold::LateKeyUps m_lateKeyUps;
     };
 
     static void onModify(auto& self) {
@@ -909,7 +920,135 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         held.clear();
     }
 
+    // GucciBot (2026-12-21): a pause ends every hold (hooks/pause_hold.hpp).
+    // Recording, GD about to pause: it plays the clicks still waiting for
+    // their tick straight through handleButton, which leaves them out of the
+    // macro under Input FPS and Sub-tick clicks. They're kept from it for the
+    // next tick, Sub-tick clicks' on the tick's edge, where the let-go after
+    // them lands.
+    void keepWaitingClicks() {
+        auto& waiting = m_fields->m_waitingAtPause;
+        auto& live = scbf::LiveRecorder::get();
+        bool const onEdge = live.splitting();
+        if (onEdge)
+            for (auto const& due : live.takeDue(std::numeric_limits<uint32_t>::max()))
+                waiting.push_back(due.cmd);
+        for (auto const& cmd : m_queuedButtons)
+            waiting.push_back(cmd);
+        m_queuedButtons.clear();
+        if (onEdge)
+            for (auto& cmd : waiting)
+                cmd.m_timestamp = 0.0;
+    }
+
+    void putWaitingClicksBack() {
+        for (auto const& cmd : m_fields->m_waitingAtPause)
+            m_queuedButtons.push_back(cmd);
+        m_fields->m_waitingAtPause.clear();
+    }
+
+    pausehold::Mirror mirrorMode() {
+        auto& rs = GucciEngine::get()->replay;
+        if (!rs.m_mirrorInputs || !m_levelSettings->m_twoPlayerMode)
+            return pausehold::Mirror::Off;
+        return rs.m_mirrorInverted ? pausehold::Mirror::Inverted : pausehold::Mirror::On;
+    }
+
+    // The buttons down now, by the side they're queued on: what the macro has
+    // pressed, what a player holds, then the clicks Input FPS keeps waiting.
+    pausehold::Buttons heldNow() {
+        auto& rs = GucciEngine::get()->replay;
+        auto held = pausehold::heldByMacro(rs.m_actionAtom.m_actions, rs.m_actionAtom.length(),
+                                           m_levelSettings->m_twoPlayerMode, rs.hasFlippedControls());
+        for (int button = 1; button <= 3; ++button) {
+            if ((bool)m_player1->m_holdingButtons[button])
+                held.at(rs.sideFor(this, false), button) = true;
+            if (m_gameState.m_isDualMode && (bool)m_player2->m_holdingButtons[button])
+                held.at(rs.sideFor(this, true), button) = true;
+        }
+        if (GucciEngine::get()->updater.inputFpsActive())
+            for (auto const& cmd : m_fields->m_heldInputs)
+                held.click(cmd.m_isPlayer2, (int)cmd.m_button, cmd.m_isPush, mirrorMode());
+        return held;
+    }
+
+    // Recording, GD has paused or resumed: a let-go for whatever is still held
+    // goes into the queue, after the clicks still waiting there. The next tick
+    // takes it like any let-go, so it's in the macro, and the level sees it at
+    // the same moment of the tick as in playback.
+    void endHolds() {
+        auto& rs = GucciEngine::get()->replay;
+        auto const mirror = mirrorMode();
+        auto held = this->heldNow();
+        // The sides with a key down. Mirror inverted also holds a side while
+        // none is down there: that hold is the mirror's and goes on.
+        pausehold::Buttons keys{m_levelSettings->m_twoPlayerMode};
+        for (auto const& [key, last] : rs.m_lastInputs)
+            keys.at(key > 4, key > 4 ? key - 4 : key) = last.m_holding;
+        if (GucciEngine::get()->updater.inputFpsActive())
+            for (auto const& cmd : m_fields->m_heldInputs)
+                keys.at(cmd.m_isPlayer2, (int)cmd.m_button) = cmd.m_isPush;
+        for (auto const& cmd : m_queuedButtons) {
+            held.click(cmd.m_isPlayer2, (int)cmd.m_button, cmd.m_isPush, mirror);
+            keys.at(cmd.m_isPlayer2, (int)cmd.m_button) = cmd.m_isPush;
+        }
+        for (int button = 1; button <= 3; ++button) {
+            for (bool side2 : {false, true}) {
+                if (!held.at(side2, button) || (mirror == pausehold::Mirror::Inverted && !keys.at(side2, button)))
+                    continue;
+                queueButton(button, false, side2, 0.0);
+                held.click(side2, button, false, mirror);
+                m_fields->m_letGoWaits = true;
+            }
+        }
+        m_fields->m_fromPause = m_queuedButtons.size();
+        m_fields->m_lateKeyUps.afterPause();
+    }
+
+    // Recording, and the level resets before a tick took the pause's let-go
+    // (Restart in the pause menu). It belongs to the attempt that ends here:
+    // left to the reset, it would be the new one's, a release at frame 1 with
+    // no press before it.
+    void letGoBeforeReset() {
+        m_fields->m_fromPause = 0;
+        if (!m_fields->m_letGoWaits)
+            return;
+        m_fields->m_letGoWaits = false;
+        m_fields->m_heldInputs.clear();
+        // An intentional death lets go of both players itself, and its macro
+        // goes on: let go of here, onReset would add a release after it.
+        if (GucciEngine::get()->updater.m_canDie)
+            return;
+        for (auto* player : {m_player1, m_player2})
+            for (int button = 1; button <= 3; ++button)
+                if ((bool)player->m_holdingButtons[button])
+                    player->releaseButton(static_cast<PlayerButton>(button));
+    }
+
+    // A key held through a pause (or the Space that pressed Resume) comes up
+    // after its button was let go of. In plain GD that does nothing; recorded,
+    // it would be a release with no press before it. The first `fromPause`
+    // events came before it.
+    void dropLateKeyUps(size_t fromPause) {
+        if (m_queuedButtons.empty())
+            return;
+        auto held = this->heldNow();
+        std::vector<PlayerButtonCommand> const queued(m_queuedButtons.begin(), m_queuedButtons.end());
+        m_queuedButtons.clear();
+        for (size_t i = 0; i < queued.size(); ++i) {
+            auto const& cmd = queued[i];
+            int const button = (int)cmd.m_button;
+            if (i >= fromPause && m_fields->m_lateKeyUps.take(cmd.m_isPlayer2, button, cmd.m_isPush) &&
+                !held.at(cmd.m_isPlayer2, button))
+                continue;
+            held.click(cmd.m_isPlayer2, button, cmd.m_isPush, mirrorMode());
+            m_queuedButtons.push_back(cmd);
+        }
+    }
+
     void processQueuedButtons(float dt, bool clearInputQueue) {
+        size_t const fromPause = std::exchange(m_fields->m_fromPause, 0);
+        bool const letGoWaits = std::exchange(m_fields->m_letGoWaits, false);
         releaseFromCbf();
         auto* gb = GucciEngine::get();
         // Maintain gravity's player-2 upright (GucciPracticeFix::m_p2DualGravity):
@@ -948,6 +1087,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                 performMaintainGravity();
                 return;
             }
+            dropLateKeyUps(fromPause);
             auto& live = scbf::LiveRecorder::get();
             if (gb->updater.inputFpsActive())
                 holdUntilFrame();
@@ -964,6 +1104,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                 ~QueueRecorded() { s_queueRecorded = false; }
             } queueRecorded;
             GJBaseGameLayer::processQueuedButtons(dt, clearInputQueue);
+            // A pause's let-go is taken now, unless Input FPS still keeps it.
+            m_fields->m_letGoWaits = letGoWaits && !m_fields->m_heldInputs.empty();
             return;
         } else if (gb->isPlaying()) {
             uint32_t frame = gb->updater.getFrame();
@@ -1210,6 +1352,41 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::triggerGradientCommand(obj);
     }
 };
+
+// GD's pause and its resume (hooks/pause_hold.hpp, from hook_playlayer.cpp).
+namespace gucci::pausehold {
+
+    // GucciBot lets go itself only while the player records. Maintain gravity
+    // sets the button from UILayer's keys on every tick, so GD forgetting them
+    // is its let-go; and a pathfinder's plan goes on after a pause with the
+    // button it held.
+    static bool playerRecords() {
+        auto* gb = GucciEngine::get();
+        return gb->enabled && gb->isRecording() && !gb->replay.m_maintainGravity &&
+               !::Bot::get()->pathfinder().drivesGame();
+    }
+
+    void beforePause(GJBaseGameLayer* layer) {
+        if (playerRecords())
+            static_cast<GB7GJBaseGameLayer*>(layer)->keepWaitingClicks();
+    }
+
+    void afterPause(GJBaseGameLayer* layer, bool paused) {
+        static_cast<GB7GJBaseGameLayer*>(layer)->putWaitingClicksBack();
+        if (!paused)
+            return;
+        // GD forgot the walking keys too: a respawn doesn't press them again.
+        auto& pf = GucciEngine::get()->practiceFix;
+        pf.m_p1Left = pf.m_p1Right = pf.m_p2Left = pf.m_p2Right = false;
+        if (playerRecords())
+            static_cast<GB7GJBaseGameLayer*>(layer)->endHolds();
+    }
+
+    void beforeReset(GJBaseGameLayer* layer) {
+        static_cast<GB7GJBaseGameLayer*>(layer)->letGoBeforeReset();
+    }
+
+} // namespace gucci::pausehold
 
 // ENGINE_AUDIT §1.5: Silicate's GJEffectManager hook. Layout Mode hid
 // decoration and colours through the GJBaseGameLayer hooks above, but pulse

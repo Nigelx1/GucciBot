@@ -1,5 +1,5 @@
 @echo off
-REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, and the Frame Editor's rules.
+REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, the holds a pause ends, and the Frame Editor's rules.
 
 setlocal
 REM Always this folder's own files. Started from another folder, this used to compile and test that
@@ -149,6 +149,13 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_update_tests.cpp /Fe:build\run_update_tests.exe /Fo:build\ || exit /b 1
 
 build\run_update_tests.exe || exit /b 1
+
+REM A pause ending every hold (src/hooks/pause_hold.hpp): the buttons a macro leaves down, by player side, and
+REM the key-ups that come after the pause already let go.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_pausehold_tests.cpp /Fe:build\run_pausehold_tests.exe /Fo:build\ || exit /b 1
+
+build\run_pausehold_tests.exe || exit /b 1
 
 REM Calculate's bands (src/analysis/ac/band_pick.hpp): which band a window goes in, a whole band flooring a
 REM sub-tick value, a decimal edge holding it as printed, and a sub-tick value between two bands counting in

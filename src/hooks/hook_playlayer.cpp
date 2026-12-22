@@ -8,6 +8,7 @@
 #include "hooks/respawn.hpp"
 #include "hooks/level_exit.hpp"
 #include "hooks/gd_checkpoints.hpp"
+#include "hooks/pause_hold.hpp"
 #include "analysis/pathfinder.hpp"
 #include "analysis/ac/cbf.hpp"
 #include "analysis/ac/framewindow.hpp"
@@ -1084,6 +1085,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
             m_player2->releaseAllButtons();
             return PlayLayer::resetLevel();
         }
+        pausehold::beforeReset(this);
 #if !GB_NATIVE_ENGINE
         // The R key's restart: GD has just forgotten the held touches
         // (GBPortableRestartHold). Windows never forgets them (its byte patch).
@@ -1508,9 +1510,24 @@ class $modify(GB7PlayLayer, PlayLayer) {
         PlayLayer::setupHasCompleted();
     }
 
+    // GucciBot (2026-12-21): a pause ends every hold (hooks/pause_hold.hpp).
     void pauseGame(bool p0) {
         m_gameState.m_pauseCounter = 0;
-        PlayLayer::pauseGame(p0);
+        pausehold::beforePause(this);
+        {
+            pausehold::InGdPause inPause;
+            PlayLayer::pauseGame(p0);
+        }
+        // Not paused: GD turned it down, the level is over.
+        pausehold::afterPause(this, m_isPaused);
+    }
+
+    void resume() {
+        {
+            pausehold::InGdPause inPause;
+            PlayLayer::resume();
+        }
+        pausehold::afterPause(this, true);
     }
 
     void updateAttempts() {

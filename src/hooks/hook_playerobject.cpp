@@ -2,6 +2,7 @@
 #include "analysis/ac/cbf.hpp"
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/trajectory.hpp"
+#include "hooks/pause_hold.hpp"
 #include "hooks/util_midhook.hpp"
 #include "core/gd_addresses.hpp"
 #include "absense/compat/bot.hpp"
@@ -442,7 +443,12 @@ class $modify(GB7PlayerObject, PlayerObject) {
 
     void releaseAllButtons() {
         auto* gb = GucciEngine::get();
-        if (gb->updater.m_canDie || gb->isPlaying())
+        // GucciBot (2026-12-21): a pause and its resume end the hold, as in
+        // plain GD. Not here while recording, where GucciBot lets go itself so
+        // the macro has the release too (hooks/pause_hold.hpp).
+        bool const letGo = pausehold::g_inGdPause ? !gb->isRecording()
+                                                  : gb->updater.m_canDie || gb->isPlaying();
+        if (letGo)
             PlayerObject::releaseAllButtons();
     }
 };

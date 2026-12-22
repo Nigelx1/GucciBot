@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-t (Frame extrapolation's switch says it works with Lock delta off, and warns you when Lock delta is on)"
+    "2026-12-22-u (Pausing the game now ends a hold, like plain GD: let go while paused and the icon no longer stays held, and a recording gets the release)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
