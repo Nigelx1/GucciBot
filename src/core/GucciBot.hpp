@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-av (GucciBot compiles for GD 2.2091 on Mac and Android too, with the menu, keys and restart hold redone for them; there is no file for them yet, because their safe mode comes next)"
+    "2026-12-22-aw (The Showcase render preset has no fades and leaves the bitrate at 0, the way Nigel's own render settings are)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

@@ -2987,6 +2987,13 @@ namespace gucci::ui {
             mod->setSavedValue<std::string>("render_pix_fmt", "rgb24");
             mod->setSavedValue<std::string>("render_video_args",
                                             fmt::format("-preset ultrafast -qp 0 -threads {}", threads));
+            // His bitrate box and fades too (Nigel, 2026-12-22: "off, make it
+            // just like mine"): 0, and none. The fades were left as they were,
+            // 1.5 seconds each unless changed. -qp 0 decides the quality
+            // whatever the bitrate says.
+            mod->setSavedValue<std::string>("render_bitrate", "0");
+            mod->setSavedValue<double>("render_fade_in", 0.0);
+            mod->setSavedValue<double>("render_fade_out", 0.0);
             // .mp4 since 2026-11-20 (Nigel); it was .mkv. FLAC in MP4 needs the
             // muxer's experimental flag, which the renderer sets for that pair.
             mod->setSavedValue<std::string>("render_file_extension", ".mp4");
@@ -3000,8 +3007,7 @@ namespace gucci::ui {
 
         // "Basic" (Nigel, 2026-11-20): his everyday render setup, with the
         // bitrate at 0 so x264 picks the quality itself (its default, CRF 23).
-        // The same keys as Showcase, so one replaces the other cleanly, plus
-        // the bitrate and his fades (none; the default is 1.5 seconds).
+        // The same keys as Showcase, so one replaces the other cleanly.
         void applyBasicPreset() {
             auto* mod = Mod::get();
             mod->setSavedValue<int64_t>("render_width", 1920);
@@ -3030,8 +3036,8 @@ namespace gucci::ui {
             if (kit::Button("Showcase: 8K60 lossless", Tone::Accent)) {
                 applyShowcasePreset();
                 s_note = "Showcase set: 7680x4320 at 60, lossless RGB x264 (libx264rgb, rgb24, ultrafast): the game's "
-                         "own pixels, bit for bit. FLAC in MP4, the music and the level's own sounds, nothing after "
-                         "the end. It's slow, and the files are big.";
+                         "own pixels, bit for bit. FLAC in MP4, the music and the level's own sounds, no fades, "
+                         "nothing after the end. It's slow, and the files are big.";
             }
             if (kit::Button("Basic: 1080p60")) {
                 applyBasicPreset();
