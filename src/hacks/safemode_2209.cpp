@@ -44,6 +44,7 @@
 #include <Geode/modify/GameLevelManager.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/TimeSpeedControl.hpp>
+#include <Geode/modify/UILayer.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -802,6 +803,11 @@ namespace {
         GucciEngine::get()->updater.m_speedhack = speed;
         Mod::get()->setSavedValue<double>("eng_speed", speed);  // as the menu's Game speed box saves it
     }
+
+    // One press of a speed key.
+    void stepBotSpeed(double step) {
+        setBotSpeed(std::max(kMinSpeed, roundToStep(GucciEngine::get()->updater.m_speedhack + step)));
+    }
 }  // namespace
 
 class $modify(GB2209SpeedPin, GJBaseGameLayer) {
@@ -870,9 +876,7 @@ namespace {
     void speedKeybindMidhook(SafetyHookContext& ctx) {
         if (!live())
             return;
-        double const step = ctx.xmm0.f32[0];
-        double const speed = GucciEngine::get()->updater.m_speedhack;
-        setBotSpeed(std::max(kMinSpeed, roundToStep(speed + step)));
+        stepBotSpeed(ctx.xmm0.f32[0]);
         ctx.rip = geode::base::get() + v2091::kSpeedKeybindDone.offset;
     }
 }  // namespace
@@ -888,6 +892,29 @@ $execute {
     util_guarded_midhook(base + v2091::kSpeedKeybind.offset, v2091::kSpeedKeybind.expect, v2091::kSpeedKeybind.name,
                          speedKeybindMidhook);
 }
+#else
+// GucciBot (2026-12-22): the same two keys on macOS and Android, which have no
+// midhooks. GD's own rule for them (read from its Windows code, 0x672be5 to
+// 0x672da4) with the step going to GucciBot's speed instead: they act when the
+// key goes down, in the editor's playtest or in a level from the editor, and
+// they count as handled whether they act or not.
+class $modify(GB2209SpeedKeys, UILayer) {
+    static void onModify(auto& self) {
+        gucci::mcponly::keep(self);
+    }
+
+    bool handleAction(int action, bool down, double timestamp) {
+        bool const faster = action == static_cast<int>(GJActionID::TestModeIncrease);
+        bool const slower = action == static_cast<int>(GJActionID::TestModeDecrease);
+        if ((!faster && !slower) || !live())
+            return UILayer::handleAction(action, down, timestamp);
+        auto* pl = PlayLayer::get();
+        bool const inEditor = m_editorMode || (pl && pl->m_level && pl->m_level->m_levelType == GJLevelType::Editor);
+        if (down && m_gameLayer && inEditor)
+            stepBotSpeed(faster ? 1.0 / kSpeedSteps : -1.0 / kSpeedSteps);
+        return true;
+    }
+};
 #endif
 
 // ---- Assistant Access's safety2209_probe (tests only)
