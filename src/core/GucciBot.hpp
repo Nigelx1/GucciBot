@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ad (Compact Mode: Full menu can be reached with big text, Calculate's box keeps off the small window on narrow screens, Sub-tick (CBF) waits for a run to finish, and Control or Option alone works as a tab key on a Mac)"
+    "2026-12-22-ae (Editor playtest: a slow-motion trigger runs at its real speed (a half-speed one ran at a quarter))"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

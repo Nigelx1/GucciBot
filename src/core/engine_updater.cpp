@@ -110,11 +110,16 @@ void gucci::logFrameIncrement(const char* callSite, uint32_t frame, PlayerObject
 }
 
 float GucciUpdater::getTimeWarp() const {
-    if (auto* pl = PlayLayer::get()) {
-        float tw = pl->m_gameState.m_timeWarp;
-        return tw > 0.0f ? tw : 1.0f;
-    }
-    return 1.0f;
+    // GucciBot (2026-12-22): an editor playtest's too. It read 1 there, so with
+    // a slow-motion trigger a playtest got its ticks counted at full length and
+    // run at the slow one: at half speed it went at a quarter.
+    GJBaseGameLayer const* layer = PlayLayer::get();
+    if (!layer)
+        layer = LevelEditorLayer::get();
+    if (!layer)
+        return 1.0f;
+    float const tw = layer->m_gameState.m_timeWarp;
+    return tw > 0.0f ? tw : 1.0f;
 }
 
 uint32_t GucciUpdater::getFrame() const {
