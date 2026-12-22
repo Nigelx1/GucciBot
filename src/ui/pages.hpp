@@ -109,6 +109,7 @@ namespace gucci::ui::pages {
     void videoModeCard();       // pages/videomode_card.cpp (JMF Trainer page)
     void trainerVideoModeCard();  // pages/videomode_card.cpp (Trainer page)
     void videoModeSettings(bool jmf);  // pages/videomode_card.cpp: the card's settings, over the video while it plays
+    void safetyBlock();  // pages/safety_card.cpp: the GD 2.209 safety block (Settings > Diagnostics; GD 2.2091 only)
 
     // pages/editor.cpp: why a saved macro can't be loaded over the loaded one
     // right now (Calculate or a pathfinder works on the loaded macro's list),
