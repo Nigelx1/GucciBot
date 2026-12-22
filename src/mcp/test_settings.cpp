@@ -18,6 +18,7 @@
 #include "hacks/positions.hpp"
 #include "hacks/safemode.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
+#include "hacks/safety_report.hpp"
 #include "mcp/mcp_server.hpp"
 #include "hooks/gd_checkpoints.hpp"
 #include "trainers/click_indicators.hpp"
@@ -700,6 +701,14 @@ namespace gucci::testset {
                                  auto const why = safemode::probeAction(val.asString().unwrapOr(""));
                                  if (!why.empty())
                                      throw ToolError("safety2209_probe: " + why);
+                             }});
+                // What the GD 2.209 safety block in Settings > Diagnostics
+                // says, as its button copies it. Only for reading.
+                v.push_back({"safety2209_report", "text", Store::Memory,
+                             [] { return matjson::Value(safereport::plainText(safemode::safetyReport())); },
+                             [](matjson::Value const&, bool restoring) {
+                                 if (!restoring)
+                                     throw ToolError("safety2209_report is only for reading");
                              }});
 #endif
                 // Themes: Import from file with this file, as if the picker
