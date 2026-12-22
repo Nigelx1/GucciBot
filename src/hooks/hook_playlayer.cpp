@@ -1292,6 +1292,14 @@ class $modify(GB7PlayLayer, PlayLayer) {
             m_extraDelta = 0.0f;
             CCScheduler::get()->update(0.0f);
             upd.m_onlyRefresh = false;
+            // GucciBot (2026-12-22): back before the attempt's first tick. GD
+            // makes the camera's first step at a start only: its reset drops
+            // it once it has loaded a checkpoint. So on a free start, a move
+            // locked to the camera from the very start carried its objects
+            // somewhere else than a playback does, and Calculate couldn't
+            // measure a click there.
+            if (std::exchange(gb->practiceFix.m_firstStepPutBack, false))
+                m_unk3251 = true;
         }
 
         uint32_t respawnFrame = (uint32_t)upd.m_frameOnLastAttempt;

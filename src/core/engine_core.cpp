@@ -123,6 +123,7 @@ namespace gucci {
         state.m_calcNonEffectObjectsSize = pl->m_calcNonEffectObjectsSize;
         state.m_hasLevelState = true;
         state.m_heldCamera = pl->m_unk322a;
+        state.m_firstCameraStep = pl->m_unk3251;
         state.m_p2DualGravity = m_p2DualGravity;
 
         return state;
@@ -291,6 +292,7 @@ namespace gucci {
             if (!plainRespawn) {
                 m_heldPutBack = state.m_heldCamera && !pl->m_unk322a;
                 pl->m_unk322a = state.m_heldCamera;
+                m_firstStepPutBack = state.m_firstCameraStep;
             }
         }
         if (GucciEngine::get()->updater.m_logFrameIncrements) {

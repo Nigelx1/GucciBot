@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-al (A macro starts the level the way it was recorded, so one that broke only on the first attempt plays on every attempt now, and an older macro learns its start from one good run)"
+    "2026-12-22-am (Calculate measures a click in the first moments of a level that moves things with the camera, where it said the click couldn't be measured)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
@@ -121,6 +121,10 @@ namespace gucci {
         // GucciBot (2026-12-22): the attempt's camera was one that waits at
         // the level's start (m_unk322a, core/start_kind.hpp).
         bool m_heldCamera = false;
+        // GucciBot (2026-12-22): kept before the attempt's first tick, so the
+        // camera's first step is still to come (m_unk3251, set by GD's reset):
+        // a move locked to the camera makes it too, on a free start.
+        bool m_firstCameraStep = false;
 
         // GucciPracticeFix::m_p2DualGravity at this checkpoint (Maintain
         // gravity's upright for player 2 in a 2-player dual). -1: not known
@@ -167,6 +171,9 @@ namespace gucci {
         // GucciBot (2026-12-22): this reset put a waiting camera back
         // (applyCheckpoint), so GD's reset leaves out its spawn effect.
         bool m_heldPutBack = false;
+        // And this one went back to before the first tick: GD's reset has
+        // dropped the camera's first step by its end, so it's put back then.
+        bool m_firstStepPutBack = false;
 
         SavedCheckpointState* m_forcedState = nullptr;
 
