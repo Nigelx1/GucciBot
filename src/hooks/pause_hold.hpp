@@ -20,8 +20,9 @@
 //    player that holds nothing and, on 2.2081, leaves player 2 of a dual held,
 //    and a macro can't repeat either.
 //  - Playback: the macro's holds go on through the pause, or every tick after
-//    it goes another way than the macro's. With Block inputs during playback
-//    off, a button only the player holds is let go of (afterPause).
+//    it goes another way than the macro's. A button only the player holds is
+//    let go of (afterPause); with Block inputs during playback on, that's one
+//    held since before Play was set.
 //
 // GucciBot's own freeze (GucciUpdater::m_paused: the frame stepper) is no GD
 // pause: a hold goes on through it.

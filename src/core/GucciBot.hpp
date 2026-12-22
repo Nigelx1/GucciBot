@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ab (Practice: a respawn keeps each player's own gamemode, size and speed even when another mod sets them for start positions (both halves of a dual could come back the same))"
+    "2026-12-22-ac (Setting Play while you hold a button no longer leaves the icon held: in the pause of a recording, and in Mode Off after a pause)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

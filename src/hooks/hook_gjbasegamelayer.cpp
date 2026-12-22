@@ -752,6 +752,13 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         // scoring, and never recorded.
         if (gb->suppressInputCapture)
             return GJBaseGameLayer::handleButton(pressed, button, player1);
+        // GucciBot (2026-12-22): a press in Mode Off: the key-up a pause left
+        // to come for this button (pausehold::LateKeyUps) is this press's now.
+        // With the mark left on and Play set in mid-level, that let-go was
+        // dropped and the icon stayed held. Here, not from the queue: the Click
+        // Between Frames mod takes Mode Off's clicks out of there first.
+        if (pressed && gb->isIdle())
+            m_fields->m_lateKeyUps.take(!player1, button, true);
         if (button == 1) {
             // GucciBot (2026-10-23): the player the click moves, not its
             // side. Flip 2-Player Controls hands a side to the other player
@@ -1026,8 +1033,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                     player->releaseButton(static_cast<PlayerButton>(button));
     }
 
-    // Playback with Block inputs during playback off, GD has paused or
-    // resumed: a button the player holds and the macro doesn't is let go of.
+    // Playback, GD has paused or resumed: a button the player holds and the
+    // macro doesn't is let go of.
     void endOwnHolds() {
         auto* gb = GucciEngine::get();
         auto& rs = gb->replay;
@@ -1415,7 +1422,11 @@ namespace gucci::pausehold {
             static_cast<GB7GJBaseGameLayer*>(layer)->endHolds();
         // Not a run of Calculate or the Classic Pathfinder (fwAnalyzing): what
         // those hold is their own.
-        else if (gb->enabled && gb->isPlaying() && !gb->replay.m_ignoreInputs && !gb->fwAnalyzing)
+        // GucciBot (2026-12-22): with Block inputs during playback on too. A
+        // hold from before Play was set (in the pause menu of a recording) was
+        // kept until the next restart: its key-up is blocked, and so is the
+        // let-go the recording had waiting.
+        else if (gb->enabled && gb->isPlaying() && !gb->fwAnalyzing)
             static_cast<GB7GJBaseGameLayer*>(layer)->endOwnHolds();
     }
 
