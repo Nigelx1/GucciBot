@@ -3838,7 +3838,7 @@ namespace gucci::ui {
                 {nullptr, "Rylan", "An admin of Nigel's Discord server."},
                 {"Promo Help", "DashBlaze", "Promo help."},
                 {nullptr, "Isaiah", "Promo help."},
-                {"Source code used", "Absent", "Absense; the Pathfinder's default engine is Absent's."},
+                {"Source code and ideas used", "Absent", "Absense; the Pathfinder's default engine is Absent's."},
                 {nullptr, "Bogdaner09", "Made click indicators free and open source after a paid one turned out to be an "
                                         "exit scam; ours are built around his."},
                 {nullptr, "ToastexGD", "Built ToastyReplay, the project GucciBot started as."},

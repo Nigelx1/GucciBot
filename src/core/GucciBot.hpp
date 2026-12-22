@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ax (Compact Mode's Full menu button opens the page that goes with the tab: Macro, Calculate, Render, and Hacks from Practice)"
+    "2026-12-22-ay (The credits group is called Source code and ideas used, and the JMF Trainer's macro is credited to Nigel)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

@@ -254,7 +254,7 @@ SolarBot, JupiterBot and GBot have no BIG BRRRR; it comes back with any other th
 - **DashBlaze** — promo help
 - **Isaiah** — promo help
 
-### Source code used
+### Source code and ideas used
 
 - **Absent** — Absense, another bot built on Silicate. Pathfinder's default engine is Absent's: Absense's pathfinder, with its look-ahead and its model of the level, ported in whole. Replace All, the respawn timer, the black orb autoclicker loop and the Frame Editor's rules are ported from Absense too. Check Macro is rewritten from it, and the assistant server follows its design and took some of its tools
 - **Bogdaner09** — when a paid click-indicator mod turned out to be an exit scam, he's the one who started making the same thing free and open source ([github.com/Bogdaner09/mod](https://github.com/Bogdaner09/mod)), and GucciBot's Click Indicators are built around his. Vibecoded by his own admission, so credit's probably owed to whichever model wrote that too

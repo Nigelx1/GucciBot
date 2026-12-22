@@ -67,6 +67,7 @@ These belong to the people who made them. GucciBot is free and never charges for
 | NaN GD's bells | Calculate's frame windows: **All Bells**, and the Default Look with bells on |
 | The Clickbot click pack, by Nigel | Click sounds, and the Survival Indicator's click cue |
 | Nigel's [Jupiter My Favourite showcase](https://www.youtube.com/watch?v=wxyYAuMYq5o) | Video Mode in the Jupiter My Favourite Trainer |
+| The Jupiter My Favourite macro, by Nigel | The clicks the Jupiter My Favourite Trainer teaches |
 
 ## Learned from, with no code taken
 
