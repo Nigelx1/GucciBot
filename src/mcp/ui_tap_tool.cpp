@@ -8,6 +8,9 @@
 // - touch: a touch at a point (or a node's middle) through GD's touch
 //   dispatcher, began now and ended `frames` frames later, so whatever is on
 //   top (a popup, a menu) takes it as a click there.
+// - hold, let_go (2026-12-21): the same touch, answered at once and kept down
+//   until let_go, so other calls can run in between: a mouse button held
+//   through GD's pause.
 // - pause: GD's pause menu (in a level); back: the Escape/back key; set_text:
 //   a text box's text, as typed.
 // First written to drive Antic's Counter in an MCP-only launch
@@ -17,6 +20,7 @@
 
 #include "hacks/safemode.hpp"
 #include "mcp/scene.hpp"
+#include "replay/scbf_input.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/ui/OverlayManager.hpp>
@@ -186,6 +190,14 @@ namespace gucci::mcp {
         };
         Touch g_touch;
 
+        // GD's queue takes a click's time from its touch (GucciBot 2026-12-21):
+        // now, on the clock GD's own stamps use. It was left unset.
+        void stampTouch() {
+            if (g_touch.set)
+                if (auto* touch = static_cast<CCTouch*>(g_touch.set->anyObject()))
+                    touch->setTimestamp(scbf::clockSeconds());
+        }
+
         void endTouch() {
             if (!g_touch.live)
                 return;
@@ -205,7 +217,8 @@ namespace gucci::mcp {
             };
             field("action", "string",
                   "activate (default with a node: run a menu item's callback, as a click on it does), touch (a "
-                  "click at x,y or on the node's middle, through GD's touch dispatcher), pause (GD's pause menu, "
+                  "click at x,y or on the node's middle, through GD's touch dispatcher), hold (the same touch, kept "
+                  "down until let_go while other calls run), let_go (ends it), pause (GD's pause menu, "
                   "in a level), back (the Escape/back key) or set_text (a text box's text)");
             field("path", "string", "the node by its gucci_scene path (0/1/3...; overlay/... for Geode's overlay)");
             field("id", "string", "the node by a part of its ID (ignoring case)");
@@ -247,6 +260,14 @@ namespace gucci::mcp {
                         throw ToolError("already paused");
                     pl->pauseGame(false);
                     out["paused"] = true;
+                    return out;
+                }
+                if (action == "let_go") {
+                    if (!g_touch.live)
+                        throw ToolError("no touch is held");
+                    stampTouch();
+                    endTouch();
+                    out["ended"] = true;
                     return out;
                 }
                 if (action == "back") {
@@ -322,7 +343,7 @@ namespace gucci::mcp {
                     return out;
                 }
 
-                if (action == "touch") {
+                if (action == "touch" || action == "hold") {
                     if (g_touch.live)
                         throw ToolError("a touch is still held");
                     float x = 0.f, y = 0.f;
@@ -347,8 +368,13 @@ namespace gucci::mcp {
                     g_touch.set->addObject(touch);
                     g_touch.live = true;
                     g_touch.framesLeft = std::max(1, static_cast<int>(numArg(a, "frames").value_or(1)));
+                    stampTouch();
                     CCDirector::get()->getTouchDispatcher()->touchesBegan(g_touch.set, nullptr);
                     out["touch"] = std::vector<double>{x, y};
+                    if (action == "hold") {
+                        out["held"] = true;
+                        return out;
+                    }
                     throw Defer{[out]() -> std::optional<matjson::Value> {
                                     if (--g_touch.framesLeft > 0)
                                         return std::nullopt;
@@ -360,7 +386,7 @@ namespace gucci::mcp {
                                 [] { endTouch(); }, 600};
                 }
 
-                throw ToolError("action is activate, touch, pause, back or set_text");
+                throw ToolError("action is activate, touch, hold, let_go, pause, back or set_text");
             },
         });
     }

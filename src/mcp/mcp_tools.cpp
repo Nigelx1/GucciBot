@@ -40,6 +40,7 @@
 #include "core/mcp_only.hpp"
 #include "hooks/util_midhook.hpp"
 #include "render/renderer.hpp"
+#include "replay/scbf_input.hpp"
 #include "trainers/click_indicators.hpp"
 #include "ui/cursor.hpp"
 #include "ui/probe.hpp"
@@ -370,8 +371,13 @@ namespace gucci::mcp {
             j["on_ground"] = p->m_isOnGround;
             j["dashing"] = p->m_isDashing;
             j["dead"] = p->m_isDead;
-            auto const it = p->m_holdingButtons.find(1);
-            j["holding_jump"] = it != p->m_holdingButtons.end() && it->second;
+            auto const holds = [p](int button) {
+                auto const it = p->m_holdingButtons.find(button);
+                return it != p->m_holdingButtons.end() && it->second;
+            };
+            j["holding_jump"] = holds(1);
+            j["holding_left"] = holds(2);
+            j["holding_right"] = holds(3);
             j["jump_buffered"] = p->m_jumpBuffered;
             j["on_slope"] = p->m_currentSlope != nullptr;
             j["has_ever_jumped"] = p->m_hasEverJumped;
@@ -2852,13 +2858,16 @@ namespace gucci::mcp {
             "Maintain gravity and the autoclicker's only-while-holding read), "
             "on button side 1, which GD gives to a player itself. With key and "
             "player2, the Up arrow goes instead (button side 2 in a 2-player "
-            "level). A key's result says which sides UILayer holds after it.",
+            "level). With key, button 2 or 3 sends A or D (with player2: the left "
+            "or right arrow), GD's walking keys. A key's result says which sides UILayer holds after it.",
             schemaOf({{"press", "boolean", "true to press, false to release (default true)"},
                       {"player2", "boolean", "player 2 instead of 1 (default false)"},
                       {"key", "boolean", "send Space (with player2: the Up arrow) through the keyboard "
                                          "dispatcher (default false)"},
-                      {"button", "integer", "without key: 1 jump (the default), 2 left, 3 right (platformer "
-                                            "walking)"}}),
+                      {"stamped", "boolean", "with key: the press carries the time it was sent, as a real one "
+                                             "does, so Sub-tick clicks places it inside the tick (default false: "
+                                             "no time, which lands on the tick's edge)"},
+                      {"button", "integer", "1 jump (the default), 2 left, 3 right (platformer walking)"}}),
             [](matjson::Value const& a) {
                 requireFreeRun();
                 auto* pl = requireLevel();
@@ -2870,10 +2879,19 @@ namespace gucci::mcp {
 #else
                     // Up for player 2's side: which side GD gives it is read
                     // back from UILayer below, not assumed.
-                    CCKeyboardDispatcher::get()->dispatchKeyboardMSG(p2 ? KEY_Up : KEY_Space, press, false, 0.0);
+                    int const which = (int)argInt(a, "button", 1);
+                    if (which < 1 || which > 3)
+                        throw ToolError("button is 1 (jump), 2 (left) or 3 (right)");
+                    auto const key = which == 1 ? (p2 ? KEY_Up : KEY_Space)
+                                     : which == 2 ? (p2 ? KEY_Left : KEY_A)
+                                                  : (p2 ? KEY_Right : KEY_D);
+                    double const stamp = argBool(a, "stamped", false) ? scbf::clockSeconds() : 0.0;
+                    CCKeyboardDispatcher::get()->dispatchKeyboardMSG(key, press, false, stamp);
                     auto out = obj();
                     out["key"] = press ? "down" : "up";
-                    out["key_name"] = p2 ? "Up" : "Space";
+                    out["key_name"] = which == 1 ? (p2 ? "Up" : "Space")
+                                      : which == 2 ? (p2 ? "Left" : "A")
+                                                   : (p2 ? "Right" : "D");
                     if (auto* ui = pl->m_uiLayer) {
                         out["ui_side1_held"] = ui->m_p1Jumping;
                         out["ui_side2_held"] = ui->m_p2Jumping;
