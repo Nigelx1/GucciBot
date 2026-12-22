@@ -367,18 +367,6 @@ namespace gucci::gdaddr {
              0x55, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57},
             "GameLevelManager::uploadDeathData"};
 
-        // TimeSpeedControl::timeSliderChanged (0x66dc50, the bindings'
-        // number; TodoReturn there, so it can be neither hooked nor called
-        // through the bindings): GD's own handler for its speed slider,
-        // `void (TimeSpeedControl*, CCObject* thumb)` (it hands rdx to
-        // SliderThumb::getValue). Its prologue. Called by address while
-        // GucciBot is switched off.
-        inline const GuardedSite kTimeSliderChanged{
-            0x66dc50,
-            {0x48, 0x89, 0x5c, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x30, 0x0f, 0x29, 0x7c, 0x24, 0x20, 0x48,
-             0x8b, 0xd9, 0x48, 0x8b, 0xca},
-            "TimeSpeedControl::timeSliderChanged"};
-
         // UILayer::handleAction: the speed up / down keybinds (10022 /
         // 10023) right before GD adds the step to its speed (`mov rax,
         // [rdi+0x100]; addss xmm0, [rax+0x3560]`), and where that path
