@@ -16,6 +16,7 @@
 #include "hacks/keybinds.hpp"
 #include "hacks/legit.hpp"
 #include "hacks/safemode.hpp"
+#include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
 #include "ui/ui.hpp"
 #include "ui/brand.hpp"
 #include "ui/cursor.hpp"
@@ -3668,6 +3669,9 @@ namespace gucci::ui {
                     ImGui::TreePop();
                 }
             }
+#if GB_SAFETY_2209
+            pages::safetyBlock();
+#endif
             // The tick logs (GucciUpdater::m_logFrameIncrements): saved since
             // before 2.0, with no row until now. For chasing a desync.
             kit::Gap(0.3f);

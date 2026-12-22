@@ -23,7 +23,9 @@
 #include "core/gd_addresses.hpp"
 #include "core/gd_safety_sites.hpp"
 #include "core/mcp_only.hpp"
+#include "core/gd_version.hpp"
 #include "hacks/safemode.hpp"
+#include "hacks/safety_report.hpp"
 #include "hooks/util_midhook.hpp"
 #include "mcp/mcp_server.hpp"
 
@@ -53,6 +55,8 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 using namespace geode::prelude;
 using gucci::GucciEngine;
@@ -183,6 +187,42 @@ namespace {
         return c;
     }
 
+    // ---- which hooks are in, for Settings > Diagnostics (safetyReport below)
+
+    struct GuardHook {
+        std::string name;  // "PlayLayer::destroyPlayer"
+        Hook* hook = nullptr;
+    };
+
+    std::vector<GuardHook>& guardHooks() {
+        static std::vector<GuardHook> s;  // filled during static initialization, in any order
+        return s;
+    }
+
+    void addGuard(std::string name, Hook* hook) {
+        gucci::mcponly::keepHook(hook);  // stays in an MCP-only test launch (core/mcp_only.hpp)
+        guardHooks().push_back({std::move(name), hook});
+    }
+
+    // From a $modify class's onModify: every hook of that class.
+    template <class Self>
+    void addGuards(Self& self) {
+        for (auto& [name, hook] : self.m_hooks)
+            addGuard(std::string(name), hook.get());
+    }
+
+    bool hookIn(std::string_view name) {
+        bool found = false;
+        for (auto const& g : guardHooks()) {
+            if (g.name != name)
+                continue;
+            if (!g.hook || !g.hook->isEnabled())
+                return false;
+            found = true;
+        }
+        return found;
+    }
+
     template <class T>
     T& field(void* base, uintptr_t offset) {
         return *reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(base) + offset);
@@ -205,7 +245,7 @@ namespace {
             log::error("[safety 2.2091] couldn't hook {}: {}", s.name, res.unwrapErr());
             return nullptr;
         }
-        gucci::mcponly::keepHook(res.unwrap());  // stays in an MCP-only test launch, as the rest of safe mode
+        addGuard(s.name, res.unwrap());
         return res.unwrap();
     }
 
@@ -238,6 +278,40 @@ namespace {
     // leaves GD's no-progress flag alone, so a test can see what GD would have
     // written without it (the writers' own holds below still apply).
     bool g_testNoFlag = false;
+
+    // The level being played, or the last one that was: GD's records of it as
+    // they were at its first tick and as they are now (safetyReport). Numbers
+    // only, so nothing of the level is held on to.
+    struct Visit {
+        bool seen = false;
+        bool open = false;
+        bool counted = false;  // a run that counts was played: the records are meant to move
+        int id = 0;
+        GJLevelType type = GJLevelType::Main;
+        gucci::safereport::Prints start, now;
+    } g_visit;
+
+    gucci::safereport::Prints recordsOf(GJGameLevel* l) {
+        using gucci::safereport::fingerprint;
+        gucci::safereport::Prints p;
+        p.deaths = fingerprint(fmt::format(
+            "{}|{}|{}|{}|{}|{}|{}", std::string(l->m_deathsPerPercent), std::string(l->m_startPosDeathCounts),
+            std::string(l->m_currentSessionAttempts), std::string(l->m_startPosAttemptHistory),
+            std::string(l->m_deathMarkers), std::string(l->m_sessionLog), std::string(l->m_compressedSessionLog)));
+        p.playtime = fingerprint(fmt::format("{}|{}", l->m_sessionPlayTime, l->m_totalPlayTime));
+        std::string progress = fmt::format(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", l->m_attempts.value(), l->m_jumps.value(), l->m_normalPercent.value(),
+            l->m_practicePercent, l->m_practiceAttempts, l->m_orbCompletion.value(), l->m_newNormalPercent2.value(),
+            l->m_attemptTime.value(), l->m_bestTime, std::string(l->m_inputsTime), std::string(l->m_platformerSaveReplay));
+        auto* gsm = GameStatsManager::sharedState();
+        for (int k = 1; k <= 40; ++k)
+            progress += fmt::format("|{}", gsm->getStat(std::to_string(k).c_str()));
+        progress += fmt::format("|{}", gsm->m_completedLevels ? gsm->m_completedLevels->count() : 0u);
+        auto* am = AchievementManager::sharedState();
+        progress += fmt::format("|{}", am->m_reportedAchievements ? am->m_reportedAchievements->count() : 0u);
+        p.progress = fingerprint(progress);
+        return p;
+    }
 
     // A few lines in the log, not one per frame.
     void note(char const* what) {
@@ -377,13 +451,15 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         (void)self.setHookPriority("PlayLayer::destroyPlayer", Priority::VeryLate);
         (void)self.setHookPriority("PlayLayer::dtCommitPlaytime", Priority::VeryLate);
         (void)self.setHookPriority("PlayLayer::resetLevel", Priority::VeryLate);
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         bool const shield = safemode::runShielded();
         if (shield)
             ++g_counts.deathsShielded;
+        else
+            g_visit.counted = true;
         safemode::NoProgress guard(this, shield);
         PlayLayer::destroyPlayer(player, object);
     }
@@ -392,6 +468,8 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         bool const shield = safemode::runShielded();
         if (shield)
             ++g_counts.playtimeShielded;
+        else
+            g_visit.counted = true;
         // Without the byte check GD's own skip can't be asked for: hold the
         // whole commit back (resetLevel resets its baseline, +0x3b18, so the
         // held time doesn't reach the next attempt either).
@@ -418,7 +496,10 @@ class $modify(GB2209SafeDeath, PlayLayer) {
     // shielded run adds nothing to the session log; it can only move the
     // session's timestamps. The pass over +0x6f8 at 0x5197b1 only reads it.
     void resetLevel() {
-        if (!checks().practiceAttempts || !m_level || !safemode::runShielded())
+        bool const shield = safemode::runShielded();
+        if (!shield)
+            g_visit.counted = true;
+        if (!shield || !checks().practiceAttempts || !m_level)
             return PlayLayer::resetLevel();
         auto& practice = field<int>(m_level, v2091::kLevelPracticeAttempts);
         int const was = practice;
@@ -433,11 +514,21 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         return PlayLayer::dtBumpCell(a, b, c);
     }
 #endif
+
+    // The level's records as it was left, for Settings > Diagnostics: GD adds
+    // the playtime on the way out.
+    void onQuit() {
+        Ref<GJGameLevel> const level = m_level;
+        PlayLayer::onQuit();
+        if (level && g_visit.open)
+            g_visit.now = recordsOf(level);
+        g_visit.open = false;
+    }
 };
 
 class $modify(GB2209SafeDeathLevel, GJGameLevel) {
     static void onModify(auto& self) {
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     void dtBumpRun(gd::string& s, int a, int b) {
@@ -561,7 +652,7 @@ class $modify(GB2209DeathUpload, GameLevelManager) {
     static void onModify(auto& self) {
         if (auto hook = self.getHook("GameLevelManager::uploadDeathData"); hook.isOk())
             g_uploadHook = hook.unwrap();
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     void uploadDeathData() {
@@ -594,7 +685,7 @@ namespace {
 class $modify(GB2209SafeAchievements, AchievementManager) {
     static void onModify(auto& self) {
         (void)self.setHookPriority("AchievementManager::reportAchievementWithID", Priority::VeryLate);
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     void reportAchievementWithID(char const* id, int percent, bool dontNotify) {
@@ -658,10 +749,12 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
         // a cheat on.
         void* seenCheckpoint = nullptr;
         bool checkpointCheated = false;
+        // The level's first tick was seen (g_visit).
+        bool started = false;
     };
 
     static void onModify(auto& self) {
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     // This attempt has had the bot or a cheat on, or has one now. Not
@@ -706,6 +799,11 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
         (void)saveHeld();
+        if (!m_fields->started && m_level) {
+            m_fields->started = true;
+            auto const now = recordsOf(m_level);
+            g_visit = {true, true, false, m_level->m_levelID.value(), m_level->m_levelType, now, now};
+        }
     }
 
     // Looked at before the reset too, while the attempt that placed a new
@@ -752,7 +850,7 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
 
 class $modify(GB2209PlatformerJournal, GameLevelManager) {
     static void onModify(auto& self) {
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     void writePlatformerSaveJournal(GJGameLevel* level) {
@@ -812,7 +910,7 @@ namespace {
 
 class $modify(GB2209SpeedPin, GJBaseGameLayer) {
     static void onModify(auto& self) {
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     void applyTimeWarp(float timeWarp) {
@@ -833,7 +931,7 @@ class $modify(GB2209SpeedPin, GJBaseGameLayer) {
 
 class $modify(GB2209SpeedSlider, TimeSpeedControl) {
     static void onModify(auto& self) {
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     bool init(GJBaseGameLayer* gameLayer) {
@@ -900,7 +998,7 @@ $execute {
 // they count as handled whether they act or not.
 class $modify(GB2209SpeedKeys, UILayer) {
     static void onModify(auto& self) {
-        gucci::mcponly::keep(self);
+        addGuards(self);
     }
 
     bool handleAction(int action, bool down, double timestamp) {
@@ -917,20 +1015,154 @@ class $modify(GB2209SpeedKeys, UILayer) {
 };
 #endif
 
+// ---- What Settings > Diagnostics says (GucciBot, 2026-12-22;
+// hacks/safety_report.hpp has the words, ui/pages/safety_card.cpp draws it)
+
+namespace {
+    using safereport::GuardIs;
+
+    char const* platformName() {
+#if defined(GEODE_IS_WINDOWS)
+        return "Windows";
+#elif defined(GEODE_IS_INTEL_MAC)
+        return "Mac (Intel)";
+#elif defined(GEODE_IS_ARM_MAC)
+        return "Mac (Apple silicon)";
+#elif defined(GEODE_IS_ANDROID64)
+        return "Android (64-bit)";
+#else
+        return "Android (32-bit)";
+#endif
+    }
+
+    safereport::State stateOf(Check c) {
+        return c                           ? safereport::State::Passed
+               : c.state == Check::Failed ? safereport::State::Failed
+                                          : safereport::State::NotKnown;
+    }
+
+    // A guard on hooks the bindings place, with the byte check it works through.
+    GuardIs guardIs(std::initializer_list<std::string_view> hooks, Check needs = {Check::Passed}) {
+        for (auto name : hooks)
+            if (!hookIn(name))
+                return GuardIs::Missing;
+        return needs ? GuardIs::In : needs.state == Check::Failed ? GuardIs::CheckFailed : GuardIs::Waiting;
+    }
+
+#if GB_DT_BY_ADDRESS
+    // ... and one hooked by address.
+    GuardIs guardAt(gucci::gdaddr::GuardedSite const& s) {
+        if (s.offset == v2091::kNoSuchFunction)
+            return GuardIs::NothingToHook;
+        if (s.expect.size() == 0)
+            return GuardIs::Waiting;
+        return guardIs({s.name});
+    }
+#endif
+}  // namespace
+
+safereport::Report safemode::safetyReport() {
+    auto const& k = checks();
+    auto const& c = g_counts;
+    safereport::Facts f;
+    std::string const build = GB_BUILD_LABEL;  // "2026-12-22-a (what changed)": its name is enough here
+    f.about = fmt::format("{}, build {}, {}", buildLabel(), build.substr(0, build.find(' ')), platformName());
+    f.off = !live();
+
+    f.checks = {
+        {"No-progress flags", stateOf(k.flags)},
+        {"GD's speed", stateOf(k.speed)},
+        {"Ignore Damage", stateOf(k.ignoreOff)},
+        {"Practice attempts", stateOf(k.practiceAttempts)},
+        {"Platformer save's checkpoint", stateOf(k.saveCheckpoint)},
+    };
+    f.guards = {
+        {"Deaths", guardIs({"PlayLayer::destroyPlayer"}, k.flags)},
+        {"Deaths from a start position", guardIs({"GJGameLevel::dtBumpRun"})},
+        {"Order of deaths", guardIs({"GJGameLevel::dtAppendOrder"})},
+#if GB_DT_BY_ADDRESS
+        {"Deaths per percent", guardAt(v2091::kDtBumpBucket)},
+        {"Death markers", guardAt(v2091::kDtBumpCell)},
+#else
+        {"Deaths per percent", guardIs({"GJGameLevel::dtBumpBucket"})},
+        {"Death markers", guardIs({"PlayLayer::dtBumpCell"})},
+#endif
+        {"Death-data upload", guardIs({"GameLevelManager::uploadDeathData"})},
+        {"Playtime", guardIs({"PlayLayer::dtCommitPlaytime"})},
+        {"Practice attempts", guardIs({"PlayLayer::resetLevel"}, k.practiceAttempts)},
+        {"Leaderboard times", guardIs({"GJGameLevel::saveNewScore"})},
+        {"Achievements", guardIs({"AchievementManager::reportAchievementWithID"})},
+        {"Platformer saves", guardIs({"PlayLayer::writePersistentSave", "PlayLayer::loadPersistentCheckpoint",
+                                      "PlayLayer::postUpdate", "PlayLayer::resetLevel"},
+                                     k.saveCheckpoint)},
+        {"Platformer save journal", guardIs({"GameLevelManager::writePlatformerSaveJournal"})},
+        {"GD's speed held at 1x", guardIs({"GJBaseGameLayer::applyTimeWarp"}, k.speed)},
+        {"GD's speed slider", guardIs({"TimeSpeedControl::init", "TimeSpeedControl::timeSliderChanged"})},
+#if GB_GD2091_SITES
+        {"GD's speed keys", midhookLive(v2091::kSpeedKeybind.name) ? GuardIs::In : GuardIs::Missing},
+#else
+        {"GD's speed keys", guardIs({"UILayer::handleAction"})},
+#endif
+        {"GD's Ignore Damage", guardIs({}, k.ignoreOff)},
+    };
+    f.counts = {
+        {"Deaths shielded", c.deathsShielded},
+        {"Death writes held back", c.deathWritesBlocked},
+        {"Playtime held back", c.playtimeShielded},
+        {"Uploads held back", c.uploadsBlocked},
+        {"Uploads sent", c.uploadsPassed},
+        {"Leaderboard times held back", c.scoresBlocked},
+        {"Achievements held back", c.achievementsBlocked},
+        {"Platformer saves held back", c.platformerSavesBlocked + c.journalBlocked},
+        {"Platformer saves written", c.platformerSavesPassed + c.journalPassed},
+        {"Platformer saves not loaded", c.platformerLoadsRefused},
+        {"GD's speed put back to 1x", c.speedPinned},
+    };
+
+    auto* pl = PlayLayer::get();
+    if (g_visit.open && pl && pl->m_level)
+        g_visit.now = recordsOf(pl->m_level);
+    auto& l = f.level;
+    l.seen = g_visit.seen;
+    l.open = g_visit.open && pl;
+    l.id = g_visit.id;
+    l.kind = g_visit.type == GJLevelType::Main     ? "main level"
+             : g_visit.type == GJLevelType::Editor ? "editor level"
+                                                   : "online level";
+    l.start = g_visit.start;
+    l.now = g_visit.now;
+    l.counted = g_visit.counted;
+    if (pl) {
+        l.speedKnown = static_cast<bool>(k.speed);
+        if (k.speed)
+            l.gdSpeed = field<float>(pl, v2091::kGblSpeed);
+        l.ignoreKnown = static_cast<bool>(k.ignoreOff);
+        l.ignoreDamage = safemode::gdIgnoreDamageOn();
+    }
+    return safereport::write(f);
+}
+
+// The byte checks as soon as the game is up, and which guards aren't in, for
+// Geode's log.
+$on_mod(Loaded) {
+    Loader::get()->queueInMainThread([] {
+        auto const r = safemode::safetyReport();
+        log::info("[safety 2.2091] {} ({})", r.verdict, r.about);
+        for (auto const& s : r.sections)
+            if (s.details)
+                for (auto const& line : s.lines)
+                    if (line.mark == safereport::Mark::Wait || line.mark == safereport::Mark::Bad)
+                        log::warn("[safety 2.2091] {}", line.text);
+    });
+}
+
 // ---- Assistant Access's safety2209_probe (tests only)
 
 namespace {
-    uint32_t fnv(std::string const& s) {
-        uint32_t h = 2166136261u;
-        for (unsigned char c : s)
-            h = (h ^ c) * 16777619u;
-        return h;
-    }
-
     template <class S>
     std::string strInfo(S const& from) {
         std::string const s(from);  // gd::string or std::string
-        return fmt::format("{}:{:08x}", s.size(), fnv(s));
+        return fmt::format("{}:{:08x}", s.size(), safereport::fingerprint(s));
     }
 
     template <class T>

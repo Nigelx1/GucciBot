@@ -39,6 +39,10 @@
 
 #include <string>
 
+namespace gucci::safereport {
+    struct Report;  // hacks/safety_report.hpp
+}
+
 namespace gucci::safemode {
 
     // safemode.cpp: the run is kept from counting (the Safe mode switch, a
@@ -72,6 +76,12 @@ namespace gucci::safemode {
         bool m_wasTest = false;
         bool m_wasSpeed = false;
     };
+
+    // Settings > Diagnostics (ui/pages/safety_card.cpp): the byte checks, every
+    // guard and whether it's in, this launch's counts, and whether GD's records
+    // of the level moved since it started. The way to test the guards where
+    // Assistant Access can't: on a phone and on a Mac.
+    safereport::Report safetyReport();
 
     // For Assistant Access's safety2209_probe key (mcp/test_settings.cpp):
     // what each guard let through or held back this launch.
