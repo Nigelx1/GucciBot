@@ -1,6 +1,7 @@
 // See safemode_2209.hpp. GucciBot (2026-11-16, safety2209 lane): safe mode's
-// half for GD 2.2091's new systems, Windows only (the raw fields and the speed
-// keys' midhook have Windows numbers only: core/gd_addresses.hpp, Lane B).
+// half for GD 2.2091's new systems. The raw fields' numbers are Windows' in
+// core/gd_addresses.hpp (Lane B; the offsets in the comments here are those)
+// and macOS' and Android's in core/gd_safety_sites.hpp (2026-12-22).
 //
 // Ported in part from Silicate 1.1.2 (peony and contributors, GPL-3; its GD
 // 2.2091 port, src/hooks/SafeMode.cpp and src/hooks/TimeSpeedControl.cpp):
@@ -10,8 +11,8 @@
 // the upload, platformer saves, leaderboard times, Ignore Damage) is
 // GucciBot's own, from a read of the 2.2091 executable (safety2209 lane notes).
 //
-// Nothing here has run in a GD 2.2091 game yet (no in-game 2.2091 test had
-// passed when it was written).
+// On Windows the hidden tests cover it. On macOS and Android nothing here has
+// run in a game yet.
 
 #include "hacks/safemode_2209.hpp"
 
@@ -20,6 +21,7 @@
 #include "core/GucciBot.hpp"
 #include "core/bot_switch.hpp"
 #include "core/gd_addresses.hpp"
+#include "core/gd_safety_sites.hpp"
 #include "core/mcp_only.hpp"
 #include "hacks/safemode.hpp"
 #include "hooks/util_midhook.hpp"
@@ -55,11 +57,21 @@ using namespace geode::prelude;
 using gucci::GucciEngine;
 namespace v2091 = gucci::gdaddr::v2091;
 
+// The Mac's bindings have no address for PlayLayer::dtBumpCell and
+// GJGameLevel::dtBumpBucket, so those two are hooked by address there.
+#if defined(GEODE_IS_MACOS)
+#define GB_DT_BY_ADDRESS 1
+#else
+#define GB_DT_BY_ADDRESS 0
+#endif
+
+#if defined(GEODE_IS_WINDOWS)
 // The named fields this file leans on, at the offsets GD's own code uses for
 // them in the 2.2091 executable (levelComplete's test-mode gate reads
 // +0x3328 before every progress write; the level at +0x878 and the players at
 // +0xdb8 / +0xdc0 in resetLevel and dtCommitPlaytime). A bindings change that
 // moved one fails the build here instead of reading the wrong memory.
+// (core/gd_safety_sites.hpp does the same for macOS and Android.)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(GJBaseGameLayer, m_isTestMode) == 0x3328, "GJBaseGameLayer::m_isTestMode moved");
@@ -67,6 +79,7 @@ static_assert(offsetof(GJBaseGameLayer, m_level) == 0x878, "GJBaseGameLayer::m_l
 static_assert(offsetof(GJBaseGameLayer, m_player1) == 0xdb8, "GJBaseGameLayer::m_player1 moved");
 static_assert(offsetof(GJBaseGameLayer, m_player2) == 0xdc0, "GJBaseGameLayer::m_player2 moved");
 #pragma clang diagnostic pop
+#endif
 
 namespace {
 
@@ -118,6 +131,18 @@ namespace {
         return look(s.name, s.offset, s.expect);
     }
 
+#if !defined(GEODE_IS_WINDOWS)
+    // Every place of it (core/gd_safety_sites.hpp).
+    Check look(gucci::gdaddr::GuardedCheck const& c) {
+        Check all = look(c.name, c.places[0].offset, c.places[0].expect);
+        for (auto const& place : c.places) {
+            if (all && place.expect.size() != 0)
+                all = look(c.name, place.offset, place.expect);
+        }
+        return all;
+    }
+#endif
+
     bool siteHolds(gucci::gdaddr::GuardedSite const& s) {
         return static_cast<bool>(look(s));
     }
@@ -160,6 +185,27 @@ namespace {
     template <class T>
     T& field(void* base, uintptr_t offset) {
         return *reinterpret_cast<T*>(reinterpret_cast<uintptr_t>(base) + offset);
+    }
+
+    // A function the bindings can't hook, hooked by address: only where its
+    // first bytes are what they should be. A call to the hooked address from
+    // inside the hook goes on to GD's own (Geode's manual hooks).
+    template <class Fn>
+    [[maybe_unused]] Hook* hookAt(gucci::gdaddr::GuardedSite const& s, Fn* detour) {
+        if (!siteHolds(s))
+            return nullptr;
+#if defined(GEODE_IS_WINDOWS)
+        constexpr auto convention = tulip::hook::TulipConvention::Thiscall;
+#else
+        constexpr auto convention = tulip::hook::TulipConvention::Default;
+#endif
+        auto res = Mod::get()->hook(reinterpret_cast<void*>(geode::base::get() + s.offset), detour, s.name, convention);
+        if (res.isErr()) {
+            log::error("[safety 2.2091] couldn't hook {}: {}", s.name, res.unwrapErr());
+            return nullptr;
+        }
+        gucci::mcponly::keepHook(res.unwrap());  // stays in an MCP-only test launch, as the rest of safe mode
+        return res.unwrap();
     }
 
     // GucciBot is in charge (not standing down for another bot, not switched
@@ -313,6 +359,16 @@ using namespace gucci;
 // run with +0x39fa raised (Silicate's NoProgress), so GD's own checks keep
 // them out; the writers themselves are also held back, in case GD reaches
 // one another way. (levelComplete raises it in hacks/safemode.cpp.)
+namespace {
+    // GD wants to write a death down.
+    bool deathWriteHeld() {
+        if (!PlayLayer::get() || !safemode::runShielded())
+            return false;
+        ++g_counts.deathWritesBlocked;
+        return true;
+    }
+}  // namespace
+
 class $modify(GB2209SafeDeath, PlayLayer) {
     static void onModify(auto& self) {
         // Right before GD's own: noclip and the rest decide first whether
@@ -369,14 +425,13 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         practice = was;
     }
 
+#if !GB_DT_BY_ADDRESS
     int dtBumpCell(int a, int b, int c) {
-        // destroyPlayer ignores what it returns.
-        if (safemode::runShielded()) {
-            ++g_counts.deathWritesBlocked;
-            return 0;
-        }
+        if (deathWriteHeld())
+            return 0;  // destroyPlayer ignores what it returns
         return PlayLayer::dtBumpCell(a, b, c);
     }
+#endif
 };
 
 class $modify(GB2209SafeDeathLevel, GJGameLevel) {
@@ -384,27 +439,22 @@ class $modify(GB2209SafeDeathLevel, GJGameLevel) {
         gucci::mcponly::keep(self);
     }
 
-    static bool hold() {
-        if (!PlayLayer::get() || !safemode::runShielded())
-            return false;
-        ++g_counts.deathWritesBlocked;
-        return true;
-    }
-
     void dtBumpRun(gd::string& s, int a, int b) {
-        if (hold())
+        if (deathWriteHeld())
             return;
         GJGameLevel::dtBumpRun(s, a, b);
     }
 
+#if !GB_DT_BY_ADDRESS
     void dtBumpBucket(gd::string& s, int a) {
-        if (hold())
+        if (deathWriteHeld())
             return;
         GJGameLevel::dtBumpBucket(s, a);
     }
+#endif
 
     void dtAppendOrder(gd::string& s, int a, bool b) {
-        if (hold())
+        if (deathWriteHeld())
             return;
         GJGameLevel::dtAppendOrder(s, a, b);
     }
@@ -425,55 +475,112 @@ class $modify(GB2209SafeDeathLevel, GJGameLevel) {
     }
 };
 
-// GD sends the death data when a level's page opens
-// (LevelInfoLayer::onEnterTransitionDidFinish), with no PlayLayer around, and
-// only from a signed-in account. What it sends was kept clean above; on top
-// of that, nothing is sent from a test launch, or while the Safe mode switch
-// is on (nothing counts then). Hooked by address: the bindings give it no
-// return type.
+#if GB_DT_BY_ADDRESS
+// GucciBot (2026-12-22): dtBumpCell (the death markers) and dtBumpBucket (the
+// deaths per percent) on the Mac, where the bindings have no address for them:
+// hooked where core/gd_safety_sites.hpp says they are, once the Mac's GD file
+// has been read, and only if they start the way they should.
+//
+// What is lost without these two: only the second line of defense, once the
+// no-progress flags' check is known. Each has one caller, destroyPlayer's
+// death block, behind those flags (read from GD's Windows code), so a shielded
+// death doesn't reach them. Until that check is known, a shielded death on the
+// Mac still goes into the level's own deaths per percent and markers on that
+// Mac; the upload is held back for as long (holdUpload below).
+//
+// If the file has no such function (its code went into destroyPlayer), there
+// is nothing to hook, and the flags are what keeps it out.
 namespace {
-    using UploadFn = void (*)(GameLevelManager*);
-    bool g_uploadHooked = false;
+    using BumpCellFn = int (*)(PlayLayer*, int, int, int);
+    using BumpBucketFn = void (*)(GJGameLevel*, gd::string&, int);
 
-    bool holdUpload() {
-        return safemode::forced() || GucciEngine::get()->protectedMode ||
-               (PlayLayer::get() && safemode::runShielded());
+    int dtBumpCellHook(PlayLayer* self, int a, int b, int c) {
+        if (deathWriteHeld())
+            return 0;  // destroyPlayer ignores what it returns
+        return reinterpret_cast<BumpCellFn>(geode::base::get() + v2091::kDtBumpCell.offset)(self, a, b, c);
     }
 
-    void uploadDeathDataHook(GameLevelManager* self) {
-        ++g_counts.uploadCalls;
-        if (holdUpload()) {
-            ++g_counts.uploadsBlocked;
-            note("held back GD's death-data upload (test launch or safe mode)");
+    void dtBumpBucketHook(GJGameLevel* self, gd::string& s, int a) {
+        if (deathWriteHeld())
             return;
-        }
-        ++g_counts.uploadsPassed;
-        // A call to the hooked address from inside the hook goes on to GD's own
-        // (Geode's manual hooks).
-        reinterpret_cast<UploadFn>(geode::base::get() + v2091::kUploadDeathData.offset)(self);
+        reinterpret_cast<BumpBucketFn>(geode::base::get() + v2091::kDtBumpBucket.offset)(self, s, a);
     }
 }  // namespace
 
 $execute {
-    if (!siteHolds(v2091::kUploadDeathData))
-        return;
-    auto res = Mod::get()->hook(reinterpret_cast<void*>(geode::base::get() + v2091::kUploadDeathData.offset),
-                                &uploadDeathDataHook, "GameLevelManager::uploadDeathData",
-                                tulip::hook::TulipConvention::Thiscall);
-    if (res.isErr()) {
-        log::error("[safety 2.2091] couldn't hook uploadDeathData: {}", res.unwrapErr());
-        return;
-    }
-    g_uploadHooked = true;
+    hookAt(v2091::kDtBumpCell, &dtBumpCellHook);
+    hookAt(v2091::kDtBumpBucket, &dtBumpBucketHook);
 }
+#endif
+
+// GD sends the death data when a level's page opens
+// (LevelInfoLayer::onEnterTransitionDidFinish), with no PlayLayer around, and
+// only from a signed-in account. What it sends was kept clean above; on top
+// of that, nothing is sent from a test launch, or while the Safe mode switch
+// is on (nothing counts then), or while the no-progress flags' check isn't
+// passed (GucciBot, 2026-12-22: a shielded death can get into the data then).
+namespace {
+    bool holdUpload() {
+        return safemode::forced() || GucciEngine::get()->protectedMode || !checks().flags ||
+               (PlayLayer::get() && safemode::runShielded());
+    }
+
+    bool uploadHeld() {
+        ++g_counts.uploadCalls;
+        if (!holdUpload()) {
+            ++g_counts.uploadsPassed;
+            return false;
+        }
+        ++g_counts.uploadsBlocked;
+        note("held back GD's death-data upload");
+        return true;
+    }
+
+    // The hook that asks it. The probe calls GD's upload only while it's in.
+    Hook* g_uploadHook = nullptr;
+}  // namespace
+
+#if defined(GEODE_IS_WINDOWS)
+// Hooked by address: Windows' bindings give it no return type (GD's only
+// caller doesn't look at one).
+namespace {
+    using UploadFn = void (*)(GameLevelManager*);
+
+    void uploadDeathDataHook(GameLevelManager* self) {
+        if (!uploadHeld())
+            reinterpret_cast<UploadFn>(geode::base::get() + v2091::kUploadDeathData.offset)(self);
+    }
+}  // namespace
+
+$execute {
+    g_uploadHook = hookAt(v2091::kUploadDeathData, &uploadDeathDataHook);
+}
+#else
+class $modify(GB2209DeathUpload, GameLevelManager) {
+    static void onModify(auto& self) {
+        if (auto hook = self.getHook("GameLevelManager::uploadDeathData"); hook.isOk())
+            g_uploadHook = hook.unwrap();
+        gucci::mcponly::keep(self);
+    }
+
+    void uploadDeathData() {
+        if (!uploadHeld())
+            GameLevelManager::uploadDeathData();
+    }
+};
+#endif
 
 namespace {
     bool probeUpload() {
-        if (!g_uploadHooked)
+        if (!g_uploadHook || !g_uploadHook->isEnabled())
             return false;
-        // Through the hook: the hooked address runs the hook first.
-        reinterpret_cast<UploadFn>(geode::base::get() + v2091::kUploadDeathData.offset)(
-            GameLevelManager::sharedState());
+        // Through the hook: a hooked function runs the hook first.
+        auto* glm = GameLevelManager::sharedState();
+#if defined(GEODE_IS_WINDOWS)
+        reinterpret_cast<UploadFn>(geode::base::get() + v2091::kUploadDeathData.offset)(glm);
+#else
+        glm->uploadDeathData();
+#endif
         return true;
     }
 }  // namespace
@@ -754,6 +861,7 @@ class $modify(GB2209SpeedSlider, TimeSpeedControl) {
     }
 };
 
+#if GB_GD2091_SITES
 // The speed up / down keys (UILayer::handleAction, actions 10022 / 10023),
 // right before GD adds the step to its own speed: the step goes to GucciBot's
 // speed and GD's speed code is skipped (Silicate 1.1.2's speedKeybind
@@ -780,6 +888,7 @@ $execute {
     util_guarded_midhook(base + v2091::kSpeedKeybind.offset, v2091::kSpeedKeybind.expect, v2091::kSpeedKeybind.name,
                          speedKeybindMidhook);
 }
+#endif
 
 // ---- Assistant Access's safety2209_probe (tests only)
 
