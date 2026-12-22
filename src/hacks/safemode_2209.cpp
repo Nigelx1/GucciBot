@@ -44,7 +44,6 @@
 #include <Geode/modify/TimeSpeedControl.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -928,45 +927,34 @@ std::string gucci::safemode::probeAction(std::string const& action) {
         pl->levelComplete();
         return "";
     }
-    // UILayer::handleAction by its address (0x6713c0, the bindings' number;
-    // its prologue checked): a test on 11-17 called it through the bindings'
-    // vtable slot and GD's code was never reached.
-    using HandleActionFn = bool (*)(UILayer*, int, bool, double);
-    static constexpr uintptr_t kHandleAction = 0x6713c0;
-    static constexpr std::array<uint8_t, 7> kHandleActionStart{0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x10};
-    auto handleAction = [&](int n, bool down) -> bool {
-        if (std::memcmp(reinterpret_cast<void const*>(geode::base::get() + kHandleAction), kHandleActionStart.data(),
-                        kHandleActionStart.size()))
-            return false;
-        reinterpret_cast<HandleActionFn>(geode::base::get() + kHandleAction)(pl->m_uiLayer, n, down, 0.0);
-        return true;
+    // UILayer::handleAction itself, not through the vtable. GucciBot
+    // (2026-12-22): through the bindings, which hand it the part of UILayer it
+    // belongs to (CCKeyboardDelegate, its second base). It was called by its
+    // Windows address with the UILayer, so GD read other fields than it meant.
+    auto handleAction = [&](int n, bool down) {
+        pl->m_uiLayer->UILayer::handleAction(n, down, 0.0);
     };
     if (auto id = arg("speed_key:")) {
         if (!pl->m_uiLayer)
             return "no UILayer";
         int const n = std::atoi(id->c_str());
-        if (!handleAction(n, true) || !handleAction(n, false))
-            return "UILayer::handleAction isn't where it should be";
+        handleAction(n, true);
+        handleAction(n, false);
         return "";
     }
     if (auto id = arg("speed_key_ed:")) {
-        // GD's speed keys act only in editor levels: handleAction goes on to
-        // them when UILayer +0x11a is set, else only when the level's type is
-        // Editor (0x672bfb: `cmp byte [rdi+0x11a], 0; jne`; 0x672c58: `cmp
-        // dword [level+0x4c4], 2`). A main level stands in for one here: the
-        // byte is set for the two calls and put back.
-        static constexpr std::array<uint8_t, 7> kGate{0x80, 0xbf, 0x1a, 0x01, 0x00, 0x00, 0x00};
-        if (std::memcmp(reinterpret_cast<void const*>(geode::base::get() + 0x672bfb), kGate.data(), kGate.size()))
-            return "handleAction's editor gate isn't where it should be";
+        // GD's speed keys act only in the editor's playtest (m_editorMode) or
+        // when the level's type is Editor. A main level stands in for one
+        // here: the flag is set for the two calls and put back.
         if (!pl->m_uiLayer)
             return "no UILayer";
         int const n = std::atoi(id->c_str());
-        auto& gate = field<uint8_t>(pl->m_uiLayer, 0x11a);
-        uint8_t const was = gate;
-        gate = 1;
-        bool const ok = handleAction(n, true) && handleAction(n, false);
-        gate = was;
-        return ok ? "" : "UILayer::handleAction isn't where it should be";
+        bool const was = pl->m_uiLayer->m_editorMode;
+        pl->m_uiLayer->m_editorMode = true;
+        handleAction(n, true);
+        handleAction(n, false);
+        pl->m_uiLayer->m_editorMode = was;
+        return "";
     }
     if (auto v = arg("slider:")) {
         auto* control = TimeSpeedControl::create(pl);
