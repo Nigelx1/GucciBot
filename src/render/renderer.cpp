@@ -460,8 +460,11 @@ namespace gucci {
         std::string outPath(outU8.begin(), outU8.end());
         geode::log::info("[GucciBot] SLRenderer output: {}", outPath);
         m_lastRender.path = outPath;
+        // For FFmpeg, always a file: without "file:" it reads a Folder like
+        // http://... as an address and sends the video there (2026-12-22).
+        std::string const ffmpegPath = "file:" + outPath;
 
-        ff->avformat_alloc_output_context2(&m_formatCtx, nullptr, nullptr, outPath.c_str());
+        ff->avformat_alloc_output_context2(&m_formatCtx, nullptr, nullptr, ffmpegPath.c_str());
         if (!m_formatCtx)
             return geode::Err("Failed to allocate output context");
 
@@ -734,7 +737,7 @@ namespace gucci {
             if (m_collectAudio && m_settings.m_audioCodec == "flac" && ext == ".mp4")
                 m_formatCtx->strict_std_compliance = -2;  // FF_COMPLIANCE_EXPERIMENTAL
         }
-        if (ff->avio_open(&m_formatCtx->pb, outPath.c_str(), AVIO_FLAG_WRITE) < 0)
+        if (ff->avio_open(&m_formatCtx->pb, ffmpegPath.c_str(), AVIO_FLAG_WRITE) < 0)
             return geode::Err("Failed to open output file");
         if (ff->avformat_write_header(m_formatCtx, nullptr) < 0)
             return geode::Err("Failed to write header");

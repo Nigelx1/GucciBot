@@ -68,6 +68,27 @@ namespace gucci::bandpath {
         return path.size() >= 4 && separator(path[0]) && path[1] == '?' && path[2] == '?' && separator(path[3]);
     }
 
+    // Render presets are files people share. True when a preset's value for
+    // this box could make the PC contact another computer, or name a file the
+    // player never picked (2026-12-22):
+    //  - a network path, in any box (Folder and the intro card's Font take one);
+    //  - in Folder, a colon past the drive letter: FFmpeg reads "http:..." as
+    //    an address to send the video to, with slashes after it or without;
+    //  - in Extra FFmpeg options, any slash: they go to the video encoder,
+    //    whose own options can name files (-stats, -x264-params stats=...),
+    //    and FFmpeg's quotes can hide a network path (/'/host') from a check
+    //    for two slashes in a row.
+    inline bool presetReachesOut(std::string_view key, std::string_view value) {
+        if (networkOrDevice(value))
+            return true;
+        if (key == "render_output_folder") {
+            bool const drive = value.size() >= 2 && value[1] == ':' &&
+                               ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z'));
+            return value.find(':', drive ? 2 : 0) != std::string_view::npos;
+        }
+        return key == "render_video_args" && value.find_first_of("/\\") != std::string_view::npos;
+    }
+
     namespace detail {
         // s is `upper` with any ASCII letters in s in either case.
         inline bool sameUpper(std::string_view s, std::string_view upper) {

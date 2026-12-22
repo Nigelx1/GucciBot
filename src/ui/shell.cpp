@@ -2891,27 +2891,25 @@ namespace gucci::ui {
                 auto const key = v.getKey();
                 if (!key || key->rfind("render_", 0) != 0 || *key == "render_name")
                     continue;
-                // GucciBot (2026-12-22): a preset someone shared can't send the
-                // render to another computer. Opening \\host\share tells that
+                // GucciBot (2026-12-22): a preset someone shared can't make the
+                // PC contact another computer. Opening \\host\share tells that
                 // computer the player's IP address and can hand it a hash of
-                // their Windows password (tools/band_path.hpp). A network
-                // folder typed in the box below is the player's own, and works.
-                std::string const text = v.asString().unwrapOr("");
-                if (*key == "render_output_folder" && bandpath::networkOrDevice(text)) {
-                    kept = kept.empty() ? "Folder" : "Folder and " + kept;
-                    continue;
-                }
-                if (*key == "render_video_args" &&
-                    std::adjacent_find(text.begin(), text.end(), [](char a, char b) {
-                        return bandpath::separator(a) && bandpath::separator(b);
-                    }) != text.end()) {
-                    kept += kept.empty() ? "Extra FFmpeg options" : " and Extra FFmpeg options";
+                // their Windows password (tools/band_path.hpp has the rules). A
+                // network folder typed in the box below is the player's own,
+                // and works.
+                if (bandpath::presetReachesOut(*key, v.asString().unwrapOr(""))) {
+                    char const* const box = *key == "render_output_folder" ? "Folder"
+                                            : *key == "render_video_args"  ? "Extra FFmpeg options"
+                                            : *key == "render_intro_font"  ? "Font"
+                                                                           : "text";
+                    kept += (kept.empty() ? "" : ", ") + std::string(box);
                     continue;
                 }
                 saved.set(*key, v);
             }
             return kept.empty() ? ""
-                                : fmt::format("Loaded \"{}\", but not its {}: a preset can't point at another computer.",
+                                : fmt::format("Loaded \"{}\", but left these as they were: {}. In a preset from "
+                                              "someone else, they could reach another computer.",
                                               name, kept);
         }
 

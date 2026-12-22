@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-g (The menu's own drawing library no longer shows its Programmer error box to players)"
+    "2026-12-22-h (Render presets: two more ways one could reach another computer are closed (the intro card's Font, and a web address in Folder). A render is always written as a file)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

@@ -722,6 +722,23 @@ int main() {
                               "\\?x", "\\??x", "\\??", "?\\\\host", " \\\\host", "a\\\\host"})
             CHECK(!networkOrDevice(t));
 
+        // A shared render preset: what each box may not take from it.
+        using gucci::bandpath::presetReachesOut;
+        for (char const* t : {"\\\\host\\share", "//host/share", "http://host/x", "http:host/x", "HTTP:/host", "tcp:host:1",
+                              "file://host/x", "C:\\x\\http://host", "\\\\?\\C:\\x", "h:t:x"})
+            CHECK(presetReachesOut("render_output_folder", t));
+        for (char const* t : {"", "C:\\Users\\x\\Videos", "d:/renders", "/Users/x/Movies", "renders", "C:"})
+            CHECK(!presetReachesOut("render_output_folder", t));
+        for (char const* t : {"-stats //host/x", "-stats /'/host'/x", "-x264-params stats=\\\\host\\x", "-stats C:\\x.log",
+                              "-x264-params stats='/''/host/x'"})
+            CHECK(presetReachesOut("render_video_args", t));
+        for (char const* t : {"", "-preset ultrafast -qp 0", "-crf 18 -threads 12 -tune film",
+                              "-vf colorspace=all=bt709:iall=bt470bg:fast=1", "-x264-params keyint=60:ref=4"})
+            CHECK(!presetReachesOut("render_video_args", t));
+        CHECK(presetReachesOut("render_intro_font", "\\\\host\\share\\x.ttf"));
+        CHECK(!presetReachesOut("render_intro_font", "C:\\Windows\\Fonts\\x.ttf"));
+        CHECK(!presetReachesOut("render_intro_note", "http://a.b, 50/50: ok"));
+
         // The review's texts, pasted: a band's sound and picture come out of
         // matjson as the network path in either slash style, as a list and as
         // the one string saved.json holds (planImport reads both), and
