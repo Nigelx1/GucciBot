@@ -212,8 +212,11 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             pl && traj.predictStep(pl, m_player2, m_player2->m_jumpBuffered, next2, rot2);
 
         // How far into the next tick this drawn frame is: 0.5 is halfway.
+        // GucciBot (2026-12-21): of the tick slow motion shortened, which is
+        // what waits here. Held against a full one, a half-speed part drew the
+        // player half as far as it should be, and the next tick jumped.
         float framePos = std::clamp(
-            static_cast<float>(upd.m_tpsOverflow / upd.getPhysicsDt()), 0.f, 1.f);
+            static_cast<float>(upd.m_tpsOverflow / upd.getTickTime()), 0.f, 1.f);
         if (!std::isfinite(framePos))
             framePos = 0.f;
 
