@@ -142,6 +142,34 @@ namespace gucci::ui::pages {
             return band && band->showInHud;
         }
 
+        // GucciBot (2026-12-22): Max window stops a count at N frames and keeps it
+        // as exactly N, so when a shown band goes past N, easy clicks land in the
+        // bands and L* as N-frame ones. The Speed preset sets it past the bands;
+        // this is for one set by hand, or bands changed since. It says what to set,
+        // under the slider and on the Bands card. A click's room can all be on one
+        // side, so the Search distance has to reach that far too.
+        void maxWindowNote() {
+            auto const& s = S();
+            if (s.maxWindow == 0)
+                return;
+            int const widest = 2 * s.sweepRange + 1;  // the most a count can come to
+            int const past = fwpresets::pastBands(s.maxWindow, widest, inShownBand);
+            if (past <= s.maxWindow)
+                return;
+            bool const noEnd = past > widest;
+            std::string fix = noEnd ? std::string("Turn Max window off")
+                                    : fmt::format("Set Max window to {} or more, or off", past);
+            int const search = noEnd ? fwpresets::kDefaultSearch : std::min(past - 1, fwpresets::kDefaultSearch);
+            if (s.sweepRange < search)
+                fix += fmt::format(", and raise Search distance to {} or more", search);
+            std::string const stop = fmt::format("{} frame{}", s.maxWindow, s.maxWindow == 1 ? "" : "s");
+            kit::Note(fmt::format("Max window stops counting at {}, but your bands go {}. A click that reaches it counts "
+                                  "as exactly {} in your bands and in L*, however easy it is. {}.",
+                                  stop, noEnd ? std::string("on past that") : fmt::format("to {}", past - 1), stop, fix)
+                          .c_str(),
+                      Tone::Warn);
+        }
+
         // ---- L*
 
         // The in-level L* readout solves for itself whenever the solver is
@@ -372,6 +400,7 @@ namespace gucci::ui::pages {
                    "Stops counting an input once its window reaches this many frames and marks it N+, so a lenient "
                    "input doesn't take a whole search. Off counts every window out to the search distance",
                    &FW::maxWindow, s.maxWindow == 0 ? "off" : "%d frames");
+            maxWindowNote();
             // GucciBot (2026-10-23): this said the player "must survive" this long; it only caps each test, as
             // anticroom's own tooltip says.
             slider("Horizon",
@@ -951,6 +980,7 @@ namespace gucci::ui::pages {
                                       : "Default Look is on, so the level uses NaN GD's colors and legend, with the "
                                         "Brrr or NaN GD's bells. These bands are kept, and still decide which inputs L* "
                                         "and Copy info count.");
+            maxWindowNote();
 
             int removeAt = -1;
             int moveFrom = -1, moveTo = -1;

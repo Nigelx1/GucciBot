@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-y (Calculate has a Presets card: Speed, Accuracy, Nigel's and Defaults. A press says how many settings would change and asks first)"
+    "2026-12-22-z (Calculate says when Max window stops inside your bands (easy clicks then count as exactly that many frames in the bands and in L*), and what to set instead)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

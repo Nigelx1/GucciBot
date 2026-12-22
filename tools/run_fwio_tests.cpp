@@ -440,9 +440,14 @@ static void speedAndBands() {
             b.max = upTo(11) == 0 ? 999.f : b.min + static_cast<float>(upTo(8)) + (upTo(4) == 0 ? 0.25f : 0.f);
             b.shown = upTo(4) != 0;
         }
-        auto const lim = countLimits([&](int frames) { return shownBand(bands, frames) >= 0; });
+        auto const in = [&](int frames) { return shownBand(bands, frames) >= 0; };
+        auto const lim = countLimits(in);
+        // The last part: right after a press, the page's note on Max window
+        // (maxWindowNote, pages/calculate.cpp) has nothing to say.
         bool const right = same(bands, lim) && lim.searchDistance >= 10 && lim.searchDistance <= kDefaultSearch &&
-                           (lim.maxWindow == 0 || lim.maxWindow >= 11);
+                           (lim.maxWindow == 0 ||
+                            (lim.maxWindow >= 11 &&
+                             pastBands(lim.maxWindow, 2 * lim.searchDistance + 1, in) == lim.maxWindow));
         CHECK(right);
         if (!right) {
             std::printf("Speed with random bands %d: Search distance %d, Max window %d\n", k, lim.searchDistance,
