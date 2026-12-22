@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ai (Macros named with accents, Cyrillic, Japanese or other letters are saved under their real file names now, and ones older versions saved under garbled names are renamed once, with everything that belongs to them)"
+    "2026-12-22-aj (Calculate no longer changes what a level's Advanced Random triggers pick on later attempts, so a macro through one keeps working)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

@@ -389,11 +389,15 @@ namespace gucci {
         m_forcedState = nullptr;
     }
 
-    // m_advancedRandom is ported as of 2026-09-22 and cleared here. Silicate
-    // also clears m_brokenOpacity, which GucciBot still does not have.
+    // Silicate also clears m_brokenOpacity, which GucciBot still does not have,
+    // and m_advancedRandom. GucciBot (2026-12-22): not that one, not here.
+    // Calculate calls this in the middle of a level, and only loading a level
+    // fills that list: after one Calculate run no reset seeded the level's
+    // Advanced Random triggers again, and every attempt from then on took
+    // other branches until the level was opened again. The two places where
+    // the level is gone clear it (hook_playlayer.cpp: init, afterQuit).
     void GucciPracticeFix::removeAll() {
         m_brokenObjects.clear();
-        m_advancedRandom.clear();
         m_savedCheckpoints.clear();
     }
 

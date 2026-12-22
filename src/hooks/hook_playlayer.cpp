@@ -232,6 +232,7 @@ namespace gucci::levelexit {
         gb->practiceFix.clearStoredFrames();
         gb->practiceFix.clearPlatformer(true);
         gb->practiceFix.removeAll();  // the level's objects are gone (see init)
+        gb->practiceFix.m_advancedRandom.clear();
 #if GB_GD_CHECKPOINT_POLL
         gucci::gdcheckpoints::clear();
 #endif
@@ -611,6 +612,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // crash. Before the enabled check: the triggers add themselves either
         // way.
         gb->practiceFix.removeAll();
+        gb->practiceFix.m_advancedRandom.clear();
 #if GB_GD_CHECKPOINT_POLL
         gucci::gdcheckpoints::clear();
 #endif
