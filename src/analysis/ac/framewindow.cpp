@@ -5237,24 +5237,22 @@ void FrameWindowAnalyzer::finish(std::string message, bool ok) {
               m_steerTot.saved + m_steerTot.lost, m_steerTot.saved, m_steerTot.lost, m_steerTot.handbacks,
               m_steerTot.forced, m_steerTot.taps, m_steerTot.ticks, m_steerTot.reordered, m_steerTot.wider);
     this->clearSteer();
-    // If the capture pass died, it carried on with noclip so the run could
-    // still produce something -- but a player that cannot die survives every
-    // shift, so the windows come back pinned to the sweep limit and read as
-    // real measurements. Nigel hit exactly this on Congregation: the capture
-    // died at frame 398, before the macro's first input at 538, and the ten
-    // windows it produced were all 29 = the full sweep, from a noclipped
-    // player. Say so plainly instead of reporting them as measurements.
+    // If the capture pass died, it carried on with noclip so the rest of the
+    // macro still gets counted. The tests themselves can die (m_noclip is off
+    // for them), so the clicks before that spot count as usual; one whose own
+    // test runs through it gets no window (captureDiedInSpan), and those after
+    // it are counted from a path no real attempt takes. GucciBot (2026-12-21):
+    // this said that no window meant anything and "the macro itself is fine",
+    // from when the tests couldn't die either. A macro that simply dies there
+    // was told so too.
     if (m_captureNoclip) {
         ok = false;
         message =
             fmt::format(
-                "The macro died during the capture pass{}, so the rest of the "
-                "run was measured on a player that could not die -- every "
-                "window here is pinned to the search distance and none of them "
-                "mean anything. The macro itself is fine; the level did not "
-                "replay the same way. Try Step Batch = 1 under Speed: at a "
-                "high batch the level's moving objects advance in one jump "
-                "per batch while the player steps one frame at a time. ",
+                "Your macro died{} while Calculate played it through, so clicks "
+                "from about there on can be wrong or missing. If it normally "
+                "gets past that spot, set Tick batch to 1 (Advanced, Speed) and "
+                "run it again. ",
                 m_captureDeaths.empty()
                     ? std::string{}
                     : fmt::format(" at frame {}", m_captureDeaths.front())) +
