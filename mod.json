@@ -52,7 +52,9 @@
       "resources/ffmpeg_libs/*.dll",
       "resources/ffmpeg_libs/*.dylib",
       "resources/fw_assets/*.wav",
-      "resources/ai/pilot.gbnn"
+      "resources/ai/pilot.gbnn",
+      "LICENSE",
+      "resources/THIRD_PARTY_LICENSES.txt"
     ]
   },
   "tags": [
