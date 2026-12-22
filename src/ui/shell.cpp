@@ -3102,6 +3102,13 @@ namespace gucci::ui {
                               .c_str());
                 if (kit::Button("Stop", Tone::Bad, -1.f))
                     sl->flushAndStop("the Stop button");
+            } else if (sl->finishing()) {
+                // GucciBot (2026-12-22): no Start buttons yet. A render can't
+                // start before the last one's file is finished; pressed here,
+                // they changed that file's settings under it and then said "A
+                // render is already in progress".
+                kit::Chip("Finishing the video", Tone::Accent);
+                kit::Hint("Writing its last frames. You can start another render once it's done.");
             } else if (sl->m_startOnNextLevel) {
                 kit::Chip("Waiting for a level", Tone::Accent);
                 if (kit::Button("Cancel", Tone::Plain, -1.f))
@@ -3928,7 +3935,7 @@ namespace gucci::ui {
         };
         Doing doing() {
             auto* gb = GucciEngine::get();
-            if (SLRenderer::get()->isRecording())
+            if (SLRenderer::get()->isRecording() || SLRenderer::get()->finishing())
                 return {"RENDERING", Tone::Bad};
             if (::Bot::get()->frameWindow().running() || gb->analyzerOwnsRun())
                 return {"CALCULATING", Tone::Accent};
@@ -5196,12 +5203,18 @@ namespace gucci::ui {
                     // wrong folder behind Open folder for a non-ASCII name
                     // (and path.string() throws for one it can't spell).
                     std::filesystem::path const file(std::u8string(r.path.begin(), r.path.end()));
+                    // GucciBot (2026-12-22): a file whose end couldn't be
+                    // written (a full disk) said "Render finished" too.
                     std::string const body =
-                        fmt::format("Saved <cy>{}</c>\n{}x{} at {} fps, {:.1f} s, {:.1f} MB",
-                                    gucci::pathToString(file.filename()), r.width, r.height,
-                                    r.fps, r.duration, (double)r.fileSize / 1048576.0);
-                    Loader::get()->queueInMainThread([body, dir = file.parent_path()] {
-                        createQuickPopup("Render finished", body, "OK", "Open folder", [dir](auto, bool open) {
+                        r.success ? fmt::format("Saved <cy>{}</c>\n{}x{} at {} fps, {:.1f} s, {:.1f} MB",
+                                                gucci::pathToString(file.filename()), r.width, r.height,
+                                                r.fps, r.duration, (double)r.fileSize / 1048576.0)
+                                  : fmt::format("The end of <cy>{}</c> couldn't be written, so it may not play. "
+                                                "Is the disk full?",
+                                                gucci::pathToString(file.filename()));
+                    Loader::get()->queueInMainThread([body, ok = r.success, dir = file.parent_path()] {
+                        createQuickPopup(ok ? "Render finished" : "Render failed", body, "OK", "Open folder",
+                                         [dir](auto, bool open) {
                             if (open)
                                 geode::utils::file::openFolder(dir);
                         });

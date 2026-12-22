@@ -221,9 +221,12 @@ namespace gucci {
         // thread: its GL deletes had no context (so every render leaked its
         // readback buffers and textures) and the window was resized back from
         // the wrong thread.
-        void finishStop();
+        // It lets one more frame be drawn before it does; start() doesn't wait
+        // for that (now).
+        void finishStop(bool now = false);
         std::thread m_recordThread;
         std::atomic<bool> m_readyToKill = false;
+        bool m_finishingDrawn = false;
 
         void capture();
         void update(PlayLayer* pl);
@@ -263,6 +266,12 @@ namespace gucci {
         }
         bool isRecording() const {
             return m_recording;
+        }
+        // Between the stop and the finished file: the encode thread still has
+        // the last frames to write, or stop() hasn't run yet. Another render
+        // can't start before it's over. Game thread.
+        bool finishing() const {
+            return !m_recording && m_recordThread.joinable();
         }
 
         // The level a render runs on, compared by address only (never read

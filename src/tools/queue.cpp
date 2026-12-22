@@ -221,7 +221,7 @@ namespace gucci::queue {
         // Somebody else has the level: a render, Calculate, a Pathfinder, the
         // AI's jobs. "" when nobody does.
         std::string busyWith() {
-            if (SLRenderer::get()->isRecording())
+            if (SLRenderer::get()->isRecording() || SLRenderer::get()->finishing())
                 return "a render is going";
             if (GucciEngine::get()->analyzerOwnsRun())
                 return "Calculate is running";

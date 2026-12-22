@@ -410,9 +410,11 @@ namespace gucci {
 
     geode::Result<> SLRenderer::start() {
         geode::log::info("[GucciBot] SLRenderer starting");
-        this->finishStop();
-        if (m_recording || m_recordThread.joinable())
+        this->finishStop(true);
+        if (m_recording)
             return geode::Err("A render is already in progress");
+        if (this->finishing())
+            return geode::Err("The last video is still being finished");
         if (!ff || !m_ffmpegLoaded)
             return geode::Err("FFmpeg not loaded");
         // No render is running (checked above): free what a start that failed
@@ -1083,12 +1085,13 @@ namespace gucci {
         FrameWindowSound::setRenderMode(false);
         AudioEngineRenderState::exit();
 
-        if (auto wrote = this->finishFile(); wrote.isErr())
+        auto const wrote = this->finishFile();
+        if (wrote.isErr())
             geode::log::error("[GucciBot] {}", wrote.unwrapErr());
         this->releaseEncoder();
         m_texture.destroy();
         this->restoreView();
-        this->publishRenderResult(true);
+        this->publishRenderResult(wrote.isOk());
         if (m_settings.m_autoExitLevel)
             m_shouldQuit = true;
         geode::log::info("[GucciBot] SLRenderer stopped");
@@ -1269,9 +1272,20 @@ namespace gucci {
         geode::log::info("[GucciBot] encode thread finished");
     }
 
-    void SLRenderer::finishStop() {
-        if (!m_readyToKill.exchange(false, std::memory_order_acquire))
+    void SLRenderer::finishStop(bool now) {
+        if (!m_readyToKill.load(std::memory_order_acquire))
             return;
+        // GucciBot (2026-12-22): one more frame is drawn first. stop() holds
+        // the game while the encoder writes the frames it held back (half a
+        // second, or many with a slow preset), and the screen keeps the last
+        // frame drawn: now that is the Render card saying it is finishing the
+        // video, not the one with the Stop button.
+        if (!now && !m_finishingDrawn) {
+            m_finishingDrawn = true;
+            return;
+        }
+        m_finishingDrawn = false;
+        m_readyToKill.store(false, std::memory_order_relaxed);
         if (m_recordThread.joinable())
             m_recordThread.join();
         auto st = this->stop();

@@ -72,7 +72,8 @@ namespace gucci::mcp {
     // event recorder (mcp/events.hpp).
     std::string runOwner() {
         auto* gb = GucciEngine::get();
-        if (SLRenderer::get()->isRecording())
+        // Until its file is finished, not only until its last frame is taken.
+        if (SLRenderer::get()->isRecording() || SLRenderer::get()->finishing())
             return "render";
         if (gb->analyzerOwnsRun())
             return "analyzer";

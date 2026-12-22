@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ao (Closing the game finishes its render's video first, so a video is no longer lost when the game is closed during a render or right after Stop)"
+    "2026-12-22-ap (The Render card says when the last video is still being finished, and a video whose end couldn't be written says Render failed, not Render finished)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
