@@ -95,7 +95,20 @@ namespace {
             if (!legit::blockKey())
                 HitborderOverlay::get()->toggleShown();
         });
-        used |= fire(keys.onLayoutMode, k, [&] { flipCheat(gb->layoutMode, "hack_layout_mode"); });
+        // Layout mode takes the levels opened after it (GucciBot.hpp,
+        // layoutLevel), so in an open level the key changes nothing you can
+        // see: it says what it did, as the switch's caption does.
+        used |= fire(keys.onLayoutMode, k, [&] {
+            bool const was = gb->layoutMode;
+            flipCheat(gb->layoutMode, "hack_layout_mode");
+            if (gb->layoutMode == was || !PlayLayer::get())
+                return;
+            char const* now = gb->layoutMode ? "Layout mode on" : "Layout mode off";
+            if (gb->layoutMode != gb->layoutLevel)
+                now = gb->layoutMode ? "Layout mode on: open this level again to see its layout"
+                                     : "Layout mode off: this level stays a layout until you close it";
+            Notification::create(now, NotificationIcon::Info)->show();
+        });
         used |= fire(keys.onNoMirror, k, [&] { flipCheat(gb->noMirrorEffect, "hack_no_mirror"); });
         used |= fire(keys.onAudioPitch, k, [&] { flipSaved(gb->updater.m_speedhackAudio, "feat_audio_pitch"); });
         used |= fire(keys.onRngLock, k, [&] { flipSaved(gb->rngLocked, "hack_rng_lock"); });

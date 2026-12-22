@@ -20,6 +20,8 @@
 #include "hooks/gd_checkpoints.hpp"
 #include "hooks/pause_hold.hpp"
 #include <Geode/modify/GJEffectManager.hpp>
+#include <Geode/modify/ShaderLayer.hpp>
+#include <Geode/binding/ColorAction.hpp>
 #include <Geode/binding/GJGroundLayer.hpp>
 
 #include "analysis/ac/cbf.hpp"
@@ -1341,14 +1343,12 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
     }
 
     void createBackground(int bg) {
-        auto* gb = GucciEngine::get();
-        if (gb->enabled && !LevelEditorLayer::get() && gb->layoutMode)
+        if (GucciEngine::get()->inLayoutLevel())
             bg = 13;
         GJBaseGameLayer::createBackground(bg);
     }
     void createMiddleground(int mg) {
-        auto* gb = GucciEngine::get();
-        if (gb->enabled && !LevelEditorLayer::get() && gb->layoutMode) {
+        if (GucciEngine::get()->inLayoutLevel()) {
             if (m_middleground) {
                 m_middleground->removeFromParent();
                 m_middleground = nullptr;
@@ -1358,8 +1358,15 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::createMiddleground(mg);
     }
     void createGroundLayer(int g, int lt) {
-        auto* gb = GucciEngine::get();
-        if (gb->enabled && !LevelEditorLayer::get() && gb->layoutMode) {
+        if (GucciEngine::get()->inLayoutLevel()) {
+            // GucciBot (2026-12-22): the ground that's there stays. As the last
+            // step of a reset GD makes a new ground if the one there isn't the
+            // level's (syncBGTextures), and a layout's never is. The new one
+            // isn't in place until the next tick: its ceiling covered the
+            // screen, so a respawn or restart held on its first frame was
+            // black. (GD's createBackground checks for this by itself.)
+            if (m_groundLayer && m_groundLayer->getTag() == 18)
+                return;
             g = 18;
             lt = 2;
         }
@@ -1376,16 +1383,39 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                      EffectGameObject* eo,
                      int u1,
                      int u2) {
-        if (!LevelEditorLayer::get() && GucciEngine::get()->enabled &&
-            GucciEngine::get()->layoutMode)
+        if (GucciEngine::get()->inLayoutLevel())
             return;
         GJBaseGameLayer::updateColor(col, ft, cid, bl, op, hsv, cid2, co, eo, u1, u2);
     }
     void triggerGradientCommand(GradientTriggerObject* obj) {
-        if (!LevelEditorLayer::get() && GucciEngine::get()->enabled &&
-            GucciEngine::get()->layoutMode)
+        if (GucciEngine::get()->inLayoutLevel())
             return;
         GJBaseGameLayer::triggerGradientCommand(obj);
+    }
+    // Layout mode: area fade and area tint triggers don't touch what's left
+    // (GucciBot, 2026-12-21; Silicate leaves them, and a faded spike still
+    // kills). Area move, rotate and scale change what you can touch, so they
+    // run. GD calls this for fade and tint only as it draws a frame.
+    void processAreaEffects(gd::vector<EnterEffectInstance>* effects,
+                            GJAreaActionType type,
+                            float dt,
+                            bool visibleFrame) {
+        if ((type == GJAreaActionType::Fade || type == GJAreaActionType::Tint) &&
+            GucciEngine::get()->inLayoutLevel())
+            return;
+        GJBaseGameLayer::processAreaEffects(effects, type, dt, visibleFrame);
+    }
+    // Layout mode: the particles a Spawn Particle trigger (3608) fires, and the
+    // ones a level gives its pickups, don't draw (GucciBot, 2026-12-22). The
+    // particle object is decoration and hidden, but GD never looks at that here,
+    // and a burst can cover a block or your icon. All this does is draw. The
+    // other overload, which the trigger comes in through, runs as before: it
+    // picks the burst's place with GD's random numbers, and random spawn delays
+    // come from the same ones.
+    void spawnParticleTrigger(int particleID, cocos2d::CCPoint position, float rotation, float scale) {
+        if (GucciEngine::get()->inLayoutLevel())
+            return;
+        GJBaseGameLayer::spawnParticleTrigger(particleID, position, rotation, scale);
     }
 };
 
@@ -1441,13 +1471,47 @@ namespace gucci::pausehold {
 // and opacity triggers kept running, so objects still flashed and faded.
 class $modify(GB7GJEffectManager, GJEffectManager) {
     void updateEffects(float dt) {
-        auto* gb = GucciEngine::get();
-        if (gb->enabled && gb->layoutMode && !LevelEditorLayer::get()) {
+        if (GucciEngine::get()->inLayoutLevel()) {
             m_pulseEffectMap.clear();
             m_pulseEffectVector.clear();
             m_opacityEffectMap.clear();
+
+            // GucciBot (2026-12-21): the layout's blue, GD's own default
+            // background and ground (Nigel's pick, 2026-11-23). With
+            // updateColor blocked above, not even the level's start colors
+            // load and every channel is GD's untouched white: the "gray"
+            // layout. The blue was written by the path preview alone, so it
+            // showed only with Show Trajectory on. Here it holds from the first
+            // frame, through restarts and respawns too: GD turns a channel into
+            // what it draws in this function, as a level or a checkpoint loads
+            // and on every tick.
+            cocos2d::ccColor3B const background{40, 125, 255}, ground{0, 102, 255};
+            for (int const id : {1000, 1001, 1009, 1013, 1014}) {  // background, ground 1 and 2, middleground 1 and 2
+                if (auto* action = getColorAction(id)) {
+                    action->m_color = id == 1001 || id == 1009 ? ground : background;
+                    // A color trigger's fade can't pull it away (step() ends on
+                    // m_toColor), nor can a copied color.
+                    action->m_fromColor = action->m_toColor = action->m_color;
+                    action->m_copyID = 0;
+                }
+            }
         }
         GJEffectManager::updateEffects(dt);
+    }
+};
+
+// Layout mode: the level's shaders (pixelate, blur, invert and the rest) don't
+// draw over a layout. Silicate's ShaderLayer hook (by peony, GPL-3), ported
+// 2026-12-21. GD works out the shaders of each frame here and then, with this
+// flag off, draws the level without the shader layer
+// (GJBaseGameLayer::updateShaderLayer).
+class $modify(GB7ShaderLayer, ShaderLayer) {
+    void performCalculations() {
+        if (GucciEngine::get()->inLayoutLevel()) {
+            m_state.m_usesShaders = false;
+            return;
+        }
+        ShaderLayer::performCalculations();
     }
 };
 

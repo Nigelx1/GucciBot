@@ -99,8 +99,8 @@ namespace gucci::legit {
                 v.push_back(field<bool>(B(gb->hackForcePlatformer), false));
                 v.push_back(field<bool>(B(Autoclicker::get()->enabled), false));
                 // Seeing what a player can't: hitboxes and hitborders while
-                // you play (their Show on death switches stay), layout mode,
-                // no mirror effect.
+                // you play (their Show on death switches stay), layout mode
+                // (also for the levels opened after), no mirror effect.
                 v.push_back(field<bool>(B(gb->showHitboxes), false));
                 v.push_back(field<bool>(B(HitborderOverlay::get()->settings.show), false));
                 v.push_back(field<bool>(B(gb->layoutMode), false));

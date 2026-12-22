@@ -2366,7 +2366,14 @@ namespace gucci::ui {
             pages::noclipAccuracyCard();
 
             kit::BeginCard("Visual", nullptr);
-            cheatSwitch("Layout mode", nullptr, &gb->layoutMode, "hack_layout_mode");
+            // It takes the levels opened with it on (GucciBot.hpp,
+            // layoutLevel): switched while a level is open, it says what that
+            // means for this one.
+            const char* layoutHint = "Levels you open show only the gameplay, in plain colors";
+            if (PlayLayer::get() && gb->layoutMode != gb->layoutLevel)
+                layoutHint = gb->layoutMode ? "Open this level again to see its layout"
+                                            : "This level stays a layout until you close it";
+            cheatSwitch("Layout mode", layoutHint, &gb->layoutMode, "hack_layout_mode");
             cheatSwitch("No mirror effect", nullptr, &gb->noMirrorEffect, "hack_no_mirror");
             if (gb->noMirrorEffect)
                 engineSwitch("Only while recording", "Playback and renders keep GD's mirror portals",

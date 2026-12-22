@@ -616,6 +616,10 @@ class $modify(GB7PlayLayer, PlayLayer) {
 #endif
         gucci::SLRenderer::get()->m_quittingLayer = nullptr;  // a new level (see onQuit)
         ++gucci::SLRenderer::get()->m_levelGen;  // and a new one for drawScene's check
+        // Layout mode takes the levels opened with it on, for as long as
+        // they're open (GucciBot.hpp, layoutLevel). Before the enabled check:
+        // a level opened with the bot switched off isn't one.
+        gb->layoutLevel = gb->enabled && gb->layoutMode;
         if (!gb->enabled)
             return PlayLayer::init(GB_PLAYLAYER_INIT_ARGS);
 
@@ -1599,21 +1603,102 @@ class $modify(GB7PlayLayer, PlayLayer) {
         HitborderOverlay::get()->draw(this);
     }
 
+    // Layout mode: the ground and ceiling show even while the level hides them
+    // (the options trigger; GucciBot, 2026-12-22): you still land on them, and
+    // the decoration a level draws in their place is gone. Only what's drawn.
+    void toggleGroundVisibility(bool visible) {
+        if (!visible && GucciEngine::get()->inLayoutLevel())
+            return;
+        PlayLayer::toggleGroundVisibility(visible);
+    }
+
+    // Layout mode: the parts GD leaves out of a portal its creator hid, the sign
+    // and the far half of the ring (GucciBot, 2026-12-22). Creators hide GD's
+    // portals all the time and draw their own, and half a ring looks broken. GD
+    // makes the far half an object: it takes a unique ID and joins the portal's
+    // groups, which the real level doesn't have. Here it's a picture on the
+    // portal, so nothing a level plays by changes. Its name comes from the
+    // front's, the way GD's addGuideArt finds the sign's.
+    void completeHiddenPortal(GameObject* portal) {
+        std::string frame = ObjectToolbox::sharedState()->intKeyToFrame(portal->m_objectID);
+        auto const at = frame.find("_front_");
+        if (at == std::string::npos)
+            return;
+        addGuideArt(portal);
+        auto* back = CCSprite::createWithSpriteFrameName(frame.replace(at, 7, "_back_").c_str());
+        if (!back)
+            return;
+        back->setPosition(portal->getContentSize() / 2);
+        portal->addChild(back, -1);  // flips with it too: GD flips an object by a negative scale
+    }
+
+    // Layout mode, as each object of the level is added: the decoration goes,
+    // everything else stays. GucciBot (2026-12-21): this is where Silicate's
+    // GameObject::addGlow hook hides it (by peony, GPL-3), moved here because
+    // GD has settled every object's type by now. After addGlow it still makes
+    // some objects Decoration (setupCustomSprites, 580 for one; and
+    // saveActiveColors, those with No Touch), and those stayed on screen.
+    //
+    // Decoration is the type GD's collision pass skips, so nothing hidden here
+    // can kill, carry or block the player. By type alone: Silicate also hides
+    // the IDs 506-640 and a list of 38 more, and a list can take away a
+    // platform. A teleport's exit is Decoration too and stays, it shows where
+    // the portal takes you.
+    //
+    // Hidden objects stay in the level: their sections, groups and hitboxes are
+    // as before, so the game plays the same, and the Pathfinder, Calculate and
+    // the hitbox overlays see the same level.
     void addObject(GameObject* obj) {
-        auto* gb = GucciEngine::get();
-        if (!gb->enabled || !gb->layoutMode)
+        // (GD adds its own anticheat spike through here too and never draws it.)
+        if (!obj || obj == m_anticheatSpike || !GucciEngine::get()->inLayoutLevel())
             return PlayLayer::addObject(obj);
-        static const std::unordered_set<int> HIDE_IDS = {
-            32,   33,   1006, 1007, 29,   30,   104,  105,  221,  717,  718,  743,  744,
-            899,  915,  2903, 2904, 2905, 2907, 2909, 2910, 2911, 2912, 2913, 2914, 2915,
-            2916, 2917, 2919, 2920, 2921, 2922, 2923, 2924, 3029, 3030, 3031, 3606, 3612};
-        if (HIDE_IDS.count(obj->m_objectID))
-            obj->m_isHide = true;
-        else {
+
+        bool const hide = obj->m_objectType == GameObjectType::Decoration &&
+                          (obj->m_isNoTouch || !typeinfo_cast<TeleportPortalObject*>(obj));
+        if (!hide) {
+            // What stays, in the colors a new object has in the editor: the
+            // level's color IDs and HSV off, no glow, full opacity. (Silicate
+            // sets both active color IDs to -1 here, which is white; GD's own
+            // defaults keep a block's dark inside dark.) saveActiveColors
+            // works out the drawn colors from these: GD ran it once already,
+            // as the object loaded. GameObject's own, because
+            // EnhancedGameObject's also rolls a random number.
+            obj->m_hasNoGlow = true;
             obj->setOpacity(255);
-            obj->m_isHide = false;
+            for (auto* color : {obj->m_baseColor, obj->m_detailColor})
+                if (color) {
+                    color->m_colorID = 0;
+                    color->m_usesHSV = false;
+                }
+            obj->GameObject::saveActiveColors();
+            // GD's "invisible" blocks and spikes fade out near the player.
+            obj->m_isInvisibleBlock = false;
+            // Hidden by the level's creator, and by nothing else (the addGlow
+            // hook, hook_gameobject.cpp): it shows. The Hide flag itself stays,
+            // so GD adds the same parts to a portal as in the real level.
+            if (obj->m_isHide)
+                obj->m_isInvisible = false;
         }
+        // An Enter Tint trigger (3021) recolors everything that comes near the
+        // screen's edges, whatever the object's own flags say: a pink portal came
+        // in blue, a yellow orb black (GucciBot, 2026-12-22). Here its strength is
+        // 0, and the trigger itself still runs: in GD a new enter effect ends the
+        // one that has the same effect ID, so a level can end an enter move with
+        // a tint, and GD plays by where things are drawn (hook_gameobject.cpp).
+        // The trigger is the only place GD takes the strength from.
+        if (auto* tint = obj->m_objectID == 3021 ? typeinfo_cast<EnterEffectObject*>(obj) : nullptr) {
+            tint->m_areaTint = 0.f;
+            tint->m_hsvEnabled = false;
+        }
+        unsigned int const first = m_objects->count();
         PlayLayer::addObject(obj);
+        // The object, and what GD added with it (a pulsing rod's ball is an
+        // object of its own): GameObject::activateObject shows nothing of one
+        // that has m_isInvisible.
+        for (unsigned int i = first; hide && i < m_objects->count(); ++i)
+            static_cast<GameObject*>(m_objects->objectAtIndex(i))->m_isInvisible = true;
+        if (!hide && obj->m_isHide)
+            completeHiddenPortal(obj);
     }
 };
 

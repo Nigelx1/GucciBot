@@ -6384,39 +6384,9 @@ void Trajectory::update(GJBaseGameLayer* pl) {
         m_drawing = false;
     }
 
-    auto& updater = Bot::get()->updater();
-    if (gucci::GucciEngine::get()->layoutMode && !LevelEditorLayer::get()) {
-        constexpr std::array<int, 5> colors = {1000, 1001, 1009, 1013, 1014};
-        for (const int color : colors) {
-            if (ColorAction* action =
-                    pl->m_effectManager->getColorAction(color)) {
-                switch (color) {
-                    case 1000: {
-                        auto& col = SLSettings::get()->layoutBgColor;
-                        action->m_color = {
-                            static_cast<GLubyte>(col[0] * 255),
-                            static_cast<GLubyte>(col[1] * 255),
-                            static_cast<GLubyte>(col[2] * 255),
-                        };
-                        break;
-                    }
-                    case 1001:
-                    case 1009: {
-                        auto& col = SLSettings::get()->layoutGroundColor;
-                        action->m_color = {
-                            static_cast<GLubyte>(col[0] * 255),
-                            static_cast<GLubyte>(col[1] * 255),
-                            static_cast<GLubyte>(col[2] * 255),
-                        };
-                        break;
-                    }
-                    default: {
-                        action->m_color = {40, 125, 255};
-                    }
-                }
-            }
-        }
-    }
+    // GucciBot (2026-12-21): Layout mode's colors were written here, so they
+    // showed only while this drew. They're set in the updateEffects hook now
+    // (hooks/hook_gjbasegamelayer.cpp), with or without the path.
 }
 
 void Trajectory::drawHitbox(PlayerObject* player) {

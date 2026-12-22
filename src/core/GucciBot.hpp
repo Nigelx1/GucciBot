@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ae (Editor playtest: a slow-motion trigger runs at its real speed (a half-speed one ran at a quarter))"
+    "2026-12-22-af (Layout mode is finished: a level you open with it on shows only its gameplay, in GD's plain blue, plays exactly like the real level, and counts as a cheat until you close it)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
@@ -1128,6 +1128,18 @@ namespace gucci {
                                           bool wantFlag2 = false);
 
         bool layoutMode = false;
+        // GucciBot (2026-12-21): the open level was loaded with Layout mode on
+        // (set as PlayLayer::init starts, never saved). Everything Layout mode
+        // does asks this, not the switch: GD settles how an object looks while
+        // the level loads, so the switch read live left half a layout when it
+        // was flipped in an open level, and switching it off there took the
+        // cheat mark off a level that was still a layout.
+        bool layoutLevel = false;
+        // Never in the editor: a flag changed on its objects would be saved
+        // into the level.
+        bool inLayoutLevel() const {
+            return layoutLevel && !LevelEditorLayer::get();
+        }
         bool noMirrorEffect = false;
         bool noMirrorRecordingOnly = false;
         bool rngLocked = false;

@@ -381,6 +381,18 @@ class $modify(GB7PlayerObject, PlayerObject) {
         PlayerObject::spawnCircle();
     }
 
+    // Layout mode: your icon shows even while the level hides it (the hide
+    // player and options triggers; GucciBot, 2026-12-22). A level hides it to
+    // draw a character of its own over you, and in a layout that decoration is
+    // gone: nothing showed where you are. It's only what's drawn: GD reads the
+    // flag this sets for the icon, its trail and its particles. Player 2
+    // outside a dual part is hidden another way (setVisible), so it stays gone.
+    void toggleVisibility(bool visible) {
+        if (!visible && GucciEngine::get()->inLayoutLevel())
+            return;
+        PlayerObject::toggleVisibility(visible);
+    }
+
     // Macro Buffing's spider snaps (a caller from anticroom's source
     // drop): the trail buffer records where the spider dashed from and to,
     // which the per-tick trail skips. saveSpiderDash takes only the real

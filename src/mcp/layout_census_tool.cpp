@@ -108,7 +108,8 @@ namespace gucci::mcp {
 
         server.addTool({
             "gucci_layout_census",
-            "What Layout mode did to the open level, read-only. layout_mode (the switch); colors: what GD holds "
+            "What Layout mode did to the open level, read-only. layout_mode (the switch); layout_level (the level "
+            "was opened with it on, so it's a layout until it's closed); colors: what GD holds "
             "for channels 1000 (background), 1001 and 1009 (ground), 1002 (ground line), 1013 and 1014 "
             "(middleground) as [r, g, b]; background_sprite: the background's drawn color; shaders: the shader "
             "layer exists and draws its effects (uses_shaders); types: the level's objects counted by GD's type, "
@@ -118,12 +119,14 @@ namespace gucci::mcp {
             "detail_color, glow, dont_enter, dont_fade.",
             schema,
             [](matjson::Value const& a) {
-                auto* pl = PlayLayer::get();
+                // The editor's too: Layout mode must change nothing there.
+                auto* pl = GJBaseGameLayer::get();
                 if (!pl)
                     throw ToolError("not in a level");
                 auto* gb = GucciEngine::get();
                 auto out = matjson::Value::object();
                 out["layout_mode"] = gb->layoutMode;
+                out["layout_level"] = gb->layoutLevel;
 
                 auto colors = matjson::Value::object();
                 if (auto* fx = pl->m_effectManager) {

@@ -25,10 +25,10 @@
 //
 // Three of them only count as a cheat in their trainer's own level, and are
 // held off only there: a trainer page's click bar, and each trainer's Video
-// Mode. Force platformer is a switch for the levels opened after it: a level
-// already opened as a platformer stays one until it's left (GD settles it
-// while the level loads), so Legit only turns the switch off and that level
-// still counts as a cheat until it's reopened.
+// Mode. Force platformer and Layout mode are switches for the levels opened
+// after them: a level already opened as a platformer, or as a layout, stays one
+// until it's left (GD settles both while the level loads), so Legit only turns
+// the switch off and that level still counts as a cheat until it's reopened.
 //
 // Saved (legit_only), off by default. The switch sits under Safe mode on the
 // Hacks page.

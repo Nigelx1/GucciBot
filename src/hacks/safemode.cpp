@@ -303,8 +303,14 @@ namespace gucci::safemode {
                // allowed-mods sheet marks each one Not Allowed): hitboxes and
                // hitborders drawn while you play - their Show on death
                // switches stay allowed, as the sheet allows on-death hitboxes
-               // - layout mode, and no mirror effect while it applies.
-               || gb->showHitboxes || HitborderOverlay::get()->settings.show || gb->layoutMode
+               // - and no mirror effect while it applies.
+               || gb->showHitboxes || HitborderOverlay::get()->settings.show
+               // Layout mode: the level it was opened with, until that level is
+               // closed, not the switch. Its objects stay changed when the
+               // switch goes off, and an attempt started after that counted as
+               // clean (GucciBot, 2026-12-21). A level opened without it isn't
+               // touched by switching it on.
+               || (gb->layoutLevel && PlayLayer::get())
                || (gb->noMirrorEffect && (!gb->noMirrorRecordingOnly || gb->isRecording()))
                // Recording by itself (Nigel, 2026-11-02: the list bans "Record"
                // in every mod menu, and it runs on physics ticks). That also

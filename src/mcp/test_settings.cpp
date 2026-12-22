@@ -196,8 +196,8 @@ namespace gucci::testset {
                 v.push_back(engineBool("hack_no_mirror", [e]() -> bool& { return e()->noMirrorEffect; }));
                 v.push_back(engineBool("hack_no_mirror_recording_only",
                                        [e]() -> bool& { return e()->noMirrorRecordingOnly; }));
-                // Layout mode (Hacks > Visual): most of it acts as a level
-                // loads, so a test sets it before opening one.
+                // Layout mode (Hacks > Visual): it takes the levels opened
+                // with it on, so a test sets it before opening one.
                 v.push_back(engineBool("hack_layout_mode", [e]() -> bool& { return e()->layoutMode; }));
                 v.push_back(engineBool("hack_respawn_instant", [e]() -> bool& { return e()->hackRespawnInstant; }));
                 v.push_back(engineBool("hack_auto_retry", [e]() -> bool& { return e()->hackAutoRetry; }));

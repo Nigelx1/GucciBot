@@ -357,8 +357,6 @@ public:
     TrajectorySettings trajectory;
     PathfinderSettings pathfinder;
     HitboxSettings hitboxes;
-    std::array<float, 4> layoutBgColor = {0.2828f, 0.4901f, 1.0f, 1.0f};
-    std::array<float, 4> layoutGroundColor = {0.2828f, 0.4901f, 1.0f, 1.0f};
 
     // Silicate's defaults, verbatim.
     struct TrailBufferSettings {
