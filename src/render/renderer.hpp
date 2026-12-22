@@ -152,7 +152,15 @@ namespace gucci {
                 else
                     geode::log::info("[GucciBot] Render stopping: {}", reason);
             }
-            m_recording = false;
+            // GucciBot (2026-12-22): changed under the encode thread's lock.
+            // Without it the change could land between that thread's look at
+            // the flag and its going to sleep: the wake-up below came before
+            // there was anyone to wake, no other followed, and the video was
+            // never finished (2 of 226,080 stops in a copy of this code).
+            {
+                std::lock_guard<std::mutex> lock(m_recordMutex);
+                m_recording = false;
+            }
             // Wake the encode thread so it sees the flag and drains, rather
             // than sitting on the condition variable until the next frame it
             // will never get.
@@ -363,7 +371,8 @@ namespace gucci {
         std::vector<SLAudioTrack> m_audioTracks;
 
         float m_visualFps = 60.0f;
-        bool m_recording = false;
+        // Read and written by the game thread and the encode thread both.
+        std::atomic<bool> m_recording = false;
 
         int m_updateIndex = 0;
         float m_endTime = 0;

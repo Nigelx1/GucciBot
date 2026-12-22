@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-am (Calculate measures a click in the first moments of a level that moves things with the camera, where it said the click couldn't be measured)"
+    "2026-12-22-an (A render's Stop can't get stuck anymore: now and then the video was never finished, and no other render could start until the game was restarted)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
