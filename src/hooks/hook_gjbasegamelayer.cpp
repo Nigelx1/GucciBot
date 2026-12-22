@@ -1053,7 +1053,10 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
     // it would be a release with no press before it; in playback, it would let
     // go of the macro's hold. The first `fromPause` events came before it.
     void dropLateKeyUps(size_t fromPause) {
-        if (m_queuedButtons.empty())
+        // GucciBot (2026-12-22): nearly no tick has one, and only then is
+        // heldNow asked, which goes through the whole macro. Asked on every
+        // tick with a click, it made recording slower the longer the macro got.
+        if (!m_fields->m_lateKeyUps.anyIn(m_queuedButtons, fromPause))
             return;
         bool const playing = GucciEngine::get()->isPlaying();
         auto held = this->heldNow();

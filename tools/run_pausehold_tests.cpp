@@ -115,6 +115,49 @@ int main() {
         late.afterPause();
         CHECK(late.take(false, Jump, false));
     }
+    // a whole tick's clicks at once: the same answer and the same marks as
+    // taking them one by one, and the marks left alone when one is late. Every
+    // set of marks, every tick of up to three clicks, every number to skip.
+    {
+        cases++;
+        struct Click {
+            bool m_isPlayer2;
+            int m_button;
+            bool m_isPush;
+        };
+        auto const same = [](LateKeyUps const& a, LateKeyUps const& b) {
+            for (int side = 0; side < 2; ++side)
+                for (int button = Jump; button <= Right; ++button)
+                    if (a.due[side][button] != b.due[side][button])
+                        return false;
+            return true;
+        };
+        int wrong = 0, late = 0, ticks = 0;
+        for (int marks = 0; marks < 64; ++marks) {
+            LateKeyUps before;
+            for (int i = 0; i < 6; ++i)
+                before.due[i / 3][1 + i % 3] = marks >> i & 1;
+            for (int n = 0, all = 1; n <= 3; ++n, all *= 12) {
+                for (int code = 0; code < all; ++code) {
+                    std::vector<Click> clicks;
+                    for (int i = 0, c = code; i < n; ++i, c /= 12)
+                        clicks.push_back({c % 12 >= 6, 1 + c % 3, c % 6 >= 3});
+                    for (int skip = 0; skip <= n; ++skip) {
+                        LateKeyUps one = before, whole = before;
+                        bool any = false;
+                        for (int i = skip; i < n; ++i)
+                            any |= one.take(clicks[i].m_isPlayer2, clicks[i].m_button, clicks[i].m_isPush);
+                        bool const found = whole.anyIn(clicks, skip);
+                        wrong += found != any || !same(whole, any ? before : one);
+                        late += any;
+                        ++ticks;
+                    }
+                }
+            }
+        }
+        CHECK(wrong == 0);
+        CHECK(late > 0 && late < ticks);
+    }
     // the flag around GD's own pause comes off with the scope
     {
         cases++;

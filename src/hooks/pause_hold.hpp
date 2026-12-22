@@ -106,6 +106,24 @@ namespace gucci::pausehold {
                 d = false;
             return !push && d;
         }
+        // Whether a tick's clicks, after the first `skip` of them, have such a
+        // key-up among them. With none, the marks are now what take() makes of
+        // these clicks and there's nothing more to do; with one, they're as
+        // they were, for the caller to take the clicks one by one.
+        template <class Clicks>
+        bool anyIn(Clicks const& clicks, size_t skip) {
+            LateKeyUps after = *this;
+            bool any = false;
+            for (auto const& cmd : clicks) {
+                if (skip > 0)
+                    --skip;
+                else if (after.take(cmd.m_isPlayer2, static_cast<int>(cmd.m_button), cmd.m_isPush))
+                    any = true;
+            }
+            if (!any)
+                *this = after;
+            return any;
+        }
     };
 
     // Before GD pauses, which plays the clicks still waiting for their tick:

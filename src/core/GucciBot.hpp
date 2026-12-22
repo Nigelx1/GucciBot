@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-w (Compact Mode has four tabs now: Macro (as before), Calculate, Render and Practice. Change them with the arrows at the top of the small window, or with Shift+Right and Shift+Left, which you can rebind)"
+    "2026-12-22-x (Recording a long macro no longer gets slower with every click (the pause fix looked through the whole macro each time))"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
