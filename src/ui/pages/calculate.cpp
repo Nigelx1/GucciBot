@@ -77,6 +77,13 @@ namespace gucci::ui::pages {
         constexpr const char* kClearId = "##fw-clear";
         constexpr const char* kResetId = "##fw-reset";
 
+        // GucciBot (2026-12-22): the settings that decide a count are grayed out
+        // while Calculate runs (Measurement, Sub-tick (CBF) counting, Advanced's
+        // Experimental and Reset). It reads many of them as it goes, so one
+        // changed in the middle counted the clicks before it one way and the ones
+        // after it another. Run speed, looks and sounds stay free.
+        constexpr const char* kRunWaits = "These wait for the run to finish.";
+
         // GucciBot (2026-11-29, Nigel's call on Denis's report): with Default
         // Look on, the markers and the corner count show NaN GD's colors and
         // legend, not the bands, so editing a band seemed to do nothing. The
@@ -366,7 +373,11 @@ namespace gucci::ui::pages {
 
         void measurementCard() {
             auto& s = S();
+            bool const running = analyzer().running();
             kit::BeginCard("Measurement", "How an input is judged.");
+            if (running)
+                kit::Hint(kRunWaits);
+            ImGui::BeginDisabled(running);
 
             // GucciBot (2026-10-23): presets, after anticroom's antics-counter (beta.4's Accuracy, beta.7's
             // Absolute; Fast was dropped). Read off the settings every frame, so Custom when none matches.
@@ -501,12 +512,17 @@ namespace gucci::ui::pages {
                  "separately",
                  &FW::orbAwareReleaseSkip);
 
+            ImGui::EndDisabled();
             kit::EndCard();
         }
 
         void cbfCard() {
+            bool const running = analyzer().running();
             kit::BeginCard("Sub-tick (CBF) counting",
                            "Reads windows finer than one frame, the way Click Between Frames splits a tick.");
+            if (running)
+                kit::Hint(kRunWaits);
+            ImGui::BeginDisabled(running);
             if (feature("Count sub-tick windows",
                         "Splits the player update into fractions of a tick and reports fractional frames. TPS is "
                         "not changed",
@@ -569,6 +585,7 @@ namespace gucci::ui::pages {
                      &FW::cbfTickGround);
                 kit::FeatureEnd();
             }
+            ImGui::EndDisabled();
             kit::EndCard();
         }
 
@@ -2060,6 +2077,10 @@ namespace gucci::ui::pages {
 
                 // GucciBot (2026-10-23): from anticroom's antics-counter beta.7 changelog, experimental there too.
                 kit::Section("Experimental");
+                bool const running = analyzer().running();
+                if (running)
+                    kit::Hint(kRunWaits);
+                ImGui::BeginDisabled(running);
                 flag("Check past next input",
                      "Each test runs on to just before the input after the next one, so a death this shift causes "
                      "after the next input isn't missed. Stricter and slower: a death the next input's own timing "
@@ -2086,6 +2107,7 @@ namespace gucci::ui::pages {
                      "or moved the other player's clicks, narrower where a test now runs further and meets a later "
                      "death. On by default; off is the old count",
                      &FW::twoPlayerFixes);
+                ImGui::EndDisabled();
 
                 kit::Section("Debug");
                 if (feature("Verbose log",
@@ -2103,8 +2125,12 @@ namespace gucci::ui::pages {
                 }
 
                 kit::Gap();
+                ImGui::BeginDisabled(running);
                 if (kit::Button("Reset all Calculate settings", Tone::Bad))
                     g_askReset = true;
+                ImGui::EndDisabled();
+                if (running)
+                    kit::Hint("Reset waits for the run to finish.");
                 kit::FeatureEnd();
             }
             kit::EndCard();
@@ -2199,7 +2225,8 @@ namespace gucci::ui::pages {
             if (kit::Confirm(kResetId, "Reset Calculate settings?",
                              "Every setting on this page goes back to its default, bands included. Measured windows "
                              "are kept.",
-                             "Reset") == 1) {
+                             "Reset") == 1 &&
+                !analyzer().running()) {  // a run can have started behind the question
                 fwstore::resetAll();
                 // Default Look lives on GucciEngine, not in the analyzer's
                 // settings.

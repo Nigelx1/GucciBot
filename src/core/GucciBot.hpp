@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-z (Calculate says when Max window stops inside your bands (easy clicks then count as exactly that many frames in the bands and in L*), and what to set instead)"
+    "2026-12-22-aa (Calculate: the settings that decide how a click is counted are grayed out while it runs, so every click of a run is counted the same way)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

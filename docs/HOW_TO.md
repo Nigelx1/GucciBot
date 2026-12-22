@@ -414,6 +414,7 @@ In 2.0 the setup check names the file for you.
 - **Calculate** needs a level open, a macro loaded and **Mode** set to **Play**.
 - The **Pathfinder's Start** needs a level open.
 - Under **Legit only**, everything that counts as a cheat is grayed out.
+- While **Calculate** runs, the settings that decide how windows are counted are grayed out until it's done, so every click is counted the same way **(new in 2.1)**.
 
 ### Where the logs are
 Bug reports go much faster with these.
