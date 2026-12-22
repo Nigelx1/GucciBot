@@ -6,6 +6,7 @@
 #include "tools/json_parse.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/share_bundle.hpp"
+#include "tools/band_path.hpp"
 #include "tools/utf8.hpp"
 #include "core/platform.hpp"
 #include "core/gd_version.hpp"
@@ -2885,12 +2886,33 @@ namespace gucci::ui {
             if (renderKeys > kMaxPresetKeys)
                 return "That preset file isn't valid.";
             auto& saved = Mod::get()->getSaveContainer();
+            std::string kept;
             for (auto const& v : parsed.unwrap()) {
                 auto const key = v.getKey();
-                if (key && key->rfind("render_", 0) == 0 && *key != "render_name")
-                    saved.set(*key, v);
+                if (!key || key->rfind("render_", 0) != 0 || *key == "render_name")
+                    continue;
+                // GucciBot (2026-12-22): a preset someone shared can't send the
+                // render to another computer. Opening \\host\share tells that
+                // computer the player's IP address and can hand it a hash of
+                // their Windows password (tools/band_path.hpp). A network
+                // folder typed in the box below is the player's own, and works.
+                std::string const text = v.asString().unwrapOr("");
+                if (*key == "render_output_folder" && bandpath::networkOrDevice(text)) {
+                    kept = kept.empty() ? "Folder" : "Folder and " + kept;
+                    continue;
+                }
+                if (*key == "render_video_args" &&
+                    std::adjacent_find(text.begin(), text.end(), [](char a, char b) {
+                        return bandpath::separator(a) && bandpath::separator(b);
+                    }) != text.end()) {
+                    kept += kept.empty() ? "Extra FFmpeg options" : " and Extra FFmpeg options";
+                    continue;
+                }
+                saved.set(*key, v);
             }
-            return "";
+            return kept.empty() ? ""
+                                : fmt::format("Loaded \"{}\", but not its {}: a preset can't point at another computer.",
+                                              name, kept);
         }
 
         // One press for a showcase render (Nigel's TCBot setup, 2026-11-15,

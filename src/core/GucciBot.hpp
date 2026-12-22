@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-e (Assistant Access: web pages can't talk to it any more. It only answers programs on your own PC, so a site you visit can't reach your game while it's on)"
+    "2026-12-22-f (Render presets: one from someone else can't point your renders at another computer. Everything else in the preset still loads, and the message says what was left out)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
