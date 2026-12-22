@@ -846,7 +846,7 @@ namespace gucci::queue {
     }
 
     bool pathfinderAvailable() {
-        return GB_NATIVE_ENGINE != 0;
+        return GB_WORLD_RUNS != 0;
     }
 
     bool holdingUntilLeft() {

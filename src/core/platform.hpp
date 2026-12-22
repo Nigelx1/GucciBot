@@ -67,15 +67,24 @@
 #define GB_RAW_SITES 0
 #endif
 
-// GB_WORLD_LAYOUTS: GD 2.2081's Windows memory layout and code addresses,
-// which the World (absense/world: the trigger model) and the pathfinder's
-// physics copies read raw. Windows on GD 2.2081 only: GD 2.2091's are known
-// now (GB_WORLD_TABLE below), but the World's logic isn't ported there yet,
-// so it stays off there as it does on macOS and Android.
-#if defined(GEODE_IS_WINDOWS) && !GB_GEODE6
+// GB_WORLD_LAYOUTS: GD's Windows memory layout and code addresses, which the
+// World (absense/world: the trigger model) and the pathfinder's physics copies
+// read raw. Windows only, on both GDs since 2026-12-22 (GB_WORLD_TABLE below
+// says whose); on macOS, iOS and Android the World stays off.
+#if defined(GEODE_IS_WINDOWS)
 #define GB_WORLD_LAYOUTS 1
 #else
 #define GB_WORLD_LAYOUTS 0
+#endif
+
+// GB_WORLD_RUNS: this build can run the World at all (Windows, either GD, but
+// not the GB_FORCE_PORTABLE test build). What the menu asks before it says
+// that moving objects are followed here; World::init still checks the game
+// itself before it turns on.
+#if GB_WORLD_LAYOUTS && !defined(GB_FORCE_PORTABLE)
+#define GB_WORLD_RUNS 1
+#else
+#define GB_WORLD_RUNS 0
 #endif
 
 // GB_WORLD_TABLE: which GD's Windows layout the World's tables hold in this
@@ -84,9 +93,8 @@
 // GD 2.2081 build; 2091 in the GD 2.2091 build (Windows, Geode 6), whose
 // values were found in the 2.2091 executable and its bindings (GucciBot,
 // lane world2209, 2026-11-23); 0 off Windows. The 2.2091 table is checked
-// against Geode 6's bindings when it compiles, and all 55 of its code sites
-// matched in a running 2.2091 game (2026-12-22), but the World does not run
-// on it yet: GB_WORLD_LAYOUTS (above) stays 0 there, for the reason below.
+// against Geode 6's bindings when it compiles and against the running game's
+// code before the World turns on (World::init), as 2.2081's is.
 #if defined(GEODE_IS_WINDOWS) && GB_GEODE6
 #define GB_WORLD_TABLE 2091
 #elif defined(GEODE_IS_WINDOWS)
@@ -95,15 +103,11 @@
 #define GB_WORLD_TABLE 0
 #endif
 
-// The 2.2091 table only puts the World's reads and writes in the right
-// places. GD 2.2091 also changed what the World copies: m_parentGroupsDict
-// holds an array of parents per group (world/def.cpp reads one object), and
-// updateTimers' time step, updateTimeWarp and applyTimeWarp (GD's own speed),
-// spawnGroup's spawn-abuse exit and the Progress trigger (id 3663) are new or
-// different. GB_WORLD_LAYOUTS stays 0 there until the World follows them.
-#if GB_WORLD_LAYOUTS && GB_WORLD_TABLE == 2091
-#error "The World's copies of GD's code are still GD 2.2081's: see GB_WORLD_TABLE in core/platform.hpp"
-#endif
+// The tables only put the World's reads and writes in the right places. Where
+// GD 2.2091's own code differs from the 2.2081 code the World copies, the copy
+// follows it behind GB_GEODE6: an array of parents per group (world/def.cpp),
+// updateTimers' step in double and the time warp divided out, spawnGroup's
+// spawn-abuse exit and the Progress trigger (id 3663; all world/fire.cpp).
 
 // GB_HERE: how the menu names where it is running when a feature works
 // differently from Windows on GD 2.2081: "GD 2.2091" in the 2.2091 build

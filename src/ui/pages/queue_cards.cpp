@@ -237,8 +237,8 @@ namespace gucci::ui::pages {
                        "and saves what it finds. It's a search that tries inputs in a copy of the game's physics, "
                        "not a trained AI.");
         if (!queue::pathfinderAvailable()) {
-            kit::Note("The Pathfinder queue isn't available here yet: for now it runs only on Windows with "
-                      "GD 2.2081. The frame-window queue (Calculate page) works here.",
+            kit::Note("The Pathfinder queue isn't available here yet: for now it runs only on Windows. "
+                      "The frame-window queue (Calculate page) works here.",
                       Tone::Warn);
             kit::EndCard();
             return;

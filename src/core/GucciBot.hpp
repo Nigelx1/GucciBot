@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-aq (Closing the game during a render works from either of a Mac's two threads, so the video is finished there too)"
+    "2026-12-22-ar (The Pathfinder works on GD 2.2091, and so do moving objects in the path preview, Frame extrapolation and the Survival Indicator: GucciBot's own copy of what a level's triggers do now follows what GD 2.2091 changed in them)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

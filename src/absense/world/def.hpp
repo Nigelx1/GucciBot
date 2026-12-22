@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "absense/world/state.hpp"
+#include "core/geode_compat.hpp" // GB_GEODE6
 
 namespace world {
 
@@ -89,7 +90,19 @@ enum class Kind : uint8_t {
     CameraEdge,              // 2062
     GameplayOffset,          // 2901
     CameraMode,              // 2925
+#if GB_GEODE6
+    // GucciBot (2026-12-22): new in GD 2.2091 (world/fire.cpp, fire): it moves
+    // a platformer level's progress and can write that into an item's count.
+    Progress,                // 3663
+#endif
 };
+
+// How many kinds there are (a table with one entry each: world/census.cpp).
+#if GB_GEODE6
+inline constexpr int kKindCount = (int)Kind::Progress + 1;
+#else
+inline constexpr int kKindCount = (int)Kind::CameraMode + 1;
+#endif
 
 // The rollout group a kind ships in (design step 12): A first, then B, then
 // the rest. Until a kind has shipped it is uncertain whatever its tier.

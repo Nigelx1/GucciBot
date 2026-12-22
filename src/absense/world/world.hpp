@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "absense/world/state.hpp"
+#include "core/geode_compat.hpp" // GB_GEODE6: Run has a field more with it, in every file that includes this
 
 namespace world {
 
@@ -67,6 +68,11 @@ struct Run {
     // key) a spawnGroup already spawned this tick. update empties it at the
     // top of every step (0x237fb3), so it never outlives a tick.
     std::vector<std::array<int, 3>> spawnTuples;
+#if GB_GEODE6
+    // GucciBot (2026-12-22): how many spawns of this tick were repeats of one
+    // in spawnTuples: GD 2.2091's m_spawnCount (world/fire.cpp, spawnGroup).
+    int spawnRepeats = 0;
+#endif
     // How deep spawnObject -> triggerObject -> spawnGroup has recursed now.
     int depth = 0;
     // The World's spawn walk replaces the copies' own this tick (set by the

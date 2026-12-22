@@ -64,7 +64,7 @@ std::size_t entries(const RawVec& v, std::size_t elem) {
     return v.first && v.last >= v.first ? (std::size_t)(v.last - v.first) / elem : 0;
 }
 
-constexpr int kKinds = (int)Kind::CameraMode + 1;
+constexpr int kKinds = kKindCount;
 
 }  // namespace
 

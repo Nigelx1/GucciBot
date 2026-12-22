@@ -31,6 +31,9 @@
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/modify/CCDirector.hpp>
 #include <Geode/modify/CCActionManager.hpp>
+#if GB_GD2091_SITES
+#include <Geode/modify/PlayLayer.hpp> // GBTickEnd2091
+#endif
 #if GB_NATIVE_ENGINE
 #include <safetyhook.hpp>
 #endif
@@ -901,6 +904,71 @@ static void classifyOrbTouchForCapture(PlayerObject* player, bool& outDash, bool
     }
 }
 
+// What reads a tick's moves and physics once they are done: the pathfinder's
+// bookkeeping, the World's ledger, the player copies, and Prevent Death's
+// look-ahead. tickSettledWork calls it in place; GD 2.2091 calls it at the end
+// of the step instead (GBTickEnd2091 below).
+static void afterFinishedTick(GJBaseGameLayer* pl) {
+    auto* gb = GucciEngine::get();
+    auto& upd = gb->updater;
+    // Absense's pathfinder, after every real tick (Absense's frame
+    // midhook, same order): its own bookkeeping, then the World's
+    // ledger of the tick that just ran (so a start kept at this tick
+    // finds it), then the look-ahead's copies are set up from the real
+    // player again. Only while it runs -- normal play pays nothing.
+    // (Not a tick the judge is playing for real: that path is put
+    // back afterwards and is none of the pathfinder's business.)
+    // The AI pilot's jobs too (src/ai/job.hpp): the ledger learns
+    // every real tick while one holds the game, so its starts at ticks
+    // the game has left find their World (SIM_API.md section 13).
+    if (auto& apf = ::Bot::get()->pathfinder(); apf.isRunning() && !absense::judge::active()) {
+        apf.afterLiveTick();
+        world::World::afterRealTick(pl, (int)upd.getFrame());
+        ::Bot::get()->trajectory().realStateChanged();
+    } else if (gucci::ai::job::holdsGame() && !absense::judge::active()) {
+        world::World::afterRealTick(pl, (int)upd.getFrame());
+        ::Bot::get()->trajectory().realStateChanged();
+    } else if (!absense::judge::active()) {
+        // The same copies serve the path preview and the look-aheads
+        // below (analysis/trajectory.cpp): once they exist they take
+        // the real player afresh after every tick too.
+        TrajectoryPredictionService::get().onRealTick();
+    }
+
+    // Prevent Death > Use trajectory instead (Silicate, same spot):
+    // look four ticks ahead holding what each player holds, and pause
+    // before a death rather than stepping back after one. Silicate's
+    // auto-flip here runs every tick whether or not a death was
+    // predicted, which would queue a flip each tick; it only runs on
+    // a predicted death here, which is what the option says. Not while
+    // Absense's pathfinder drives the game (Absense skips it then too):
+    // its dead ends are its own to go back from, and a pause stops it.
+    if (upd.m_preventDeath && upd.m_fullGamePrediction && !upd.m_predicting &&
+        !::Bot::get()->pathfinder().drivesGame() && !absense::judge::active()) {
+        if (auto* pll = PlayLayer::get()) {
+            auto& traj = TrajectoryPredictionService::get();
+            auto check = [&](PlayerObject* p, bool p2) {
+                if (!p)
+                    return;
+                int const survived = traj.survivesFor(pll, p, 4, 0);
+                if (survived < 0 || survived >= 4)
+                    return;
+                upd.setPaused(true);
+                if (upd.m_autoFlipOnDeath) {
+                    // The side that moves p (see sideFor): the raw p2
+                    // flipped the other player under Flip 2-Player
+                    // Controls outside platformer.
+                    pl->queueButton(1, !p->m_jumpBuffered, gb->replay.sideFor(pl, p2), 0.0);
+                    upd.setPaused(false);
+                }
+            };
+            check(pl->m_player1, false);
+            if (pl->m_gameState.m_isDualMode)
+                check(pl->m_player2, true);
+        }
+    }
+}
+
 // After each tick's physics, the settled point: the frame counter and all
 // that hangs off it. On Windows the frameUpdate midhook calls it; elsewhere
 // GBPortableTick below.
@@ -985,62 +1053,9 @@ static void tickSettledWork() {
             // test run (inline; one flag unless a run is drawing a leg).
             ::Bot::get()->frameWindow().noteLegTick(pl);
 
-            // Absense's pathfinder, after every real tick (Absense's frame
-            // midhook, same order): its own bookkeeping, then the World's
-            // ledger of the tick that just ran (so a start kept at this tick
-            // finds it), then the look-ahead's copies are set up from the real
-            // player again. Only while it runs -- normal play pays nothing.
-            // (Not a tick the judge is playing for real: that path is put
-            // back afterwards and is none of the pathfinder's business.)
-            // The AI pilot's jobs too (src/ai/job.hpp): the ledger learns
-            // every real tick while one holds the game, so its starts at ticks
-            // the game has left find their World (SIM_API.md section 13).
-            if (auto& apf = ::Bot::get()->pathfinder(); apf.isRunning() && !absense::judge::active()) {
-                apf.afterLiveTick();
-                world::World::afterRealTick(pl, (int)upd.getFrame());
-                ::Bot::get()->trajectory().realStateChanged();
-            } else if (gucci::ai::job::holdsGame() && !absense::judge::active()) {
-                world::World::afterRealTick(pl, (int)upd.getFrame());
-                ::Bot::get()->trajectory().realStateChanged();
-            } else if (!absense::judge::active()) {
-                // The same copies serve the path preview and the look-aheads
-                // below (analysis/trajectory.cpp): once they exist they take
-                // the real player afresh after every tick too.
-                TrajectoryPredictionService::get().onRealTick();
-            }
-
-            // Prevent Death > Use trajectory instead (Silicate, same spot):
-            // look four ticks ahead holding what each player holds, and pause
-            // before a death rather than stepping back after one. Silicate's
-            // auto-flip here runs every tick whether or not a death was
-            // predicted, which would queue a flip each tick; it only runs on
-            // a predicted death here, which is what the option says. Not while
-            // Absense's pathfinder drives the game (Absense skips it then too):
-            // its dead ends are its own to go back from, and a pause stops it.
-            if (upd.m_preventDeath && upd.m_fullGamePrediction && !upd.m_predicting &&
-                !::Bot::get()->pathfinder().drivesGame() && !absense::judge::active()) {
-                if (auto* pll = PlayLayer::get()) {
-                    auto& traj = TrajectoryPredictionService::get();
-                    auto check = [&](PlayerObject* p, bool p2) {
-                        if (!p)
-                            return;
-                        int const survived = traj.survivesFor(pll, p, 4, 0);
-                        if (survived < 0 || survived >= 4)
-                            return;
-                        upd.setPaused(true);
-                        if (upd.m_autoFlipOnDeath) {
-                            // The side that moves p (see sideFor): the raw p2
-                            // flipped the other player under Flip 2-Player
-                            // Controls outside platformer.
-                            pl->queueButton(1, !p->m_jumpBuffered, gb->replay.sideFor(pl, p2), 0.0);
-                            upd.setPaused(false);
-                        }
-                    };
-                    check(pl->m_player1, false);
-                    if (pl->m_gameState.m_isDualMode)
-                        check(pl->m_player2, true);
-                }
-            }
+#if !GB_GD2091_SITES
+            afterFinishedTick(pl);
+#endif
         }
 
         bool shouldCapturePath = gb->isRecording() || (gb->isPlaying() && !gb->fwAnalyzing);
@@ -1627,6 +1642,27 @@ class $modify(GBPortableTick, GJBaseGameLayer) {
         tickCommandsWork();
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
         tickSettledWork();
+    }
+};
+#endif
+
+#if GB_GD2091_SITES
+// GucciBot (2026-12-22): the end of a tick on GD 2.2091. GBPortableTick's
+// tickSettledWork runs in the middle of a step there (GD calls processCommands
+// before the triggers' timers, the moves and the player's physics), and what
+// afterFinishedTick feeds has to see the tick finished: the World's ledger
+// kept half-moved objects, and the copies started from a player one tick back
+// under this tick's number. GD's update ends every step with
+// processCheckpoints (0x3417fd in 2.2091; 0x238b8c in 2.2081, right before the
+// frameUpdate midhook's place), after which nothing more happens in that step,
+// so this is the midhook's moment under the midhook's conditions. The frame
+// counter already moved in this step, so it reads the same as it does there.
+class $modify(GBTickEnd2091, PlayLayer) {
+    void processCheckpoints() {
+        PlayLayer::processCheckpoints();
+        if (!GucciEngine::get()->enabled || m_resumeTimer > 0 || m_playerDied || PlayLayer::get() != this)
+            return;
+        afterFinishedTick(this);
     }
 };
 #endif

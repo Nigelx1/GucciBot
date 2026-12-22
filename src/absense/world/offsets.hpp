@@ -10,7 +10,7 @@
 // found in the 2.2091 executable and Geode 6's 2.2091 bindings, and the asserts
 // below check them against those bindings when that build compiles. Every
 // other build, the 2.2081 one included, takes the first, the value it had.
-// The World still runs only on GD 2.2081 (GB_WORLD_LAYOUTS).
+// The World runs on both (GB_WORLD_LAYOUTS), each checked at level load.
 // A field whose binding name says nothing about what the game uses it for
 // (m_unk4C4 is the move marker, m_isDecoration2 the optimized-object flag) is
 // read through the raw accessors below, so the code says what it means; the

@@ -381,26 +381,6 @@ const char* checkCode() {
     return failed;
 }
 
-#if GB_WORLD_TABLE == 2091 && !GB_WORLD_LAYOUTS
-// GucciBot (lane world2209, 2026-11-24): on GD 2.2091 the World stays off
-// (core/platform.hpp), but its table's code sites are checked all the same,
-// once per process, and the answer logged: a 2.2091 game's log says whether
-// the table holds there before anything runs on it. Nothing else happens.
-void logTable2091() {
-    static bool done = false;
-    if (done) return;
-    done = true;
-    const char* bad = checkCode();
-    const bool tierOk = checkTierDE();  // logs its own warning when a site differs
-    if (bad) {
-        geode::log::warn("World: GD 2.2091 table: the code site \"{}\" differs; the World stays off", bad);
-    } else {
-        geode::log::info("World: GD 2.2091 table: all {} code sites match{}; the World stays off on GD 2.2091 for now",
-                         sizeof(kSites) / sizeof(kSites[0]), tierOk ? ", and the tier D/E ones" : "");
-    }
-}
-#endif
-
 void disable(const char* why) {
     World::disabled = true;
     World::disabledReason = why;
@@ -1142,7 +1122,7 @@ void World::turnOff(const char* why) {
 }
 
 void World::init(GJBaseGameLayer* pl) {
-#if !GB_WORLD_LAYOUTS || defined(GB_FORCE_PORTABLE)  // core/platform.hpp
+#if !GB_WORLD_RUNS  // core/platform.hpp
     // GucciBot multiplatform (2026-10-05): the World reads and writes GD's
     // Windows memory layout (world/offsets.hpp), and the checks below compare
     // code bytes at Windows addresses, which in another platform's binary are
@@ -1152,17 +1132,7 @@ void World::init(GJBaseGameLayer* pl) {
     // current speed (MovingObjects). Nothing else turns it on (disabled starts
     // true, and only the end of this function clears it).
     (void)pl;
-#if GB_GEODE6
-    // Windows too: the GD 2.2091 table is in (world/offsets.hpp and the code
-    // sites above), but the World's copies of the game's code still follow
-    // 2.2081's (core/platform.hpp, GB_WORLD_TABLE).
-#if GB_WORLD_TABLE == 2091
-    logTable2091();
-#endif
-    disable("the trigger model follows GD 2.2081's code; off on GD 2.2091 for now");
-#else
     disable("the trigger model reads GD's Windows memory layout; off on this platform");
-#endif
     return;
 #else
     // The code is checked whether or not a layer is at hand: returning early

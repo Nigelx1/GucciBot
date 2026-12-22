@@ -417,6 +417,15 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
             while (trajectoryInputIndex < (int)inputs.size() &&
                    inputs[trajectoryInputIndex].m_frame <= frame) {
                 const auto& input = inputs[trajectoryInputIndex];
+#if GB_GEODE6
+                // GucciBot (2026-12-22): outside a platformer level GD
+                // 2.2091's handleButton drops Left and Right before they reach
+                // a player (0x33c5d5-0x33c5e7), presses and releases alike.
+                if (!pl->m_isPlatformer && static_cast<int>(input.m_type) != static_cast<int>(PlayerButton::Jump)) {
+                    trajectoryInputIndex++;
+                    continue;
+                }
+#endif
                 PlayerObject* p =
                     (input.m_player2) ? m_fakePlayer2 : m_fakePlayer1;
                 PlayerObject* other =

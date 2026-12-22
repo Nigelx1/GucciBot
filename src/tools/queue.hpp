@@ -33,7 +33,7 @@
 
 namespace gucci::queue {
 
-    // The Pathfinder queue runs on this build (GB_NATIVE_ENGINE).
+    // The Pathfinder queue runs on this build (GB_WORLD_RUNS, core/platform.hpp).
     bool pathfinderAvailable();
 
     State const& state(Kind kind);

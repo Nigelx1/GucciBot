@@ -81,6 +81,9 @@ Kind kindOf(int id) {
         case 2062: return Kind::CameraEdge;
         case 2901: return Kind::GameplayOffset;
         case 2925: return Kind::CameraMode;
+#if GB_GEODE6
+        case 3663: return Kind::Progress;  // GD 2.2091's one new trigger (isSpawnableTrigger 0x29f650)
+#endif
         default: return Kind::None;
     }
 }
@@ -185,6 +188,9 @@ const char* kindName(Kind k) {
         case Kind::CameraEdge: return "camera edge";
         case Kind::GameplayOffset: return "gameplay offset";
         case Kind::CameraMode: return "camera mode";
+#if GB_GEODE6
+        case Kind::Progress: return "progress";
+#endif
     }
     return "?";
 }
@@ -781,7 +787,20 @@ void WorldDef::build(GJBaseGameLayer* layer) {
     groupParents.clear();
     if (cocos2d::CCDictionary* dict = layer->m_parentGroupsDict) {
         for (cocos2d::CCDictElement* el = dict->m_pElements; el; el = static_cast<cocos2d::CCDictElement*>(el->hh.next)) {
+#if GB_GEODE6
+            // GucciBot (2026-12-22): a group can have several parents in GD
+            // 2.2091: the value is an array of them (setGroupParent 0x32c3a0
+            // adds to it), and everything that wants the group's one object
+            // takes the first (tryGetMainObject 0x32c200). In 2.2081 the value
+            // is the object itself. Read as an object, the array gave no
+            // parent at all: a rotate's center and a move's target were lost.
+            const auto* parents = static_cast<const cocos2d::CCArray*>(el->getObject());
+            const int s = parents && parents->data && parents->data->num > 0
+                              ? slotOf(static_cast<GameObject*>(parents->data->arr[0]))
+                              : -1;
+#else
             const int s = slotOf(static_cast<GameObject*>(el->getObject()));
+#endif
             if (s >= 0) groupParents.push_back({(int)el->getIntKey(), s});
         }
         std::sort(groupParents.begin(), groupParents.end());

@@ -733,6 +733,9 @@ void stepTickBegin(Run& run, float dt, PlayerObject* const* copies, int count) {
     WorldState& ws = *run.ws;
     // (h): the set spawnGroup keeps for a step is emptied at its top.
     run.spawnTuples.clear();
+#if GB_GEODE6
+    run.spawnRepeats = 0;  // GD 2.2091's m_spawnCount (layer +0x354c), the same
+#endif
     if (run.log) run.log->beginTick((uint32_t)ws.tick);
     // The one option of 2899 the copies read is a field of the game (world/
     // fire.cpp (ai)). The run carries it in its own state and puts it back at
@@ -951,6 +954,12 @@ void endTick(Run& run) {
         // 0x236176 is 64, which the clamp above can never reach, so that call
         // is dead; the caller makes the call itself, right after and with the
         // warp that was just written (0x238bd8). So it always follows.
+        // GucciBot (2026-12-22): that constant is 1.0, not 64 (0x622c24; GD
+        // 2.2091 compares with 1.0 too, 0x33ef7e), so the call is made for a
+        // warp of 1; the caller's own call makes it for every warp, so nothing
+        // changes here. GD 2.2091 also multiplies what applyTimeWarp hands to
+        // the audio by its own test speed (layer +0x3560, 1 unless its slider
+        // is used), never m_timeWarp itself.
         ws.appliedTimeWarp = warp;
     }
     // GJBaseGameLayer::update 0x238990: the contacts no copy touched on this

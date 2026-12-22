@@ -252,7 +252,8 @@
 //     and only while m_playerDied is clear. The bindings give it a second
 //     float (a time warp); the call at 0x238360 sets no such register and the
 //     function reads none, so the step's dt is all there is, and
-//     m_ignoreTimeWarp is read by nothing in it.
+//     m_ignoreTimeWarp is read by nothing in it. (GD 2.2091 passes the warp
+//     and reads the flag: see world::updateTimers.)
 //
 // (ae) The item triggers. ItemTriggerGameObject::triggerObject 0x4bfcf0 sends
 //     3619 to activateItemEditTrigger 0x234250, 3620 to
@@ -348,6 +349,13 @@ struct Deeper {
 };
 
 int clampGroup(int g) { return (int)WorldDef::clampGroup(g); }
+
+#if GB_GEODE6
+// GucciBot (2026-12-22): GD 2.2091's spawn-abuse guard (m_spawnAbuse, layer
+// +0x3550), set by the 10,001st repeated spawn of a step (spawnGroup below).
+constexpr int kSpawnAbuse = 10000;
+bool spawnAbuse(const Run& run) { return run.spawnRepeats > kSpawnAbuse; }
+#endif
 
 // applyRemap 0x21b1c0 on one field, fact (r).
 int remapped(Run& run, std::span<const int> keys, int value) {
@@ -1665,7 +1673,16 @@ void updateTimers(Run& run, float dt) {
         WTimer timer = (*ws.timers)[(std::size_t)idx];
         if (timer.active && !timer.disabled) {
             const double old = timer.time;
+#if GB_GEODE6
+            // GucciBot (2026-12-22): GD 2.2091 multiplies in double, and a
+            // timer that ignores the time warp gets its step divided by the
+            // warp, which updateTimers takes as an argument there (0x36dd5b-
+            // 0x36dd7e, [layer + 0x330]). 2.2081 reads the flag nowhere.
+            const float step = timer.ignoreTimeWarp ? dt / ws.timeWarp : dt;
+            const double next = (double)timer.timeMod * (double)step + old;
+#else
             const double next = (double)(dt * timer.timeMod) + old;
+#endif
             bool stopped = false;
             {
                 WTimer& w = ws.timers.edit()[(std::size_t)idx];
@@ -1747,9 +1764,23 @@ void toggleGroup(Run& run, int group, bool activate) {
 void spawnGroup(Run& run, int group, bool ordered, double delay, std::span<const int> keys, int uid, int control) {
     // spawnGroup 0x21ab80, fact (q).
     WorldState& ws = *run.ws;
+#if GB_GEODE6
+    if (spawnAbuse(run)) return;
+#endif
     if (!ws.groupEnabled(clampGroup(group))) return;
     const std::array<int, 3> tuple{group, run.def->enable22Changes ? uid : 0, keys.empty() ? 0 : -keys.back()};
+#if GB_GEODE6
+    if (std::find(run.spawnTuples.begin(), run.spawnTuples.end(), tuple) != run.spawnTuples.end()) {
+        // GucciBot (2026-12-22): GD 2.2091 counts the repeats of a step
+        // (spawnGroup 0x322473-0x32248c). Past 10,000 it stops every spawn
+        // and leaves the level at the end of the update (PlayLayer::postUpdate
+        // 0x513de8): nothing the run does after that means anything.
+        if (++run.spawnRepeats > kSpawnAbuse) ws.uncertainAny = true;
+        return;
+    }
+#else
     if (std::find(run.spawnTuples.begin(), run.spawnTuples.end(), tuple) != run.spawnTuples.end()) return;
+#endif
     run.spawnTuples.push_back(tuple);
     if (run.depth >= kMaxDepth) {
         markUncertain(ws, group);
@@ -1768,6 +1799,9 @@ void spawnGroup(Run& run, int group, bool ordered, double delay, std::span<const
 void spawnObject(Run& run, int slot, double delay, std::span<const int> keys) {
     // spawnObject 0x21b030, fact (r).
     WorldState& ws = *run.ws;
+#if GB_GEODE6
+    if (spawnAbuse(run)) return;
+#endif
     GameObject* o = objectOf(run, slot);
     if (!o || o->m_classType != GameObjectClassType::Effect) return;  // (animationTriggered: nothing physical)
     if (groupDisabled(run, slot)) return;
@@ -1914,6 +1948,19 @@ void fire(Run& run, int defIdx, std::span<const int> keys, int playerUid, double
             }
             ws.levelEnd = true;
             return;
+#if GB_GEODE6
+        case Kind::Progress:
+            // GucciBot (2026-12-22): 3663, new in GD 2.2091 (triggerObject
+            // 0x64966f-0x64971d), does nothing outside a platformer level.
+            // There it moves the level's progress (the effect manager's
+            // +0x3f0) and, with an item (+0x6a0 above 0), writes it into that
+            // item's count. The progress isn't followed, so whatever reads
+            // the item is uncertain from here on (UncertainWalk::trigger).
+            if (run.pl && run.pl->m_isPlatformer) {
+                markFireUncertain(*run.def, ws, d, 0, 0);
+            }
+            return;
+#endif
         case Kind::Reset:
             // 3618 (0x4a7ea2) walks its group and, for every collectible,
             // breakable and 2063 in it, forgets the triggered ids of both
@@ -2206,6 +2253,13 @@ struct UncertainWalk {
     }
 
     void trigger(const TriggerDef& d, int target, int center) {
+#if GB_GEODE6
+        // It names no group: only the item it writes the progress into.
+        if (d.kind == Kind::Progress) {
+            if (d.itemId > 0) item(d.itemId);
+            return;
+        }
+#endif
         markUncertain(ws, target);
         markUncertain(ws, center);
         markUncertain(ws, d.targetModCenter);

@@ -218,8 +218,8 @@ if(GB_GEODE6)
     file(WRITE "${GB_MOD_ROOT}/mod.json" "${GB_MOD_JSON}")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/logo.png" "${GB_MOD_ROOT}/logo.png" COPYONLY)
     # Geode shows about.md on the mod's page, so the 2.2091 file's copy says
-    # which GD and Geode it's for and what this preview leaves out (the
-    # Pathfinder). The two lines that name 2.2081 are swapped word for word.
+    # which GD and Geode it's for and what comes later (macOS and Android).
+    # The two lines that name 2.2081 are swapped word for word.
     # If the requirements line was reworded, it's still found by its start
     # ("- Geometry Dash 2.2081") and replaced whole. Any other
     # 2.2081 left after that becomes the 2.2091 version number, with a CMake
@@ -229,7 +229,7 @@ if(GB_GEODE6)
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/about.md" GB_ABOUT)
     string(REPLACE
         "- Geometry Dash 2.2081 on Windows, macOS, iOS or Android, Geode 5.10.1+ (macOS, iOS and Android are experimental: see Platforms)"
-        "- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GEODE_VERSION_FULL}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything except the Pathfinder, at any tick rate. The Pathfinder, and macOS and Android on GD ${GEODE_GD_VERSION}, come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder."
+        "- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GEODE_VERSION_FULL}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything, at any tick rate. macOS and Android on GD ${GEODE_GD_VERSION} come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder."
         GB_ABOUT "${GB_ABOUT}")
     string(REPLACE
         "- Silicate's full physics engine — exact GD 2.2081 offsets, proper TPS bypass,"
@@ -240,7 +240,7 @@ if(GB_GEODE6)
     # again below.)
     set(GB_ABOUT "\n${GB_ABOUT}")
     string(REGEX REPLACE "\n- Geometry Dash 2[.]2081[^\n]*"
-        "\n- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GEODE_VERSION_FULL}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything except the Pathfinder, at any tick rate. The Pathfinder, and macOS and Android on GD ${GEODE_GD_VERSION}, come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder."
+        "\n- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GEODE_VERSION_FULL}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything, at any tick rate. macOS and Android on GD ${GEODE_GD_VERSION} come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder."
         GB_ABOUT "${GB_ABOUT}")
     string(SUBSTRING "${GB_ABOUT}" 1 -1 GB_ABOUT)
     # Anything else that still names 2.2081: the version number is swapped and

@@ -2667,26 +2667,18 @@ namespace gucci::ui {
         }
 
         void pagePathfinderMain() {
-#if GB_GEODE6
-            // GucciBot (2026-11-17): Nigel's call for 2.0 (11-16): the GD 2.2091
-            // file ships every feature but the Pathfinder, tick rates under 162
-            // TPS, TPS changes inside a macro and High TPS Precision; those come
-            // in 2.1 (all but the Pathfinder are in since 2026-12-22,
-            // core/tick2209.hpp). The page says so and offers nothing to start.
-            kit::BeginCard("Pathfinder", "Finds a way through the level on its own.");
-            kit::Note("The Pathfinder isn't available on GD 2.2091 yet. It's coming in GucciBot 2.1. "
-                      "On GD 2.2081 it works as before.",
-                      Tone::Warn);
-            kit::EndCard();
-            return;
-#endif
-#if !GB_NATIVE_ENGINE
+#if !GB_WORLD_RUNS
             // GucciBot (2026-11-15): the Pathfinder runs here too, without the
             // trigger model (absense/world reads GD's Windows memory layout).
             kit::Note("Untested on this platform. No trigger model here: the Pathfinder can't see what move and rotate triggers "
                       "will do next, so levels that use them fail more often than on Windows. Search tries "
                       "inputs in a copy of the game's physics; it isn't a learned AI. The AI engine was trained "
                       "with the trigger model on, so expect it to play worse here: treat it as a preview.",
+                      Tone::Warn);
+#elif GB_GEODE6
+            // GucciBot (2026-12-22): the trigger model runs on GD 2.2091 too now,
+            // so the page is back; the same kind of line as Calculate's.
+            kit::Note("The Pathfinder is new on GD 2.2091: it has been checked mostly on GD 2.2081 so far.",
                       Tone::Warn);
 #endif
             kit::BeginCard("Pathfinder", "Finds a way through the level on its own.");
@@ -2771,7 +2763,7 @@ namespace gucci::ui {
             // saved with the mod (Nigel: shipped off, but not hidden). A
             // search takes it when it starts; not switched during a run.
             bool rotate = absense::rotateTriggers();
-            ImGui::BeginDisabled(anyRun || !GB_NATIVE_ENGINE);
+            ImGui::BeginDisabled(anyRun || !GB_WORLD_RUNS);
             if (kit::SwitchRow("Rotate triggers (experimental)",
                                "Off by default. On: the search's copy of the game turns rotating blocks exactly like "
                                "the game does. On some levels this makes the search slower or sends it another way "
