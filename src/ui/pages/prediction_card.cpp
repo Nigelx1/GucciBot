@@ -94,9 +94,13 @@ namespace gucci::ui::pages {
         // ---- Frame Extrapolation
         if (kit::SwitchRow("Frame extrapolation",
                            "Above the tick rate, draws the player part of the way to where it will be next tick, "
-                           "so motion looks smooth",
+                           "so motion looks smooth. Works with Lock delta off",
                            &upd.m_extrapolateFrames))
             saveSwitch("feat_frame_extrapolation", upd.m_extrapolateFrames);
+        // Lock delta updates the level only on ticks, so no frame is ever drawn
+        // between two (engine_updater.cpp, runSlowLockDelta).
+        if (upd.m_extrapolateFrames && upd.isLockDelta())
+            kit::Note("Lock delta is on (Hacks > Engine), so this does nothing in a level.", Tone::Warn);
 
         // ---- Prevent Death's look-ahead
         if (kit::SwitchRow("Stop before a death",

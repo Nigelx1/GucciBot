@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-s (Frame extrapolation: objects with an area fade no longer blink between ticks)"
+    "2026-12-22-t (Frame extrapolation's switch says it works with Lock delta off, and warns you when Lock delta is on)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
