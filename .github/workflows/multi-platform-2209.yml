@@ -31,6 +31,11 @@ jobs:
   windows:
     name: Windows (GD 2.2091, Geode 6)
     runs-on: windows-latest
+    # The last two are only for the signing step at the end.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
 
     steps:
       - uses: actions/checkout@v4
@@ -180,3 +185,9 @@ jobs:
           name: GucciBot GD 2.2091 (Geode 6, Windows)
           path: ${{ steps.build.outputs.build-output }}/*.geode
           if-no-files-found: error
+
+      # The signed build record, as in multi-platform.yml:
+      #   gh attestation verify nigelx1.guccibot2209.geode --repo Nigelx1/GucciBot
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ steps.build.outputs.build-output }}/*.geode

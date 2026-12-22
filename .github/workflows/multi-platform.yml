@@ -154,6 +154,11 @@ jobs:
     name: Package
     runs-on: ubuntu-latest
     needs: [build]
+    # The last two are only for the signing step at the end.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
 
     steps:
       # Pinned to the commit main pointed at on 2026-11-17 (the one CI already
@@ -165,3 +170,14 @@ jobs:
         with:
           name: GucciBot (all platforms)
           path: ${{ steps.build.outputs.build-output }}
+
+      # A signed record that this repository's workflow made this exact file from
+      # this commit (a GitHub artifact attestation; it's public, like the repo).
+      # Anyone can check a release file against it, whatever the file is called,
+      # because it goes by the file's contents:
+      #   gh attestation verify nigelx1.guccibot2208.geode --repo Nigelx1/GucciBot
+      # After the upload, so the package is there even if the signing fails.
+      # Pinned to v4.2.2's commit.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ steps.build.outputs.build-output }}/*.geode
