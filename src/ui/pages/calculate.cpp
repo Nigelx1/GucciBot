@@ -2346,7 +2346,15 @@ namespace gucci::ui::pages {
         runRows(true);
         showWindowsRow(false);
         flag("Play sounds", nullptr, &FW::playSounds);
+        // GucciBot (2026-12-22): read as each click is counted. Changed during
+        // a run, it gave the clicks before one kind of window and the clicks
+        // after the other. (The two switches above don't count anything.)
+        bool const runs = analyzer().running();
+        ImGui::BeginDisabled(runs);
         flag("Sub-tick (CBF)", nullptr, &FW::subframeProbe);
+        ImGui::EndDisabled();
+        if (runs)
+            kit::Hint("Not while Calculate runs.");
         applyChanges();
     }
 

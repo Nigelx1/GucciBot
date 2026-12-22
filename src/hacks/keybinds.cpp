@@ -407,6 +407,13 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
             // A key-capture control in the menu takes it first, as the left key.
             if (gucci::ui::feedKeyCapture(kCodes[m][1]) || ImGui::GetIO().WantTextInput)
                 continue;
+            // GucciBot (2026-12-22): then Compact Mode's tab hotkeys, as in
+            // gucciHandle: Control or Option could be picked for one and did
+            // nothing. (Its release needs no telling: nothing else here gets
+            // one, and the next press starts clean.)
+            bool const otherMods = cmd || (m == 1 ? alt : ctrl);
+            if (gucci::ui::compactTabKey(kCodes[m][1], true, false, otherMods, false))
+                continue;
             for (int code : kCodes[m])
                 runTogglesOnce(code);
         }

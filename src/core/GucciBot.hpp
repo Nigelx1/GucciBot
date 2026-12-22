@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ac (Setting Play while you hold a button no longer leaves the icon held: in the pause of a recording, and in Mode Off after a pause)"
+    "2026-12-22-ad (Compact Mode: Full menu can be reached with big text, Calculate's box keeps off the small window on narrow screens, Sub-tick (CBF) waits for a run to finish, and Control or Option alone works as a tab key on a Mac)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

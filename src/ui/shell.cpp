@@ -4860,9 +4860,10 @@ namespace gucci::ui {
             // GucciBot (2026-12-22): a phone's screen is 400 units tall, and a
             // game's window on a PC can be as short. From 60 down, the taller
             // tabs ended below it, and Full menu, their last row, couldn't be
-            // reached however far they scrolled. On such a screen the window
-            // starts at the top and is only as tall as the room under its
-            // top, wherever it's dragged. On a taller one nothing changes.
+            // reached however far they scrolled. So the window is only as tall
+            // as the room under its top, wherever it's dragged, and on such a
+            // screen it starts at the top. The limit holds on a taller one too:
+            // at Text size 1.4 a tab can be taller than a 600 tall game window.
             ImVec2 areaMin(12.f, 6.f);
             ImVec2 areaMax(ImGui::GetIO().DisplaySize.x - 6.f, ImGui::GetIO().DisplaySize.y - 6.f);
 #if defined(GEODE_IS_MOBILE)
@@ -4871,11 +4872,9 @@ namespace gucci::ui {
             bool const shortScreen = areaMax.y - areaMin.y < 560.f;
             ImVec2 const place(areaMin.x, shortScreen ? areaMin.y : 60.f);
             ImGui::SetNextWindowPos(place, ImGuiCond_FirstUseEver);
-            if (shortScreen) {
-                ImGuiWindow const* const drawn = ImGui::FindWindowByName("###compact");
-                float const room = areaMax.y - (drawn ? drawn->Pos.y : place.y);
-                ImGui::SetNextWindowSizeConstraints(ImVec2(260.f, 0.f), ImVec2(260.f, std::max(160.f, room)));
-            }
+            ImGuiWindow const* const drawn = ImGui::FindWindowByName("###compact");
+            float const room = areaMax.y - (drawn ? drawn->Pos.y : place.y);
+            ImGui::SetNextWindowSizeConstraints(ImVec2(260.f, 0.f), ImVec2(260.f, std::max(160.f, room)));
             ImGui::SetNextWindowSize(ImVec2(260.f, 0.f), ImGuiCond_Always);
             bool open = true;
             // The title bar shows the name (GBot's while disguised); after
@@ -4945,7 +4944,9 @@ namespace gucci::ui {
         // Where Calculate's box over the level goes: the top left corner, or
         // to the right of Compact Mode's window while that's there too.
         // GucciBot (2026-12-22): the box lay over the small window's title and
-        // its tab arrows, and took their clicks.
+        // its tab arrows, and took their clicks. With no room beside it (a 4:3
+        // iPad, a phone with a bigger Menu size) the box goes against the right
+        // edge, unless the window was dragged to where the corner covers less.
         ImVec2 calculateBoxPos() {
             ImVec2 const corner(10.f, 10.f);
             ImGuiWindow const* compact = ImGui::FindWindowByName("###compact");
@@ -4954,7 +4955,12 @@ namespace gucci::ui {
                 !compact->Rect().Overlaps(ImRect(corner, ImVec2(corner.x + box->Size.x, corner.y + box->Size.y))))
                 return corner;
             float const beside = compact->Pos.x + compact->Size.x + 8.f;
-            return beside + box->Size.x <= ImGui::GetIO().DisplaySize.x ? ImVec2(beside, corner.y) : corner;
+            float const atEdge = ImGui::GetIO().DisplaySize.x - box->Size.x;
+            if (beside <= atEdge)
+                return ImVec2(beside, corner.y);
+            float const coversAtEdge = compact->Rect().Max.x - atEdge;
+            float const coversInCorner = corner.x + box->Size.x - compact->Pos.x;
+            return coversAtEdge < coversInCorner ? ImVec2(atEdge, corner.y) : corner;
         }
 
         void drawOverlay() {
