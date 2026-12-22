@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-21-a (Calculate never changes your macro any more. When a spot in it was broken, the Joint setup sweep could quietly move a click to the nearest frame that survives and leave it there after the run)"
+    "2026-12-21-b (Calculate: in a CBF-recorded macro with several presses on one tick, a test now always moves them together. A press on the very edge of the tick could land a frame early, and the test then failed for no reason)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

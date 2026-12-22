@@ -1369,16 +1369,23 @@ void FrameWindowAnalyzer::followPartner(size_t k) {
     if (last == k || last >= actions.size() || last >= m_originalFrames.size() ||
         last >= m_originalOffsets.size())
         return;
-    double const moved =
-        static_cast<double>(actions[k].m_frame) + scbf::offsetOf(actions[k]) -
-        (static_cast<double>(m_originalFrames[k]) + m_originalOffsets[k]);
+    // GucciBot (2026-12-21): the whole frames the first press moved, and the
+    // part of one, apart. As one number the move could come out a hair short
+    // of whole (132.3 - 131.3), which put a press on the tick's edge a frame
+    // early: before its own first press, where playback never gets past it.
+    int64_t const frames = static_cast<int64_t>(actions[k].m_frame) -
+                           static_cast<int64_t>(m_originalFrames[k]);
+    double const part = scbf::offsetOf(actions[k]) - m_originalOffsets[k];
     for (size_t j = k + 1; j <= last; j++) {
         if (!this->inTickOf(j, k)) continue;
-        double const pos = std::max(
-            0.0, static_cast<double>(m_originalFrames[j]) + m_originalOffsets[j] + moved);
-        double const whole = std::floor(pos);
-        actions[j].m_frame = static_cast<uint64_t>(whole);
-        scbf::setOffset(actions[j], pos > whole ? pos - whole : 0.0);
+        double at = m_originalOffsets[j] + part;
+        if (double const edge = std::round(at); std::abs(at - edge) < 1e-9)
+            at = edge;
+        double const whole = std::floor(at);
+        int64_t const frame = static_cast<int64_t>(m_originalFrames[j]) +
+                              frames + static_cast<int64_t>(whole);
+        actions[j].m_frame = static_cast<uint64_t>(std::max<int64_t>(frame, 0));
+        scbf::setOffset(actions[j], frame >= 0 ? at - whole : 0.0);
         if (size_t const partner = this->partnerOf(j); partner != NO_INDEX) {
             actions[partner].m_frame = actions[j].m_frame;
             scbf::setOffset(actions[partner], scbf::offsetOf(actions[j]));
