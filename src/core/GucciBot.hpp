@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-f (Render presets: one from someone else can't point your renders at another computer. Everything else in the preset still loads, and the message says what was left out)"
+    "2026-12-22-g (The menu's own drawing library no longer shows its Programmer error box to players)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

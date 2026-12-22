@@ -5266,6 +5266,9 @@ $on_mod(Loaded) {
     ImGuiCocos::get()
         .setup([] {
             ImGui::GetIO().IniFilename = nullptr;
+            // Dear ImGui's own "Programmer error" box over two controls with
+            // one ID: for us, in a test launch, never for a player.
+            ImGui::GetIO().ConfigDebugHighlightIdConflicts = gucci::safemode::testLaunch();
             gucci::ui::look().loadFonts();
             gucci::ui::themes::loadCustoms();
             gucci::ui::loadSettings();
