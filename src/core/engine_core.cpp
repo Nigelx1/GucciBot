@@ -3614,10 +3614,11 @@ namespace gucci {
         // and 1 in hook_playerobject.cpp. A literal, not midhookSites().size():
         // a site registers itself as it's placed, so one whose $execute never
         // ran would shrink both counts and still pass.
-        // GD 2.2091 (Geode 6) places fewer: 9 midhooks (shake, teleport, GD's
+        // GD 2.2091 (Geode 6) places fewer: 10 midhooks (shake, teleport, GD's
         // speed keys, the editor's level flip, High TPS precision's two
-        // y-velocity spots) and 10 patches (core/gd_addresses.hpp: 9
-        // held-button patches and the tick loop's step count).
+        // y-velocity spots, the top of a tick's step) and 10 patches
+        // (core/gd_addresses.hpp: 9 held-button patches and the tick loop's
+        // step count).
         bool const noEngineCode = standingDown || botswitch::takenOut() || !GB_RAW_SITES;
 #if GB_GD2091_SITES
         int const wantMidhooks = gdaddr::v2091::kExpectedMidhooks;

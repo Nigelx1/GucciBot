@@ -140,6 +140,25 @@ namespace gucci::gdaddr {
 
         // ---- Midhooks
 
+        // GucciBot (2026-12-22): GJBaseGameLayer::update (0x3406d0) +0x470:
+        // the top of every tick's step, where GD hasn't touched anything of
+        // the tick yet: the spawn count goes back to 0, then the test for the
+        // update's last step. The back-step store takes its state here
+        // (tickStartWork, engine_updater.cpp), as 2.2081's earlyUpdate
+        // midhook does at the same test (0x237E42). GD's processCommands,
+        // where the rest of the tick's work hangs, is too late for that: the
+        // level's clock (m_totalTime, 0x340b98) and the waiting spawn delays
+        // (0x340cf5) have moved on by then. The one jump to this spot (the
+        // step loop's own, 0x34181e) goes to its first byte. Read from the
+        // 2.2091 executable (read only), not from Silicate. If GD's code here
+        // is ever something else, the store is filled from processCommands
+        // again (GBPortableTick).
+        inline const GuardedSite kStepStart{
+            0x340b40,
+            {0x44, 0x89, 0xb6, 0x4c, 0x35, 0x00, 0x00, 0x41, 0x83, 0xfd, 0x01, 0x75, 0x0d, 0x8d, 0x47,
+             0xff, 0x3b, 0xc8, 0x75, 0x06, 0x45, 0x0f, 0xb6, 0xfd, 0xeb, 0x03, 0x45, 0x32, 0xff},
+            "stepStart"};
+
         // GJBaseGameLayer::updateCamera (0x345c60): the screen shake's four
         // rand() calls (`call [rand]`, 6 bytes; the handler skips them).
         // 2.2081: 0x23E173 / 0x23E1A1 / 0x23E1CB / 0x23E1E9. Silicate 1.1.2.
@@ -224,13 +243,14 @@ namespace gucci::gdaddr {
         inline constexpr uintptr_t kFastRandState = 0x90bf68;
 
         // Not placed on 2.2091 by design:
-        //  - the tick loop's 5 midhooks inside GJBaseGameLayer::update
-        //    (0x3406d0): physDt, physStepCount, earlyUpdate, frameUpdate,
-        //    restorePhysDt (2.2081: 0x237A7C, 0x237DCE, 0x237E42, 0x238BAA,
-        //    0x238F6E). Silicate 1.1.2 doesn't have them any more: it replaced
-        //    them with ordinary hooks (update, getModifiedDelta,
-        //    processCommands) and ONE byte-checked patch, kUpdateStepCount
-        //    above, which GucciBot ports (core/tick2209.hpp).
+        //  - 4 of the tick loop's 5 midhooks inside GJBaseGameLayer::update
+        //    (0x3406d0): physDt, physStepCount, frameUpdate, restorePhysDt
+        //    (2.2081: 0x237A7C, 0x237DCE, 0x238BAA, 0x238F6E; the fifth,
+        //    earlyUpdate, 0x237E42, is kStepStart above).
+        //    Silicate 1.1.2 has none of the five any more: it replaced them
+        //    with ordinary hooks (update, getModifiedDelta, processCommands)
+        //    and ONE byte-checked patch, kUpdateStepCount above, which
+        //    GucciBot ports (core/tick2209.hpp).
 
         // Only in the Geode 6 build, and only where core/geode_compat.hpp was
         // included first (it defines GB_GEODE6); the 2.2081 build never sees it.
@@ -352,8 +372,8 @@ namespace gucci::gdaddr {
 #endif  // GB_GEODE6 (Lane B)
 
         // What the launch self-check expects placed on 2.2091 (core/engine_core.cpp).
-        // 4 shake + teleport + speed keys + the editor's level flip + 2 y-velocity rounding
-        inline constexpr int kExpectedMidhooks = 9;
+        // 4 shake + teleport + speed keys + the editor's level flip + 2 y-velocity rounding + the step's top
+        inline constexpr int kExpectedMidhooks = 10;
         inline constexpr int kExpectedPatches = 10;  // 9 held-button patches + the step count
 
     } // namespace v2091

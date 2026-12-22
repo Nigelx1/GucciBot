@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-as (A second level with Sequence triggers no longer crashes the game while the Pathfinder, the path preview's moving objects or Frame extrapolation look ahead, on both GD versions)"
+    "2026-12-22-at (On GD 2.2091 going a step back puts the level's clock back too: triggers with a delay fired a tick early after it, so a macro the Pathfinder found there could die when it was played)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

@@ -13,7 +13,9 @@
 // seconds, and processCommands carries the per-tick work. GucciBot's
 // off-Windows engine already does the per-tick part the same way
 // (GBPortableTick, engine_updater.cpp), so on 2.2091 the patch and the count
-// are what's added (hooks/hook_gjbasegamelayer.cpp).
+// are what's added (hooks/hook_gjbasegamelayer.cpp), and one midhook at the
+// top of each step for the back-step store, which processCommands would fill
+// too late (kStepStart, core/gd_addresses.hpp).
 //
 // What GD does at that spot, read from the 2.2091 executable (read only):
 // steps = max(1, round(delta * 60 / min(timeWarp, 1) * 4)) into edi, then

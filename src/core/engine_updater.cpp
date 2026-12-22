@@ -778,8 +778,9 @@ static void restorePhysDtMidhook(SafetyHookContext& ctx) {
 }
 #endif
 
-// Before each tick's physics: the back-step store. On Windows the earlyUpdate
-// midhook calls it; elsewhere GBPortableTick below.
+// Before each tick's physics: the back-step store. On Windows a midhook at the
+// top of GD's step calls it (earlyUpdate; stepStart on GD 2.2091); elsewhere
+// GBPortableTick below.
 static void tickStartWork() {
     auto* gb = GucciEngine::get();
     if (!gb->enabled)
@@ -814,9 +815,24 @@ static void tickStartWork() {
         gb->practiceFix.saveBackstepFrame(cp, upd.getFrame());
     }
 }
-#if GB_NATIVE_ENGINE // Windows midhooks and raw addresses (core/platform.hpp)
+#if GB_NATIVE_ENGINE || GB_GD2091_SITES // Windows midhooks and raw addresses (core/platform.hpp)
 static void earlyUpdateMidhook(SafetyHookContext&) {
     tickStartWork();
+}
+#endif
+#if GB_GD2091_SITES
+// GucciBot (2026-12-22): GD 2.2091 fills the store at the top of the step too
+// (core/gd_addresses.hpp, kStepStart). It was filled from processCommands,
+// after GD had moved the level's clock and the waiting spawn delays on for the
+// tick, so every step back left both a tick ahead of the frame it went to: a
+// trigger with a delay then fired a tick early, a tick more for each step back
+// (Step back, Prevent death, and the Pathfinder's Search, whose macro is
+// played without the steps back). While the midhook isn't in GD's code,
+// GBPortableTick fills the store as before. Sites live in a deque: the pointer
+// stays good.
+static MidhookSite const* s_stepStartSite = nullptr;
+static bool stepStartLive() {
+    return s_stepStartSite && s_stepStartSite->hook && s_stepStartSite->hook.enabled();
 }
 #endif
 
@@ -1595,6 +1611,13 @@ $execute {
     else
         geode::log::warn("[GucciBot] GD 2.2091 tick loop: no step-count patch; 240 TPS, or 162 and up only");
 
+    // The top of every tick's step: the back-step store (tickStartWork).
+    uintptr_t const top = geode::base::get() + kStepStart.offset;
+    util_guarded_midhook(top, kStepStart.expect, kStepStart.name, earlyUpdateMidhook);
+    for (auto const& site : midhookSites())
+        if (site.address == top)
+            s_stepStartSite = &site;
+
     if (g_patchFailures)
         geode::log::error("[GucciBot] {} of {} binary patches FAILED to apply (GD 2.2091)", g_patchFailures,
                           g_patchAttempts);
@@ -1637,8 +1660,11 @@ class $modify(GBPortableTick, GJBaseGameLayer) {
 #endif
 #if GB_GD2091_SITES
         gucci::tick2209::g_halfTicksRun += isHalfTick ? 1u : 2u;  // for GD's own second update (tick2209.hpp)
-#endif
+        if (!stepStartLive())  // else done at the top of this step (stepStart)
+            tickStartWork();
+#else
         tickStartWork();
+#endif
         tickCommandsWork();
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
         tickSettledWork();
