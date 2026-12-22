@@ -872,6 +872,7 @@ namespace gucci {
         }
 
         m_readyToKill.store(false, std::memory_order_relaxed);
+        m_end = End::Open;
         m_recordThread = std::thread(&SLRenderer::recordLoop, this);
         return geode::Ok();
     }
@@ -1273,6 +1274,12 @@ namespace gucci {
     }
 
     void SLRenderer::finishStop(bool now) {
+        m_gameThread = std::this_thread::get_id();
+        // The game is closing, which another thread than this one was told (a
+        // Mac, see finishAtExit): stop here, where the last frames can still
+        // be fetched from the graphics card.
+        if (m_closing && m_recording)
+            this->flushAndStop("the game is closing");
         if (!m_readyToKill.load(std::memory_order_acquire))
             return;
         // GucciBot (2026-12-22): one more frame is drawn first. stop() holds
@@ -1285,12 +1292,16 @@ namespace gucci {
             return;
         }
         m_finishingDrawn = false;
+        auto open = End::Open;
+        if (!m_end.compare_exchange_strong(open, End::Stop))
+            return;  // finishAtExit is at it
         m_readyToKill.store(false, std::memory_order_relaxed);
         if (m_recordThread.joinable())
             m_recordThread.join();
         auto st = this->stop();
         if (st.isErr())
             geode::log::error("[GucciBot] stop failed: {}", st.unwrapErr());
+        m_end = End::None;
     }
 
     // Whether this thread still has the game's OpenGL.
@@ -1351,17 +1362,24 @@ namespace gucci {
     // file: after Stop every frame is in it, and mid-render it ends where the
     // game was closed.
     //
-    // It runs when Geode says Exiting: on the game thread, after GD has saved
-    // and before any of the game is taken down, so the last frames can still
-    // be fetched from the graphics card. The rest of stop() gives FMOD and the
-    // window back to a game that has no use for them any more.
+    // It runs when Geode says Exiting: after GD has saved and before any of
+    // the game is taken down, so the last frames can still be fetched from the
+    // graphics card. The rest of stop() gives FMOD and the window back to a
+    // game that has no use for them any more.
     //
-    // A game that never closes would be worse than a lost video, so the game
-    // thread calls no encoder here, it only waits for the threads that do.
+    // On Windows that is on the game's own thread. On a Mac the game draws on a
+    // thread of its own (CoreVideo's), and nobody has seen yet which of the two
+    // Exiting comes on. On the other one, the game goes on drawing while this
+    // runs, and only its thread can fetch the last frames: its next frame
+    // stops the render (finishStop). None within 5 seconds means it has stopped
+    // drawing, and the video does without them.
+    //
+    // A game that never closes would be worse than a lost video, so this
+    // calls no encoder itself, it only waits for the threads that do.
     void SLRenderer::finishAtExit() {
         m_shouldStart = false;
         m_startOnNextLevel = false;
-        if (!m_recordThread.joinable())
+        if (m_end == End::None)
             return;  // nothing is rendering, and the last video is finished
 
         using Clock = std::chrono::steady_clock;
@@ -1370,7 +1388,17 @@ namespace gucci {
         };
         auto const began = Clock::now();
 
-        if (m_recording) {
+        bool const gameThread = std::this_thread::get_id() == m_gameThread.load();
+        if (!gameThread) {
+            geode::log::info("[GucciBot] The game is closing from another thread than the one it draws on");
+            m_closing = true;
+            while (m_recording && since(began) < 5.0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (m_recording)
+                geode::log::warn("[GucciBot] The game had stopped drawing: the video's last frames ({} at most) "
+                                 "aren't in it",
+                                 SLRenderTexture::RING_SIZE);
+        } else if (m_recording) {
             if (openGLIsCurrent())
                 this->flushPending();
             else if (!m_ptsQueue.empty())
@@ -1379,10 +1407,15 @@ namespace gucci {
                                  m_ptsQueue.size());
         }
         this->signalStop("the game is closing");
+        // From here on the video's end is this function's, unless the game's
+        // thread is in stop() already.
+        auto open = End::Open;
+        bool const mine = m_end.compare_exchange_strong(open, End::Exit);
         // Every frame the encode thread was handed (a lost one never is).
-        int64_t const frames = m_texture.mappedCount() - m_lostFrames;
-        geode::log::info("[GucciBot] The game is closing: finishing the video first, {} of its {} frames to go",
-                         frames - m_inFile, frames);
+        int64_t const frames = mine ? m_texture.mappedCount() - m_lostFrames : 0;
+        if (mine)
+            geode::log::info("[GucciBot] The game is closing: finishing the video first, {} of its {} frames to go",
+                             frames - m_inFile, frames);
 
         // How long the game waits. A slow encoder isn't a hung one: it can
         // have some 90 frames still to write, and x264's veryslow at 4K, on a
@@ -1400,10 +1433,11 @@ namespace gucci {
         double worked = 0.0;
         auto alive = began;
         std::optional<Clock::time_point> cut;
-        auto const waitFor = [&](std::atomic<bool> const& done) {
-            while (!done.load(std::memory_order_acquire)) {
+        auto const waitFor = [&](auto const& done) {
+            while (!done()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
-                waitingWindow(since(began), frames - m_inFile);
+                if (gameThread)
+                    waitingWindow(since(began), frames - m_inFile);
                 int64_t const now = m_encoded + m_inFile;
                 double const work = processorSeconds();
                 if (now != last || work - worked > kWork) {
@@ -1429,18 +1463,26 @@ namespace gucci {
             geode::Result<> result = geode::Ok();
         };
         auto const ending = std::make_shared<Ending>();
-        bool finished = waitFor(m_readyToKill);
-        if (finished) {
+        bool finished = false;
+        if (!mine) {
+            finished = waitFor([this] { return m_end == End::None; });
+            if (finished) {
+                // stop() has said how it went.
+                geode::log::info("[GucciBot] The game waited {:.2f} s for its video", since(began));
+                return;
+            }
+        } else if (waitFor([this] { return m_readyToKill.load(std::memory_order_acquire); })) {
             m_recordThread.join();
             m_readyToKill = false;
             std::thread writer([this, ending] {
                 ending->result = this->finishFile();
                 ending->done.store(true, std::memory_order_release);
             });
-            finished = waitFor(ending->done);
-            if (finished)
+            finished = waitFor([&ending] { return ending->done.load(std::memory_order_acquire); });
+            if (finished) {
                 writer.join();
-            else
+                m_end = End::None;
+            } else
                 writer.detach();
         }
 

@@ -227,6 +227,17 @@ namespace gucci {
         std::thread m_recordThread;
         std::atomic<bool> m_readyToKill = false;
         bool m_finishingDrawn = false;
+        // GucciBot (2026-12-22): who ends a render that has started, meaning
+        // who joins its encode thread and writes the end of its file: stop()
+        // (Stop) or a closing game's finishAtExit (Exit), whichever takes it
+        // from Open first. On a Mac those two can be on different threads.
+        // None: every video is finished.
+        enum class End { None, Open, Stop, Exit };
+        std::atomic<End> m_end{End::None};
+        // The thread the game draws on, kept by finishStop().
+        std::atomic<std::thread::id> m_gameThread{};
+        // finishAtExit, on another thread, asks that one to stop the render.
+        std::atomic<bool> m_closing{false};
 
         void capture();
         void update(PlayLayer* pl);
@@ -269,9 +280,9 @@ namespace gucci {
         }
         // Between the stop and the finished file: the encode thread still has
         // the last frames to write, or stop() hasn't run yet. Another render
-        // can't start before it's over. Game thread.
+        // can't start before it's over.
         bool finishing() const {
-            return !m_recording && m_recordThread.joinable();
+            return !m_recording && m_end != End::None;
         }
 
         // The level a render runs on, compared by address only (never read

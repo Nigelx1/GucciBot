@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ap (The Render card says when the last video is still being finished, and a video whose end couldn't be written says Render failed, not Render finished)"
+    "2026-12-22-aq (Closing the game during a render works from either of a Mac's two threads, so the video is finished there too)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
