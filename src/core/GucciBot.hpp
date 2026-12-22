@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-aa (Calculate: the settings that decide how a click is counted are grayed out while it runs, so every click of a run is counted the same way)"
+    "2026-12-22-ab (Practice: a respawn keeps each player's own gamemode, size and speed even when another mod sets them for start positions (both halves of a dual could come back the same))"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
@@ -212,6 +212,10 @@ namespace gucci {
         void restorePreviousFrame(std::function<void(CheckpointObject*)> loadFn);
         void applyLatest();
         void applyCheckpoint(SavedCheckpointState& state);
+        // Once a whole reset is over: puts back a gamemode, gravity, size or
+        // speed that something else changed after `state` was restored. True
+        // if there was one to put back.
+        bool keepRestoredModes(SavedCheckpointState& state);
         void dropLastStoredFrame();
         // Empties the platformer checkpoints. `full` (a reset, a quit) also turns
         // each touched checkpoint off and releases what storeCheckpoint retained

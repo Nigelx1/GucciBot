@@ -146,6 +146,12 @@ namespace {
     // to a platformer checkpoint. Read by handleResetWithCheckpoints.
     bool g_resetFromStart = false;
 
+    // The reset going on now came back to a state GucciBot still holds (its
+    // newest checkpoint, or resetWithState's), which keepRestoredModes checks
+    // the players against. Not a step back (its state is gone by then) or a
+    // platformer checkpoint (GD's own). Set by loadFromCheckpoint.
+    bool g_restoredOwnState = false;
+
 #if !GB_NATIVE_ENGINE
     // The R / Ctrl+R restart keeping a held mouse or touch, off Windows
     // (GD's full restart is Ctrl+R: on 2.2081 handleKeypress checks the
@@ -438,6 +444,19 @@ namespace gucci::gdcheckpoints {
 #endif // GB_GD_CHECKPOINT_POLL
 
 class $modify(GB7PlayLayer, PlayLayer) {
+    // GucciBot (2026-12-22): GucciBot's reset goes around every other mod's.
+    // Its checkpoints stay out of GD's own list (m_checkpointArray); the one a
+    // respawn goes back to is only in there while resetLevel below runs GD's
+    // reset. A mod whose reset hook went around this one found no checkpoint
+    // there, before or after, so a practice respawn looked like a start from
+    // the start position (see keepRestoredModes, engine_core.cpp). Inside this
+    // one it finds the checkpoint, as it does without GucciBot. With no number
+    // of its own, this hook was level with most mods' and their order was
+    // down to how they loaded.
+    static void onModify(auto& self) {
+        (void)self.setHookPriorityPre("PlayLayer::resetLevel", Priority::First - 1);
+    }
+
     struct Fields {
         // Hide percentage took GD's percentage label down, so switching it
         // off puts the label back (and only then: GD's own option decides).
@@ -499,6 +518,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
         if (pf.m_forcedState) {
             PlayLayer::loadFromCheckpoint(pf.m_forcedState->m_checkpoint);
             pf.applyCheckpoint(*pf.m_forcedState);
+            g_restoredOwnState = true;
             return;
         }
         if (pf.m_loadCheckpoint) {
@@ -530,6 +550,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
         }
         PlayLayer::loadFromCheckpoint(cp.m_checkpoint);
         pf.applyLatest();
+        g_restoredOwnState = true;
     }
 
     void removeCheckpoint(bool p0) {
@@ -1121,8 +1142,10 @@ class $modify(GB7PlayLayer, PlayLayer) {
         checkIfResetWasExpected(deathFrame);
         bool hasAddedCheckpoint = handleResetWithCheckpoints(deathFrame);
         // Safe mode's taint (hacks/safemode.cpp) is kept through a respawn at
-        // a checkpoint; set here, before GD's reset, so its resetLevel hook
-        // sees it whichever order the two hooks run in.
+        // a checkpoint, which this tells it. Its resetLevel hook goes around
+        // this one and decides last: a new attempt starts marked only if a
+        // cheat is still on once the end of this reset has put a macro's TPS
+        // back and stopped the pathfinder.
         if (hasAddedCheckpoint)
             gucci::safemode::noteCheckpointRespawn();
         upd.resetFrame();
@@ -1149,10 +1172,17 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // GD's counter as it stands before its reset (a full reset sets it
         // to 0 first), so what the reset adds is what's new.
         g_attemptsSeen = m_attempts;
+        g_restoredOwnState = false;
         PlayLayer::resetLevel();
         countGdAttempts(this, countsAttempt);
 
         if (hasAddedCheckpoint) {
+            // First, before the preview, a held button or the next tick goes
+            // by what the players are now.
+            auto& pf = gb->practiceFix;
+            if (g_restoredOwnState && (pf.m_forcedState || !pf.m_savedCheckpoints.empty()))
+                pf.keepRestoredModes(pf.m_forcedState ? *pf.m_forcedState
+                                                      : pf.m_savedCheckpoints.back());
             gb->practiceFix.m_shouldLoadPlatformer = false;
             m_checkpointArray->removeLastObject();
             upd.m_onlyRefresh = true;

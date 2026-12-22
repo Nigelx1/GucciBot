@@ -388,6 +388,14 @@ namespace {
 // GJGameLevel::savePercentage (where a death's % is saved) is skipped.
 class $modify(GB7SafeModePlayLayer, PlayLayer) {
     static void onModify(auto& self) {
+        // GucciBot (2026-12-22): safe mode's reset goes around GucciBot's own
+        // (GB7PlayLayer, hooks/hook_playlayer.cpp: one number after this).
+        // That one ends the old attempt's cheats after GD's reset: it puts a
+        // macro's own TPS back and stops the pathfinder. The new attempt's
+        // mark, resetLevel below, is taken once all of that is done. Taken
+        // inside it, a clean attempt started out marked as cheated. The order
+        // was right before only by which file came first.
+        (void)self.setHookPriorityPre("PlayLayer::resetLevel", Priority::First - 2);
         gucci::mcponly::keep(self);  // stays in an MCP-only test launch (core/mcp_only.hpp)
     }
 

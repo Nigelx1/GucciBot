@@ -299,6 +299,70 @@ namespace gucci {
                 *m_advancedRandom[i].m_randomState = state.m_advRandStates[i];
     }
 
+    // GucciBot (2026-12-22): both players leave a respawn as the checkpoint
+    // saved them. In a tester's recording (level 154083042, a dual) they came
+    // back sharing ONE gamemode, the one of the last portal behind the
+    // checkpoint: two cubes just before the ship and UFO portals, two UFOs just
+    // past them. Neither GD nor GucciBot picks a gamemode that way, but a mod
+    // that works one out for a start position does. The order of GB7PlayLayer's
+    // reset hook lets such a mod see the checkpoint and leave the players
+    // alone; if one changes them anyway, that is undone here, and logged.
+    bool GucciPracticeFix::keepRestoredModes(SavedCheckpointState& state) {
+        auto* pl = PlayLayer::get();
+        if (!pl || !state.m_checkpoint)
+            return false;
+
+        static constexpr std::array<char const*, 8> kModes{"cube", "ship",  "UFO",    "ball",
+                                                           "wave", "robot", "spider", "swing"};
+        auto const modeOf = [](auto const& p) {
+            return p.m_isShip     ? 1
+                   : p.m_isBird   ? 2
+                   : p.m_isBall   ? 3
+                   : p.m_isDart   ? 4
+                   : p.m_isRobot  ? 5
+                   : p.m_isSpider ? 6
+                   : p.m_isSwing  ? 7
+                                  : 0;
+        };
+        auto const changed = [&](PlayerObject const* p, SavedPlayerCheckpoint const& s) {
+            return p && (modeOf(*p) != modeOf(s) || p->m_isUpsideDown != s.m_isUpsideDown ||
+                         p->m_vehicleSize != s.m_vehicleSize || p->m_playerSpeed != s.m_playerSpeed);
+        };
+        bool const p1 = changed(pl->m_player1, state.m_player1);
+        bool const p2 = state.m_gameState.m_isDualMode && changed(pl->m_player2, state.m_player2);
+        if (!p1 && !p2)
+            return false;
+
+        auto const words = [&](auto const& p) {
+            return fmt::format("{}{}, size {:.2f}, speed {:.2f}", kModes[modeOf(p)],
+                               p.m_isUpsideDown ? " upside down" : "", p.m_vehicleSize, p.m_playerSpeed);
+        };
+        // Calculate and the pathfinders restore thousands of times.
+        static int s_logged = 0;
+        bool const say = s_logged < 50;
+        auto const putBack = [&](int which, PlayerObject* p, SavedPlayerCheckpoint const& s,
+                                 PlayerCheckpoint* saved) {
+            if (say)
+                log::warn("[GucciBot] Respawn at frame {}: something outside GucciBot changed "
+                          "player {} to {}; back to the checkpoint's {}",
+                          state.m_frameOffset, which, words(*p), words(s));
+            // GD's own restore, for the icon and all else that goes with a
+            // gamemode. For a cube it turns no other gamemode off: GD's reset
+            // has done that by the time it runs.
+            if (modeOf(s) == 0)
+                p->switchedToMode(GameObjectType::CubePortal);
+            if (saved)
+                p->loadFromCheckpoint(saved);
+        };
+        if (p1)
+            putBack(1, pl->m_player1, state.m_player1, state.m_checkpoint->m_player1Checkpoint);
+        if (p2)
+            putBack(2, pl->m_player2, state.m_player2, state.m_checkpoint->m_player2Checkpoint);
+        s_logged++;
+        applyCheckpoint(state);
+        return true;
+    }
+
     void GucciPracticeFix::dropLastStoredFrame() {
         if (m_storedFrames.empty())
             return;
