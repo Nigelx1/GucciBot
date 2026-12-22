@@ -1,6 +1,6 @@
 #pragma once
 
-// Safe mode's GD 2.2091 half (Geode 6, Windows). 2.209 added systems 2.2081
+// Safe mode's GD 2.2091 half (Geode 6). 2.209 added systems 2.2081
 // doesn't have: death tracking and its upload, playtime, platformer saves,
 // platformer leaderboard times with an input recording, GD's own speed slider
 // and keys, and GD's own Ignore Damage. hacks/safemode_2209.cpp keeps each one
@@ -17,12 +17,19 @@
 //     doesn't (Nigel, 2026-11-19; until then the whole visit stayed held).
 // None of it is in the GD 2.2081 file: everything here is behind
 // GB_SAFETY_2209, which is 0 there.
+//
+// GucciBot (2026-12-22): macOS and Android too. The guards are the same on
+// every platform, and they hold where GucciBot knows GD's own file: each raw
+// field is used only once GD's code around it was found where it should be.
+// The Mac's and Android's files haven't been read yet (core/gd_safety_sites.hpp).
+// Until they are, what needs such a check stays off there and every run counts
+// as a cheat; the log and Settings > Diagnostics say so.
 
 #include "core/geode_compat.hpp"  // GB_GEODE6
 
 #include <Geode/Geode.hpp>
 
-#if GB_GEODE6 && defined(GEODE_IS_WINDOWS)
+#if GB_GEODE6 && (defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_MACOS) || defined(GEODE_IS_ANDROID))
 #define GB_SAFETY_2209 1
 #else
 #define GB_SAFETY_2209 0
@@ -48,7 +55,7 @@ namespace gucci::safemode {
     bool gdIgnoreDamageOn();
     void gdIgnoreDamageOff();
 
-    // GD's no-progress flag (PlayLayer +0x39fa, "Used Speed Change") raised
+    // GD's no-progress flag (kPlSpeedChanged, "Used Speed Change") raised
     // while one of these is alive, and m_isTestMode with it when asked: GD's
     // own death tracker, playtime and progress then skip (Silicate 1.1.2's
     // NoProgress). Nothing happens if `on` is false or the byte check failed.
