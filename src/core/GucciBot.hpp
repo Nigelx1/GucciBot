@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-aj (Calculate no longer changes what a level's Advanced Random triggers pick on later attempts, so a macro through one keeps working)"
+    "2026-12-22-ak (A macro loaded or played in the middle of an attempt uses its own random numbers from there on, so it no longer breaks on that attempt)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
@@ -333,6 +333,12 @@ namespace gucci {
         std::string m_madeOnGd;
         std::string m_madeWithGb;
         void stampMadeHere();
+        // This attempt's random numbers aren't the loaded macro's: it began
+        // in Off, which draws fresh ones, or the macro was loaded after it
+        // began. Playback starting in it puts the macro's in
+        // (seedRunningAttempt, from setMode).
+        bool m_seedsNotMacros = false;
+        void seedRunningAttempt();
         // GucciBot (2026-11-24, 2.0.1): something was recorded into the macro
         // in memory, or a pathfinder made it (both stampMadeHere), since it
         // was last loaded or saved to its own file (m_savedFrom).

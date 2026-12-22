@@ -1536,6 +1536,31 @@ namespace gucci {
             m_madeWithGb = MOD_VERSION;
     }
 
+    // GucciBot (2026-12-22): a level opened in Off, then a macro loaded or
+    // Mode set to Play during its first attempt. That attempt kept the random
+    // numbers Off had drawn for it, so its Advanced Random triggers, random
+    // teleports and shake went their own way, and the macro broke there; from
+    // the next reset on it played. They are the macro's from here on, as a
+    // playback reset sets them (updateRandomSeedOnReset, hook_playlayer.cpp).
+    // What a trigger already did before this can't be taken back.
+    void GucciReplaySystem::seedRunningAttempt() {
+        m_seedsNotMacros = false;
+        auto* pl = PlayLayer::get();
+        if (!pl)
+            return;
+        m_startingSeedThisAttempt = m_startingSeed;
+        m_shakeRandomState = m_startingSeed & 0x7FFF;
+        m_teleportRandomState = m_startingSeed & 0x7FFF;
+        GucciEngine::get()->practiceFix.reseedAdvancedRandom(m_startingSeed);
+        uint64_t v = m_startingSeed;
+        for (auto& x : pl->m_varianceValues) {
+            x = (float)(v & 0xFFFF) / 32768.0 - 1.0;
+            v = 214013 * v + 2531011;
+        }
+        log::info("[GucciBot] Playback began at frame {} of a running attempt: the macro's seed {} is in use from here",
+                  GucciEngine::get()->updater.getFrame(), m_startingSeed);
+    }
+
     std::string GucciReplaySystem::gdVersionWarning() const {
         return gucci::gdVersionWarning(m_madeOnGd, currentGdVersion());
     }
@@ -1603,6 +1628,7 @@ namespace gucci {
             m_recordedFromStartPos = f.header.fromStartPos();
             m_madeOnGd = f.header.gdVersion;
             m_madeWithGb = f.header.gbVersion;
+            m_seedsNotMacros = true;  // an attempt already running drew its own
             if (auto const warn = gdVersionWarning(); !warn.empty()) {
                 // Never a reason not to play it: a note on the Macro card
                 // (gdVersionWarning) and this one notification per load.
@@ -1704,6 +1730,8 @@ namespace gucci {
             if (prev != Mode::Playing)
                 userTpsSaved = updater.m_tps;
             replay.m_inputIndex = 0;
+            if (replay.m_seedsNotMacros && !fwAnalyzing)
+                replay.seedRunningAttempt();
             // Diagnostic for the "calculated correctly, failed on playback" bug
             // -- confirms what's actually in the atom the instant playback
             // starts, before blaming timing/consumption logic further.
@@ -1822,6 +1850,7 @@ namespace gucci {
         forgetMacroWindows();
         rs.m_recordedFromStartPos = pl->m_startPosObject != nullptr;
         rs.stampMadeHere();
+        rs.m_seedsNotMacros = false;  // the macro takes this attempt's, below
         // The Macro card's note was the dropped file's ("Recorded from a
         // start position"), not this recording's.
         startPosWarning.clear();

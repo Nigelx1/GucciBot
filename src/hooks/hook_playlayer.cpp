@@ -843,8 +843,10 @@ class $modify(GB7PlayLayer, PlayLayer) {
             rs.m_shakeRandomState = rs.m_startingSeedThisAttempt & 0x7FFF;
             rs.m_teleportRandomState = rs.m_startingSeedThisAttempt & 0x7FFF;
             gb->practiceFix.reseedAdvancedRandom(rs.m_startingSeedThisAttempt);
+            rs.m_seedsNotMacros = true;  // playback starting in this attempt puts the macro's in
             return;
         }
+        rs.m_seedsNotMacros = false;
 
         if (!gb->updater.m_expectsDeath)
             rs.m_startingSeedThisAttempt = rs.m_startingSeed;
