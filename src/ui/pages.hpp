@@ -15,6 +15,9 @@ namespace gucci::ui::pages {
 
     // Sidebar pages
     void themes();       // pages/themes.cpp: theme picker + custom theme editor
+    // ... as if its Import from file had brought this file back (UTF-8 path;
+    // Assistant Access's theme_import_file, test launches only)
+    void themesImportFile(const std::string& path);
     void clickSounds();  // pages/clicksounds.cpp
     void editor();       // pages/editor.cpp: Frame Editor (timeline of the loaded macro's inputs)
     bool editorKeysLive();  // ... its shortcuts were listening at its last draw (Assistant Access: gucci_layout)

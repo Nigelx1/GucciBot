@@ -22,6 +22,7 @@
 #include "hooks/gd_checkpoints.hpp"
 #include "trainers/click_indicators.hpp"
 #include "trainers/trainer_core.hpp"
+#include "ui/pages.hpp"
 #include "ui/ui.hpp"
 #if !GB_NATIVE_ENGINE
 #include "core/portable_tps.hpp"
@@ -674,6 +675,19 @@ namespace gucci::testset {
                                      throw ToolError("safety2209_probe: " + why);
                              }});
 #endif
+                // Themes: Import from file with this file, as if the picker
+                // had brought it back (a test can't use the system's dialog).
+                // It opens in the theme editor at the Themes page's next draw.
+                v.push_back({"theme_import_file", "text", Store::Memory, [] { return matjson::Value(""); },
+                             [](matjson::Value const& val, bool restoring) {
+                                 if (restoring)
+                                     return;
+                                 if (!safemode::testLaunch())
+                                     throw ToolError("theme_import_file: only in a test launch (GUCCIBOT_FORCE_SAFE_MODE)");
+                                 if (!val.isString() || val.asString().unwrap().empty())
+                                     throw ToolError("theme_import_file: give a file's full path");
+                                 gucci::ui::pages::themesImportFile(val.asString().unwrap());
+                             }});
                 // Sound: this launch's switches.
                 v.push_back({"bigbrrr", "bool", Store::Memory,
                              [] { return matjson::Value(BigBrrrManager::get()->enabled); },

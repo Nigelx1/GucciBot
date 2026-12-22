@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -83,6 +85,7 @@ namespace gucci::ui::pages {
             th::TrackChange track;      // what Save does to the theme's own track
             std::string trackNote;      // why the last picked file wasn't taken
             std::string error;          // why the last Save failed
+            std::string note;           // an imported theme: what was changed or left out
             int startFrom = 0;          // new themes: whose look the draft was seeded from
         };
         Editor s_editor;
@@ -189,20 +192,8 @@ namespace gucci::ui::pages {
         // A new theme's name and extension: the first "Custom", "Custom 2", ...
         // and ".custom", ".custom2", ... nobody has taken.
         void freshIdentity(Theme& t) {
-            for (int n = 1; n < 1000; ++n) {
-                std::string const name = n == 1 ? std::string("Custom") : fmt::format("Custom {}", n);
-                if (th::nameProblem(name).empty()) {
-                    t.name = name;
-                    break;
-                }
-            }
-            for (int n = 1; n < 1000; ++n) {
-                std::string const ext = n == 1 ? std::string(".custom") : fmt::format(".custom{}", n);
-                if (th::extensionProblem(ext).empty()) {
-                    t.extension = ext;
-                    break;
-                }
-            }
+            t.name = th::freeName("Custom");
+            t.extension = th::freeExtension(".custom");
             t.title = t.name;
         }
 
@@ -247,6 +238,108 @@ namespace gucci::ui::pages {
                 freshIdentity(s_editor.draft);
             }
             s_editor.extensionText = s_editor.draft.extension;
+        }
+
+        // ------------------------------------------------------------ shared themes
+        //
+        // Import from file and Paste (DenisGMD's ask, 2026-12-18): a theme
+        // someone shared opens in the editor as a new one, worn by the menu.
+        // Save keeps it, Cancel drops it; the folder isn't touched before that.
+
+        // `from`: the file it came in, or empty for pasted text.
+        void openShared(std::string_view text, const fs::path& from) {
+            th::SharedTheme shared = th::readShared(text, from);
+            if (!shared.problem.empty()) {
+                s_notice = {fmt::format("{} {}", from.empty() ? std::string("The clipboard") : fileName(from),
+                                        shared.problem),
+                            Tone::Bad};
+                return;
+            }
+            s_notice = {};
+            openEditor(nullptr);
+            Editor& ed = s_editor;
+            ed.draft = std::move(shared.theme);
+            ed.extensionText = ed.draft.extension;
+            ed.note = shared.renamed;
+            if (shared.hadTrack)
+                ed.note += fmt::format("{}Its own track isn't in what you imported: add the .mp3 below.",
+                                       ed.note.empty() ? "" : " ");
+        }
+
+        // The file, by the track picker's rules above.
+        struct PickedTheme {
+            bool ready = false;
+            std::optional<fs::path> path;  // nullopt: the dialog was cancelled
+            std::string error;
+        };
+        PickedTheme s_pickedTheme;
+        bool s_themePicking = false;
+
+        arc::Future<int> pickThemeTask() {
+            gfile::FilePickOptions options;
+            // Discord sends a text too long for a message as message.txt.
+            options.filters.push_back({"Theme", {"*.json", "*.txt"}});
+            gfile::PickResult result = co_await gfile::pick(gfile::PickMode::OpenFile, std::move(options));
+            PickedTheme got;
+            got.ready = true;
+            if (result.isOk())
+                got.path = gucci::stdPath(std::move(result).unwrap());
+            else
+                got.error = std::move(result).unwrapErr();
+            geode::queueInMainThread([got = std::move(got)]() mutable {
+                s_pickedTheme = std::move(got);
+                s_themePicking = false;
+            });
+            co_return 0;
+        }
+
+        void pickTheme() {
+            if (s_themePicking)
+                return;
+            s_themePicking = true;
+            // The handle is a temporary: dropping it detaches the task.
+            (void)geode::async::runtime().spawn(pickThemeTask());
+        }
+
+        // A file the picker brought back.
+        void takePickedTheme() {
+            if (!s_pickedTheme.ready)
+                return;
+            PickedTheme got = std::move(s_pickedTheme);
+            s_pickedTheme = PickedTheme{};
+            // Another theme was opened while the picker was up: that one stays.
+            if (s_editor.open)
+                return;
+            if (!got.error.empty()) {
+#if defined(GEODE_IS_ANDROID)
+                // Android's picker says the same when it was only cancelled
+                // (pages/calculate.cpp, takePickedSettings).
+                s_notice = {fmt::format("No file came back from the picker ({}). If you chose one, open it in another "
+                                        "app, copy all of its text, and press Paste.",
+                                        got.error),
+                            Tone::Bad};
+#else
+                s_notice = {fmt::format("The file picker failed: {}. Paste reads the same text from the clipboard.",
+                                        got.error),
+                            Tone::Bad};
+#endif
+                return;
+            }
+            if (!got.path)
+                return;
+            std::error_code ec;
+            auto const size = fs::file_size(*got.path, ec);
+            if (!ec && size > (1u << 20)) {
+                s_notice = {fmt::format("{} is far too big to be a theme.", fileName(*got.path)), Tone::Bad};
+                return;
+            }
+            std::ifstream f(*got.path, std::ios::binary);
+            if (ec || !f.is_open()) {
+                s_notice = {fmt::format("Couldn't open {}.", fileName(*got.path)), Tone::Bad};
+                return;
+            }
+            std::string const text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            openShared(text, got.path->filename());
         }
 
         void closeEditor() {
@@ -326,6 +419,10 @@ namespace gucci::ui::pages {
                 if (!ed.error.empty()) {
                     kit::Gap(0.25f);
                     kit::Note(ed.error.c_str(), Tone::Bad);
+                }
+                if (!ed.note.empty()) {
+                    kit::Gap(0.25f);
+                    kit::Note(ed.note.c_str(), Tone::Muted);
                 }
                 kit::EndCard();
             }
@@ -614,7 +711,9 @@ namespace gucci::ui::pages {
             int useBuiltin = -1;
             std::string useCustom;
             std::string editCustom;
+            std::string copyCustom;
             bool startNew = false;
+            bool paste = false;
 
             kit::BeginCard("Built-in themes", "Click one to use it. A theme also sets the file extension your macros save with.");
             {
@@ -642,11 +741,12 @@ namespace gucci::ui::pages {
             {
                 ImGuiStyle const& style = ImGui::GetStyle();
                 float const editWidth = ImGui::CalcTextSize("Edit").x + style.FramePadding.x * 2.f;
+                float const copyWidth = ImGui::CalcTextSize("Copy").x + style.FramePadding.x * 2.f;
                 float const deleteWidth = ImGui::CalcTextSize("Delete").x + style.FramePadding.x * 2.f;
                 for (Theme const& t : customs) {
                     ImGui::PushID(t.name.c_str());
-                    float const width =
-                        std::max(120.f, kit::Avail() - editWidth - deleteWidth - style.ItemSpacing.x * 2.f);
+                    float const width = std::max(
+                        120.f, kit::Avail() - editWidth - copyWidth - deleteWidth - style.ItemSpacing.x * 3.f);
                     float const top = ImGui::GetCursorPosY();
                     if (tile(t, activeId == kCustomThemeId && t.name == activeCustom, width))
                         useCustom = t.name;
@@ -655,6 +755,10 @@ namespace gucci::ui::pages {
                     ImGui::SetCursorPosY(buttonY);
                     if (kit::Button("Edit"))
                         editCustom = t.name;
+                    ImGui::SameLine();
+                    ImGui::SetCursorPosY(buttonY);
+                    if (kit::Button("Copy", Tone::Muted))
+                        copyCustom = t.name;
                     ImGui::SameLine();
                     ImGui::SetCursorPosY(buttonY);
                     if (kit::Button("Delete", Tone::Muted)) {
@@ -668,6 +772,13 @@ namespace gucci::ui::pages {
             if (kit::Button("New custom theme", Tone::Accent))
                 startNew = true;
             ImGui::SameLine();
+            ImGui::BeginDisabled(s_themePicking);
+            if (kit::Button(s_themePicking ? "Choosing..." : "Import from file"))
+                pickTheme();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (kit::Button("Paste"))
+                paste = true;
             if (kit::Button("Open folder")) {
                 std::error_code ec;
                 fs::create_directories(th::customThemesDir(), ec);
@@ -676,6 +787,8 @@ namespace gucci::ui::pages {
             ImGui::SameLine();
             if (kit::Button("Reload"))
                 th::loadCustoms();
+            kit::Hint("Import and Paste open a theme someone shared, so you see it before you save it. Copy puts one "
+                      "of yours on the clipboard as text.");
             if (!s_notice.text.empty()) {
                 kit::Gap(0.25f);
                 kit::Note(s_notice.text.c_str(), s_notice.tone);
@@ -707,6 +820,15 @@ namespace gucci::ui::pages {
             } else if (startNew) {
                 s_notice = {};
                 openEditor(nullptr);
+            } else if (paste) {
+                openShared(geode::utils::clipboard::read(), {});
+            } else if (const Theme* t = copyCustom.empty() ? nullptr : th::findCustom(copyCustom)) {
+                if (geode::utils::clipboard::write(th::shareText(*t)))
+                    s_notice = {fmt::format("Copied {} as text.{}", t->name,
+                                            t->hasTrack ? " Its own track isn't in it: send the .mp3 along." : ""),
+                                Tone::Good};
+                else
+                    s_notice = {"Couldn't write to the clipboard.", Tone::Bad};
             }
         }
 
@@ -744,8 +866,15 @@ namespace gucci::ui::pages {
 
     } // namespace
 
+    void themesImportFile(const std::string& path) {
+        s_pickedTheme = PickedTheme{true, fs::path(std::u8string(path.begin(), path.end())), {}};
+    }
+
     void themes() {
         takePicked();
+        // Not in the search's hidden pass over the page: it opens the editor.
+        if (!search::indexing())
+            takePickedTheme();
         if (s_editor.open)
             drawEditor();
         else

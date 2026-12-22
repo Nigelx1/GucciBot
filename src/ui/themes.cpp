@@ -729,6 +729,32 @@ namespace gucci::ui::themes {
         return {};
     }
 
+    std::string freeName(std::string_view want) {
+        std::string const name = trimmed(want);
+        if (name.empty() || nameProblem(name).empty())
+            return name;
+        for (int n = 2; n < 1000; ++n) {
+            std::string const next = fmt::format("{} {}", name, n);
+            if (nameProblem(next).empty())
+                return next;
+        }
+        return name;
+    }
+
+    std::string freeExtension(std::string_view want) {
+        std::string const ext = sanitizeExtension(want);
+        if (ext.empty() || extensionProblem(ext).empty())
+            return ext;
+        for (int n = 2; n < 1000; ++n) {
+            // The number goes inside the characters an extension may have.
+            std::string const number = fmt::format("{}", n);
+            std::string const next = "." + bare(ext).substr(0, kMaxExtension - number.size()) + number;
+            if (extensionProblem(next).empty())
+                return next;
+        }
+        return ext;
+    }
+
     std::filesystem::path customTrackPath(std::string_view extension) {
         return customThemesDir() / (bare(extension) + "_brrr.mp3");
     }
@@ -830,6 +856,60 @@ namespace gucci::ui::themes {
         if (wasActive)
             setActive(0);
         return {};
+    }
+
+    SharedTheme readShared(std::string_view text, const fs::path& from) {
+        SharedTheme out;
+        // Only the JSON itself: text copied from a chat can have words or ```
+        // around it, and a file a byte-order mark in front.
+        size_t const first = text.find('{');
+        size_t const last = text.rfind('}');
+        if (first == std::string_view::npos) {
+            out.problem = "has no theme in it.";
+            return out;
+        }
+        bool const closed = last != std::string_view::npos && last > first;
+        // Someone else's text: checked before matjson reads it (json_parse.hpp).
+        auto const parsed = gucci::jsonguard::parse(text.substr(first, closed ? last - first + 1 : std::string_view::npos));
+        if (!parsed) {
+            out.problem = "can't be read: it's cut short or damaged.";
+            return out;
+        }
+        matjson::Value const& v = parsed.unwrap();
+        // Its colors make it a theme. Every theme file has them, and none of
+        // the mod's other files do (Calculate settings, bands, presets).
+        bool const hasColors = v.isObject() && std::any_of(std::begin(kColourKeys), std::end(kColourKeys),
+                                                           [&](ColourKey const& k) { return v[k.key].isArray(); });
+        if (!hasColors) {
+            out.problem = "has no theme in it.";
+            return out;
+        }
+
+        Theme t = starterCustom();
+        fs::path const fallback = "custom.json";
+        // False: neither the text nor the file's name has a letter an
+        // extension can use.
+        if (!fromJson(v, from.empty() ? fallback : from, t))
+            (void)fromJson(v, fallback, t);
+        t.file.clear();
+        t.hasTrack = false;
+        std::string const name = freeName(t.name);
+        std::string const ext = freeExtension(t.extension);
+        if (name != t.name)
+            out.renamed = fmt::format("The name {} is taken, so this one is {}.", t.name, name);
+        if (ext != t.extension)
+            out.renamed += fmt::format("{}{} is taken, so macros save as {}.", out.renamed.empty() ? "" : " ",
+                                       t.extension, ext);
+        t.name = name;
+        t.title = name;
+        t.extension = ext;
+        out.hadTrack = v["hasAudio"].asBool().unwrapOr(false);
+        out.theme = std::move(t);
+        return out;
+    }
+
+    std::string shareText(const Theme& theme) {
+        return toJson(theme).dump(matjson::NO_INDENTATION);
     }
 
     ThemeAudio audio(const Theme& theme) {

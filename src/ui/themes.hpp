@@ -102,6 +102,11 @@ namespace gucci::ui::themes {
     std::string sanitizeExtension(std::string_view raw);
     std::string extensionProblem(std::string_view extension, std::string_view self = {});
     std::string nameProblem(std::string_view name, std::string_view self = {});
+    // `want`, or the first of "want 2", "want 3", ... (".want2", ".want3", ...)
+    // that no theme has yet. `want` as it is when a number can't fix it (a name
+    // that is too long): the editor says what's wrong with it.
+    std::string freeName(std::string_view want);
+    std::string freeExtension(std::string_view want);
 
     // Where a custom theme with this extension keeps its own track.
     std::filesystem::path customTrackPath(std::string_view extension);
@@ -123,6 +128,20 @@ namespace gucci::ui::themes {
     // Delete a custom theme and its track. If it was active, GucciBot becomes
     // active (the caller saves settings). Returns "" or what went wrong.
     std::string deleteCustom(std::string_view name);
+
+    // A theme someone shared (DenisGMD's ask, 2026-12-18): the text of a
+    // theme's file, read for the editor. Nothing is saved here. `from` is the
+    // file it came in, whose name stands in for a name or extension the text
+    // doesn't have; empty for pasted text.
+    struct SharedTheme {
+        std::string problem;  // why it can't be used, to follow the file's name; empty when it can
+        Theme theme;          // with its own name and extension, or the next free ones
+        std::string renamed;  // which of the two were taken, for the player; empty when neither
+        bool hadTrack = false;  // it had a track of its own, which isn't in the text
+    };
+    SharedTheme readShared(std::string_view text, const std::filesystem::path& from = {});
+    // The same text, to share a custom theme.
+    std::string shareText(const Theme& theme);
 
     // The BIG BRRRR drop a theme plays. `file` is a resource file name for a
     // built-in (and for a custom theme without a track: GucciBot's own, at its

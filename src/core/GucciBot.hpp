@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-b (Renders: the background no longer vanishes with a quarter of the picture turning white. Drawing the video now puts back every graphics setting the game believes is still on)"
+    "2026-12-22-c (Themes: Import from file and Paste open a theme someone shared, so you see it before you save it. Copy puts one of yours on the clipboard as text)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
