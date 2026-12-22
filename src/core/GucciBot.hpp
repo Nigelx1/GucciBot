@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-l (Cleanup: the build no longer downloads a macro library that nothing used)"
+    "2026-12-22-m (Macro page and Compact Mode: a grayed Save now says what it needs: a recording, a name, or both)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

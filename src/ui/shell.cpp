@@ -757,6 +757,32 @@ namespace gucci::ui {
             kit::Note(g_saveNote.c_str(), g_saveNoteOk ? Tone::Good : Tone::Warn);
         }
 
+        // GucciBot (2026-12-21): what a grayed Save is missing, or nullptr when
+        // it can be pressed. A player found Save grayed after a run with no reason
+        // anywhere: the recording was empty. Each fits on one line in Compact
+        // Mode.
+        char const* saveNeeds() {
+            auto* gb = GucciEngine::get();
+            bool const named = !gb->replayName.empty();
+            if (gb->replay.m_actionAtom.empty())
+                return named ? "Nothing recorded to save yet." : "Save needs a recording and a name.";
+            return named ? nullptr : "Save needs a name. Type one above.";
+        }
+
+        // It, under each Save button, as text: a phone has no hover. While
+        // recording the line keeps its place when there's nothing to say.
+        // Otherwise the first click recorded would pull everything below it up
+        // a line, and in Compact Mode that puts Full menu where the finger is
+        // tapping > (the step buttons are right above it).
+        void saveNeedsRow(char const* needs) {
+            if (needs) {
+                kit::Hint(needs);
+            } else if (GucciEngine::get()->isRecording()) {
+                UseFont f(Font::Small);
+                ImGui::Dummy(ImVec2(0.f, ImGui::GetTextLineHeight()));
+            }
+        }
+
         // A Geode notification is one line of text, and Calculate's longer
         // ones ran off both sides of the screen (2026-11-01, 1850 px wide).
         // This one breaks into lines that fit 90% of the screen's width,
@@ -1908,8 +1934,8 @@ namespace gucci::ui {
             kit::RowEnd();
 
             kit::RowBegin("File", nullptr);
-            bool const canSave = !actions.empty() && !gb->replayName.empty();
-            ImGui::BeginDisabled(!canSave);
+            char const* const needs = saveNeeds();
+            ImGui::BeginDisabled(needs != nullptr);
             if (kit::Button("Save", Tone::Accent))
                 saveLoadedMacro();
             ImGui::EndDisabled();
@@ -1921,6 +1947,7 @@ namespace gucci::ui {
                 startCalculate();
             ImGui::EndDisabled();
             kit::RowEnd();
+            saveNeedsRow(needs);
             // What Calculate needs, said plainly (11-16 test pass: Off said
             // only "Switch to playback mode first." after the press).
             bool const calcReady = canCalc && gb->isPlaying();
@@ -4637,8 +4664,8 @@ namespace gucci::ui {
                 ImGui::EndDisabled();
                 kit::InputText("name", &gb->replayName, "macro name");
                 float const half = (kit::Avail() - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-                bool const canSave = !gb->replay.m_actionAtom.empty() && !gb->replayName.empty();
-                ImGui::BeginDisabled(!canSave);
+                char const* const needs = saveNeeds();
+                ImGui::BeginDisabled(needs != nullptr);
                 if (kit::Button("Save", Tone::Accent, half))
                     saveLoadedMacro();
                 ImGui::EndDisabled();
@@ -4648,6 +4675,7 @@ namespace gucci::ui {
                 if (kit::Button("Calculate", Tone::Plain, -1.f))
                     startCalculate();
                 ImGui::EndDisabled();
+                saveNeedsRow(needs);
                 saveNoteRow();
                 // Nigel (2026-11-12): Compact Mode's quick controls, in his
                 // order: tick rate, speed, hitboxes, Show Trajectory, then the
