@@ -1,5 +1,5 @@
 @echo off
-REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, the holds a pause ends, Compact Mode's tab hotkeys, and the Frame Editor's rules.
+REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, the holds a pause ends, Compact Mode's tab hotkeys, macro names in any language, and the Frame Editor's rules.
 
 setlocal
 REM Always this folder's own files. Started from another folder, this used to compile and test that
@@ -193,6 +193,13 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_keychord_tests.cpp /Fe:build\run_keychord_tests.exe /Fo:build\ || exit /b 1
 
 build\run_keychord_tests.exe || exit /b 1
+
+REM Macro names in any language (src/tools/path_text.hpp and macro_names): a path as UTF-8 and back, the names an
+REM older version garbled, and their one-time rename: a name that's taken, a game that closes halfway, a file in use.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_macronames_tests.cpp src\tools\macro_names.cpp /Fe:build\run_macronames_tests.exe /Fo:build\ || exit /b 1
+
+build\run_macronames_tests.exe || exit /b 1
 
 REM Frame Editor rules (src/tools/edit_core, ported from Absense's macro editor).
 cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^

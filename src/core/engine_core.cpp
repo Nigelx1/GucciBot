@@ -1,6 +1,6 @@
 #include "core/gd_addresses.hpp"
 #include "core/GucciBot.hpp"
-#include "core/geode_compat.hpp" // gucci::pathToString
+#include "core/geode_compat.hpp" // gucci::pathToString, pathFromUtf8
 #include "hacks/legit.hpp"
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/ac/fw_file.hpp"
@@ -18,6 +18,7 @@
 #include "hacks/hud.hpp"
 #include "mcp/test_settings.hpp"
 #include "tools/macro_convert.hpp"
+#include "tools/macro_names.hpp"
 #include "tools/save_target.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/selfcheck.hpp"
@@ -750,18 +751,18 @@ namespace gucci {
         {
             std::error_code ec;
             if (!m_loadedPath.empty() && m_loadedPath.parent_path() == dir &&
-                m_loadedPath.stem().string() == gb->replayName && fs::exists(m_loadedPath, ec))
+                pathToString(m_loadedPath.stem()) == gb->replayName && fs::exists(m_loadedPath, ec))
                 return m_loadedPath;
         }
         for (auto& ext : ui::knownMacroExtensions()) {
             std::error_code ec;
-            auto candidate = dir / (gb->replayName + ext);
+            auto candidate = dir / pathFromUtf8(gb->replayName + ext);
             if (fs::exists(candidate, ec))
                 return candidate;
         }
         // Not saved yet: the name the menu's Save uses (the theme's
         // extension), so an autosave and the sidecars don't end up as .brrr.
-        return dir / (gb->replayName + ui::macroExtension());
+        return dir / pathFromUtf8(gb->replayName + ui::macroExtension());
     }
 
     static fs::path sidecarPath(const fs::path& macroPath, const char* ext);
@@ -770,7 +771,7 @@ namespace gucci {
         if (m_savedFrom.empty() || level == m_savedFromLevel)
             return;
         log::info("[GucciBot] Recording on \"{}\", not \"{}\": a new macro, not {}",
-                  level, m_savedFromLevel, m_savedFrom.filename().string());
+                  level, m_savedFromLevel, pathToString(m_savedFrom.filename()));
         m_savedFrom.clear();
     }
 
@@ -826,8 +827,10 @@ namespace gucci {
         auto dir = macroPath.parent_path() / "sidecars";
         std::error_code ec;
         fs::create_directories(dir, ec);
-        auto newPath = dir / (macroPath.filename().string() + ext);
-        auto oldPath = fs::path(macroPath.string() + ext);
+        auto newPath = dir / macroPath.filename();
+        newPath += ext;
+        auto oldPath = macroPath;
+        oldPath += ext;
         if (!fs::exists(newPath, ec) && fs::exists(oldPath, ec)) {
             fs::rename(oldPath, newPath, ec);
             if (ec) {
@@ -1208,9 +1211,9 @@ namespace gucci {
         if (!trainerMacro.loaded)
             return false;
         // The extension is what follows the name ("a.b" + ".brrr" is ".brrr").
-        std::string const file = found.filename().string();
+        std::string const file = pathToString(found.filename());
         trainerMacroName = stem;
-        trainerMacroExt = file.size() > stem.size() ? file.substr(stem.size()) : found.extension().string();
+        trainerMacroExt = file.size() > stem.size() ? file.substr(stem.size()) : pathToString(found.extension());
         Mod::get()->setSavedValue("trainer_macro_name", stem);
         Mod::get()->setSavedValue("trainer_macro_ext", trainerMacroExt);
         log::info("[GucciBot] Trainer: loaded macro '{}{}'", stem, trainerMacroExt);
@@ -1291,7 +1294,7 @@ namespace gucci {
         if (acfw.running()) {
             if (acfw.saveResults(sc))
                 log::info("[GucciBot] frame windows: saved the running count alongside {}",
-                          macroPath.filename().string());
+                          pathToString(macroPath.filename()));
             return;
         }
         std::error_code ec;
@@ -1303,7 +1306,7 @@ namespace gucci {
         if (acfw.saveResults(sc))
             log::info("[GucciBot] frame windows: saved {} result(s) alongside {}",
                       acfw.results().size(),
-                      macroPath.filename().string());
+                      pathToString(macroPath.filename()));
     }
 
     static void loadAcResults(const fs::path& macroPath) {
@@ -1315,7 +1318,7 @@ namespace gucci {
         if (acfw.loadResults(sc))
             log::info("[GucciBot] frame windows: loaded {} result(s) alongside {}",
                       acfw.results().size(),
-                      macroPath.filename().string());
+                      pathToString(macroPath.filename()));
         else
             log::warn("[GucciBot] frame windows: {} couldn't be read (damaged, or not a windows file), so the "
                       "macro shows no windows",
@@ -1488,7 +1491,7 @@ namespace gucci {
 
         bool const written = f.saveToPath(path);
         if (!written) {
-            log::error("[GucciBot] Failed to save to {}", path.string());
+            log::error("[GucciBot] Failed to save to {}", pathToString(path));
         } else {
             if (!f.deaths.empty())
                 log::info("[GucciBot] Saved with {} intentional-death marker(s)", f.deaths.size());
@@ -1496,7 +1499,7 @@ namespace gucci {
             // loaded one now: Save writes the theme's extension, which may not
             // be the one loaded (zz.solar loaded, zz.juice saved), and the
             // autosaves, sidecars and highlighted row follow getCurrentPath.
-            if (path.parent_path() == gb->getReplayDir() && path.stem().string() == gb->replayName) {
+            if (path.parent_path() == gb->getReplayDir() && pathToString(path.stem()) == gb->replayName) {
                 m_loadedPath = path;
                 m_savedFrom = path;
                 m_savedFromLevel = hdr.levelName;
@@ -1559,7 +1562,7 @@ namespace gucci {
 
     void GucciReplaySystem::load(const fs::path& path) {
         if (!fs::exists(path)) {
-            log::error("[GucciBot] File not found: {}", path.string());
+            log::error("[GucciBot] File not found: {}", pathToString(path));
             return;
         }
 
@@ -1576,7 +1579,7 @@ namespace gucci {
         if (std::memcmp(magic, "GBR6", 4) == 0) {
             auto result = GBR6File::loadFromPath(path);
             if (!result) {
-                log::error("[GucciBot] Failed to load GBR6: {}", path.string());
+                log::error("[GucciBot] Failed to load GBR6: {}", pathToString(path));
                 return;
             }
             auto& f = *result;
@@ -1588,7 +1591,8 @@ namespace gucci {
             gb->updater.setTps(f.header.tps);
             m_initialTPS = f.header.tps;
             m_startingSeed = f.header.rngSeed;
-            m_replayName = f.header.name;
+            // As an older version may have written it (tools/macro_names.hpp).
+            m_replayName = macronames::fromSaved(f.header.name);
             gb->loadedMacroLevelName = f.header.levelName;
             // Shown on the Macro card: a macro recorded from a start position
             // only plays, and measures, from that one. Kept for a re-save.
@@ -1655,7 +1659,7 @@ namespace gucci {
 
         // Only GBR6 loads here. GucciBot 1.x's old .brrr and other bots'
         // macros are converted to GBR6 first (Saved macros, macro_convert).
-        log::error("[GucciBot] Unknown format: {}", path.string());
+        log::error("[GucciBot] Unknown format: {}", pathToString(path));
     }
 
     void GucciEngine::setMode(Mode m) {
@@ -1930,22 +1934,13 @@ namespace gucci {
             std::error_code typeEc;
             if (!it.is_regular_file(typeEc))
                 continue;
-            // Windows: path::string() throws std::system_error for a name the
-            // system code page can't spell (Japanese on an English Windows,
-            // any emoji). Left out of the list instead of crashing GD. Listing
-            // it under a UTF-8 name wouldn't load it: the list's names go back
-            // into paths as narrow strings (dir / (name + ext)).
-            std::string ext, stem, fileName;
-            try {
-                ext = it.path().extension().string();
-                stem = it.path().stem().string();
-                fileName = it.path().filename().string();
-            } catch (std::system_error const&) {
-                log::warn("[GucciBot] Macro list: skipped \"{}\": Windows can't spell its name in this system's code "
-                          "page. Rename it with plain letters to see it.",
-                          gucci::pathToString(it.path().filename()));
-                continue;
-            }
+            // GucciBot (2026-12-22): UTF-8, as every path made from the list's
+            // names is (tools/path_text.hpp). path::string() threw here for a
+            // name the system code page can't spell (Japanese on an English
+            // Windows, any emoji), and the list left that macro out.
+            std::string const ext = pathToString(it.path().extension());
+            std::string const stem = pathToString(it.path().stem());
+            std::string const fileName = pathToString(it.path().filename());
             bool isKnown = std::find(known.begin(), known.end(), ext) != known.end();
             // GucciBot 1.x saved .brrr too, in its old format: that one gets
             // converted, not listed.
@@ -2056,7 +2051,7 @@ namespace gucci {
             replayName = savetarget::nextFreeName(taken, [this](std::string const& n) {
                 return !findMacroFile(n).empty();
             });
-            path = getReplayDir() / (replayName + ui::macroExtension());
+            path = getReplayDir() / pathFromUtf8(replayName + ui::macroExtension());
             log::info("[GucciBot] Autosave: \"{}\" is another macro; saved as \"{}\"", taken, replayName);
             Notification::create(
                 fmt::format("Autosaved as \"{}\": there's already a macro called \"{}\".", replayName, taken),
@@ -2074,11 +2069,11 @@ namespace gucci {
         auto dir = getReplayDir();
         std::error_code ec;
         if (!ext.empty()) {
-            auto const exact = dir / (name + ext);
+            auto const exact = dir / pathFromUtf8(name + ext);
             return fs::exists(exact, ec) ? exact : fs::path();
         }
         for (auto const& ext : ui::knownMacroExtensions()) {
-            auto candidate = dir / (name + ext);
+            auto candidate = dir / pathFromUtf8(name + ext);
             if (fs::exists(candidate, ec))
                 return candidate;
         }
@@ -2102,24 +2097,29 @@ namespace gucci {
             return "The name is empty.";
         if (name.find_first_of("\\/:*?\"<>|") != std::string::npos)
             return "A name can't have any of \\ / : * ? \" < > |";
-        std::string const ext = toExt.empty() ? src.extension().string() : toExt;
+        std::string const srcExt = pathToString(src.extension());
+        std::string const ext = toExt.empty() ? srcExt : toExt;
         auto const lower = [](std::string s) {
             std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
             return s;
         };
-        // Only the case changing is the same file on Windows and macOS.
-        bool const sameName = lower(name) == lower(from);
-        if (name == from && ext == src.extension().string())
+        // Only the case changing is the same file on Windows and macOS. The
+        // folder is asked too: lower() knows plain letters only, and there an
+        // accented or a Cyrillic letter is the same as its capital as well.
+        std::error_code sameEc;
+        bool const sameName = lower(name) == lower(from) ||
+                              fs::equivalent(src, src.parent_path() / pathFromUtf8(name + srcExt), sameEc);
+        if (name == from && ext == srcExt)
             return "";
         if (!sameName && !findMacroFile(name).empty())
             return fmt::format("There's already a macro called \"{}\".", name);
-        auto const dst = src.parent_path() / (name + ext);
+        auto const dst = src.parent_path() / pathFromUtf8(name + ext);
         std::error_code ec;
         // A case change on Windows or macOS is the same file; anything else
         // already there (the same name under the extension it's converted to)
         // would be replaced by the rename.
         if (fs::exists(dst, ec) && !fs::equivalent(src, dst, ec))
-            return fmt::format("{} is already in the folder.", dst.filename().string());
+            return fmt::format("{} is already in the folder.", pathToString(dst.filename()));
         // The name field follows the rename only when this row is the loaded
         // file: with zz.juice loaded, renaming the zz.solar row leaves it be.
         std::error_code curEc;
@@ -2127,16 +2127,17 @@ namespace gucci {
         fs::rename(src, dst, ec);
         if (ec)
             return fmt::format("Couldn't rename it: {}", ec.message());
-        auto const oldPrefix = src.filename().string() + ".";
-        auto const newPrefix = dst.filename().string() + ".";
+        auto const oldPrefix = pathToString(src.filename()) + ".";
+        auto const newPrefix = pathToString(dst.filename()) + ".";
         auto const sidecars = src.parent_path() / "sidecars";
         std::vector<fs::path> moving;
         for (auto const& e : fs::directory_iterator(sidecars, ec))
-            if (e.path().filename().string().rfind(oldPrefix, 0) == 0)
+            if (pathToString(e.path().filename()).rfind(oldPrefix, 0) == 0)
                 moving.push_back(e.path());
         for (auto const& p : moving) {
             std::error_code ec2;
-            fs::rename(p, sidecars / (newPrefix + p.filename().string().substr(oldPrefix.size())), ec2);
+            auto const rest = pathToString(p.filename()).substr(oldPrefix.size());
+            fs::rename(p, sidecars / pathFromUtf8(newPrefix + rest), ec2);
         }
         if (wasCurrent)
             replayName = name;
@@ -2144,7 +2145,7 @@ namespace gucci {
             replay.m_loadedPath = dst;
         if (replay.m_savedFrom == src)
             replay.m_savedFrom = dst;
-        log::info("[GucciBot] macro {} -> {}", src.filename().string(), dst.filename().string());
+        log::info("[GucciBot] macro {} -> {}", pathToString(src.filename()), pathToString(dst.filename()));
         reloadMacroList();
         return "";
     }
@@ -2175,7 +2176,8 @@ namespace gucci {
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
                 .count();
         std::string err;
-        if (!macroops::save(m, next_to.parent_path() / (name + next_to.extension().string()), &err)) {
+        auto const dst = next_to.parent_path() / pathFromUtf8(name + pathToString(next_to.extension()));
+        if (!macroops::save(m, dst, &err)) {
             r.outcome.ok = false;
             r.outcome.message = err;
             return r;
@@ -3312,6 +3314,13 @@ namespace gucci {
 
         applyIntervalAutosave();
 
+        // GucciBot (2026-12-22): macros an older version saved under a
+        // garbled name get the right one, once, before the list is first read
+        // (tools/macro_names.hpp).
+        macronames::RepairOptions names;
+        names.log = [](std::string const& line) { log::info("[GucciBot] {}", line); };
+        macronames::repairOnce(getReplayDir(), getReplayDir().parent_path() / "macro_names.txt", names);
+
         reloadMacroList();
 
         // Another bot GucciBot can't run alongside is enabled -- see
@@ -3500,7 +3509,7 @@ namespace gucci {
         if (!ok && fs::exists(fwAcSidecarPath(path), ec)) {
             loadAcResults(path);
             log::info("[GucciBot] frame windows: the run didn't finish, kept the windows saved alongside {}",
-                      path.filename().string());
+                      pathToString(path.filename()));
             return true;
         }
         saveAcResults(path, false);
@@ -3548,7 +3557,7 @@ namespace gucci {
         if (acfw.saveResults(fwAcSidecarPath(path))) {
             s_stamp = acfw.runStamp();
             log::info("[GucciBot] frame windows: {} the running count alongside {}",
-                      closing ? "the game is closing, saved" : "saved", path.filename().string());
+                      closing ? "the game is closing, saved" : "saved", pathToString(path.filename()));
         }
     }
 

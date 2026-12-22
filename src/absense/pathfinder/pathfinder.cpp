@@ -68,7 +68,7 @@ static std::filesystem::path gucciMacroPath(PlayLayer* pl, const std::string& su
         if (base.empty()) base = "pathfinder";
     }
     nameOut = base + suffix;
-    return gb->getReplayDir() / (nameOut + gucci::ui::macroExtension());
+    return gb->getReplayDir() / gucci::pathFromUtf8(nameOut + gucci::ui::macroExtension());
 }
 
 namespace {
@@ -905,10 +905,10 @@ void AbsensePathfinder::saveFurthest() {
     // (a queue rerun with a shorter limit, say) is never replaced.
     {
         const std::string base = name;
-        const std::string ext = path.extension().string();
+        const std::string ext = gucci::pathToString(path.extension());
         for (int n = 2; std::filesystem::exists(path, ec); ++n) {
             name = fmt::format("{} {}", base, n);
-            path = gucci::GucciEngine::get()->getReplayDir() / (name + ext);
+            path = gucci::GucciEngine::get()->getReplayDir() / gucci::pathFromUtf8(name + ext);
         }
     }
 
@@ -7402,10 +7402,10 @@ void AbsensePathfinder::saveResult() {
         // A name of our own: numbered past any macro already called that,
         // rather than over it (the classic Pathfinder does the same).
         const std::string base = name;
-        const std::string ext = path.extension().string();
+        const std::string ext = gucci::pathToString(path.extension());
         for (int n = 2; std::filesystem::exists(path, ec); ++n) {
             name = fmt::format("{} {}", base, n);
-            path = gb->getReplayDir() / (name + ext);
+            path = gb->getReplayDir() / gucci::pathFromUtf8(name + ext);
         }
     } else if (gb->replayBackupsEnabled) {
         rs.backupExisting(path);
@@ -7415,7 +7415,7 @@ void AbsensePathfinder::saveResult() {
     g_resultName = name;
     if (auto* pl = PlayLayer::get(); pl && pl->m_level) g_resultLevel = pl->m_level->m_levelName;
     rs.save(path);
-    log("saved %s", path.filename().string().c_str());
+    log("saved %s", gucci::pathToString(path.filename()).c_str());
     // On the page too, as saveFurthest says its file: the toast is gone in a
     // few seconds, and a run left alone finishes unseen (11-16 new-user pass).
     m_stats.message += " - macro saved as \"" + name + "\"";

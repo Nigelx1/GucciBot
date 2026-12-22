@@ -55,7 +55,7 @@ namespace gucci::mcp {
                     out["started"] = ui::share::start();
                 if (a.contains("import")) {
                     auto const p = a["import"].asString().unwrapOr("");
-                    auto const [ok, note] = ui::importMacroFromFile(std::filesystem::path(std::u8string(p.begin(), p.end())));
+                    auto const [ok, note] = ui::importMacroFromFile(gucci::pathFromUtf8(p));
                     out["import_ok"] = ok;
                     out["import_note"] = note;
                     out["replay_name"] = GucciEngine::get()->replayName;

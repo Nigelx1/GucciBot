@@ -5,6 +5,7 @@
 #include "audio/clicks.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/macro_convert.hpp"
+#include "tools/macro_names.hpp"
 #include "tools/share_bundle.hpp"
 #include "tools/band_path.hpp"
 #include "tools/utf8.hpp"
@@ -639,7 +640,7 @@ namespace gucci::ui {
             for (auto const& ext : knownMacroExtensions()) {
                 if (!only.empty() && ext != only)
                     continue;
-                auto path = replaysDir() / (name + ext);
+                auto path = replaysDir() / pathFromUtf8(name + ext);
                 if (std::filesystem::exists(path, ec)) {
                     gb->replay.load(path);
                     gb->replayName = name;
@@ -665,7 +666,7 @@ namespace gucci::ui {
             gb->replayName = name;
             std::error_code ec;
             std::filesystem::create_directories(replaysDir(), ec);
-            auto const path = replaysDir() / (name + macroExtension());
+            auto const path = replaysDir() / pathFromUtf8(name + macroExtension());
             if (gb->replayBackupsEnabled)
                 gb->replay.backupExisting(path);
             bool const written = gb->replay.save(path);
@@ -699,7 +700,7 @@ namespace gucci::ui {
                 g_saveNote = "Not saved: a name can't have any of \\ / : * ? \" < > |";
                 return;
             }
-            auto const path = replaysDir() / (gb->replayName + macroExtension());
+            auto const path = replaysDir() / pathFromUtf8(gb->replayName + macroExtension());
             std::error_code ec;
             bool const exists = std::filesystem::exists(path, ec);
             auto const& from = gb->replay.m_savedFrom;
@@ -886,10 +887,10 @@ namespace gucci::ui {
             ec.clear();
             if (file.empty() || !std::filesystem::remove(file, ec))
                 return fmt::format("Couldn't delete \"{}\"{}", name, ec ? ": " + ec.message() : ".");
-            auto const prefix = file.filename().string() + ".";
+            auto const prefix = gucci::pathToString(file.filename()) + ".";
             std::vector<std::filesystem::path> sidecars;
             for (auto const& e : std::filesystem::directory_iterator(file.parent_path() / "sidecars", ec))
-                if (e.path().filename().string().rfind(prefix, 0) == 0)
+                if (gucci::pathToString(e.path().filename()).rfind(prefix, 0) == 0)
                     sidecars.push_back(e.path());
             for (auto const& p : sidecars)
                 std::filesystem::remove(p, ec);
@@ -939,27 +940,6 @@ namespace gucci::ui {
 
         std::string fileNameOf(std::filesystem::path const& p) {
             return gucci::pathToString(p.filename());
-        }
-
-        // GucciBot (2026-10-23): part of a picked file's name (its stem or
-        // extension) spelled as macro names are: path::string(), on Windows
-        // the system code page, which the macro list reads names in. Nothing
-        // when that code page can't spell it (a Japanese name on an English
-        // Windows, an emoji), where path::string() throws; elsewhere it is the
-        // name's own bytes and never fails.
-        std::optional<std::string> spelledAs(std::filesystem::path const& part) {
-            try {
-                return part.string();
-            } catch (std::system_error const&) {
-                return std::nullopt;
-            }
-        }
-
-        // The note for a macro that came in under a plain name (spelledAs).
-        std::string plainNameNote(std::string const& name) {
-            return fmt::format("\nIts file name has characters Windows can't use in a macro name on this system, so "
-                               "the macro is called \"{}\".",
-                               name);
         }
 
         // `want` itself if nothing is there, else "name (2).ext", "(3)"... next
@@ -1013,10 +993,10 @@ namespace gucci::ui {
                 return {false, fmt::format("{}: {}", fname, res.error)};
             auto& m = res.macro;
             // Named the way the macro list names files (reloadMacroList), so the
-            // new macro shows and loads under the name it was converted to; a
-            // name Windows can't spell that way comes in plain (spelledAs).
-            auto const spelledStem = spelledAs(src.stem());
-            std::string stem = spelledStem.value_or(inReplays ? "Converted macro" : "Imported macro");
+            // new macro shows and loads under the name it was converted to. One
+            // that an older GucciBot exported under a garbled name gets its own
+            // back (macronames::nameOf).
+            std::string stem = macronames::nameOf(src.stem());
             for (std::string_view inner : {".gdr", ".mhr"})  // "x.gdr.json" leaves ".gdr" on the stem
                 if (stem.size() > inner.size() && stem.ends_with(inner))
                     stem.resize(stem.size() - inner.size());
@@ -1037,7 +1017,7 @@ namespace gucci::ui {
             std::string const name = freeMacroName(stem);
             m.name = name;
             std::string const ext = plainMacroExtension();
-            auto const target = dir / (name + ext);
+            auto const target = dir / pathFromUtf8(name + ext);
             if (!writeAll(target, convert::toGucciBot(m))) {
                 std::filesystem::remove(target, ec);
                 if (!aside.empty())
@@ -1057,8 +1037,6 @@ namespace gucci::ui {
             for (auto const& n : m.notes)
                 msg += "\n" + n;
             msg += moveNote;
-            if (!spelledStem)
-                msg += plainNameNote(name);
             if (savedAs)
                 *savedAs = name;
             return {true, msg};
@@ -1085,10 +1063,6 @@ namespace gucci::ui {
         // file again selects that macro instead of making "Name (2)".
         std::filesystem::path importedDir() {
             return replaysDir() / "imported";
-        }
-
-        std::filesystem::path pathFromUtf8(std::string const& s) {
-            return std::filesystem::path(std::u8string(s.begin(), s.end()));
         }
 
         // Today as YYYY-MM-DD, local time; empty if the clock can't say.
@@ -1154,7 +1128,7 @@ namespace gucci::ui {
             for (auto const& m : std::as_const(entry)["macros"]) {
                 auto const key = m.getKey();
                 auto const was = m.asString();
-                if (key && was.isOk() && was.unwrap() == name)
+                if (key && was.isOk() && macronames::fromSaved(was.unwrap()) == name)
                     nudges.push_back(*key);
             }
             for (auto const& n : nudges)
@@ -1175,13 +1149,11 @@ namespace gucci::ui {
             if (!convert::fromGucciBot(bytes, m, err))
                 return {false, fmt::format("{}: {}", fname, err)};
             auto const known = knownMacroExtensions();
-            // A name or extension Windows can't spell comes in plain (spelledAs).
-            std::string ext = spelledAs(src.extension()).value_or(plainMacroExtension());
+            std::string ext = gucci::pathToString(src.extension());
             if (std::find(known.begin(), known.end(), ext) == known.end())
                 ext = plainMacroExtension();
-            auto const spelledStem = spelledAs(src.stem());
-            std::string const name = freeMacroName(spelledStem.value_or("Imported macro"));
-            auto const target = replaysDir() / (name + ext);
+            std::string const name = freeMacroName(macronames::nameOf(src.stem()));
+            auto const target = replaysDir() / pathFromUtf8(name + ext);
             if (!writeAll(target, bytes)) {
                 std::error_code ec;
                 std::filesystem::remove(target, ec);
@@ -1193,8 +1165,6 @@ namespace gucci::ui {
                                           name, m.inputs.size(), m.tps);
             if (g_convertShift != 0)
                 msg += "\nShift frames isn't used on a GucciBot macro: it came in as it was.";
-            if (!spelledStem)
-                msg += plainNameNote(name);
             return {true, msg};
         }
 
@@ -1230,21 +1200,20 @@ namespace gucci::ui {
                 return {false, fmt::format("{}: the macro in it can't be read ({})", fname, err)};
             auto const inner = pathFromUtf8(share.macroFile);
             auto const known = knownMacroExtensions();
-            // A name or extension Windows can't spell comes in plain (spelledAs).
-            std::string ext = spelledAs(inner.extension()).value_or(plainMacroExtension());
+            std::string ext = gucci::pathToString(inner.extension());
             if (std::find(known.begin(), known.end(), ext) == known.end())
                 ext = plainMacroExtension();
-            auto const spelledStem = spelledAs(inner.stem());
-            std::string const base = spelledStem.value_or("Shared macro");
+            // An older GucciBot packed it under its garbled name.
+            std::string const base = macronames::nameOf(inner.stem());
             auto const dir = replaysDir();
             auto const sidecars = dir / "sidecars";
             auto* gb = GucciEngine::get();
             std::error_code ec;
             auto const taken = [&](std::string const& name) {
-                if (!gb->findMacroFile(name).empty() || std::filesystem::exists(dir / (name + ext), ec))
+                if (!gb->findMacroFile(name).empty() || std::filesystem::exists(dir / pathFromUtf8(name + ext), ec))
                     return true;
                 for (auto const& sc : share.sidecars)
-                    if (std::filesystem::exists(sidecars / (name + ext + sc.ext), ec))
+                    if (std::filesystem::exists(sidecars / pathFromUtf8(name + ext + sc.ext), ec))
                         return true;
                 // Any sidecar of that file name at all, not only the kinds in
                 // this share: one left behind by a macro deleted by hand (its
@@ -1264,7 +1233,7 @@ namespace gucci::ui {
                     return {false, fmt::format("{}: no free name for it in the replays folder.", fname)};
                 name = fmt::format("{} ({})", base, n);
             }
-            auto const target = dir / (name + ext);
+            auto const target = dir / pathFromUtf8(name + ext);
             std::vector<std::filesystem::path> written;
             auto const undo = [&]() {
                 for (auto const& p : written)
@@ -1279,7 +1248,7 @@ namespace gucci::ui {
                 std::filesystem::create_directories(sidecars, ec);
             std::string what;
             for (auto const& sc : share.sidecars) {
-                auto const to = sidecars / (name + ext + sc.ext);
+                auto const to = sidecars / pathFromUtf8(name + ext + sc.ext);
                 if (!writeAll(to, sc.bytes)) {
                     written.push_back(to);
                     undo();
@@ -1297,8 +1266,6 @@ namespace gucci::ui {
                                           share.level.empty() ? "" : " for " + share.level, name, m.inputs.size(),
                                           m.tps);
             msg += what.empty() ? ", with no windows in it." : fmt::format(", with its {}.", what);
-            if (!spelledStem)
-                msg += plainNameNote(name);
             return {true, msg};
         }
 
@@ -1350,14 +1317,11 @@ namespace gucci::ui {
             };
 
             // Already one of the saved macros: nothing to bring in.
-            // One whose name the macro list can't read isn't listed (spelledAs):
-            // it comes in below, under a plain name.
             if (ours && std::filesystem::equivalent(picked.parent_path(), replaysDir(), ec)) {
-                if (auto const stem = spelledAs(picked.stem())) {
-                    if (auto const listed = gb->findMacroFile(*stem);
-                        !listed.empty() && std::filesystem::equivalent(listed, picked, ec))
-                        return {true, fmt::format("{} is already one of your saved macros{}.", fname, selectNote(*stem))};
-                }
+                auto const stem = gucci::pathToString(picked.stem());
+                if (auto const listed = gb->findMacroFile(stem);
+                    !listed.empty() && std::filesystem::equivalent(listed, picked, ec))
+                    return {true, fmt::format("{} is already one of your saved macros{}.", fname, selectNote(stem))};
             }
 
             auto const dir = importedDir();
@@ -1383,7 +1347,7 @@ namespace gucci::ui {
             // Imported before, at this nudge, and that macro is still the one
             // the import wrote, byte for byte. An entry written before the
             // hashes were kept has none: that file is converted again.
-            auto const was = textAt(seen["macros"], nudge);
+            auto const was = macronames::fromSaved(textAt(seen["macros"], nudge));
             auto const wrote = textAt(seen["macroSha256"], nudge);
             if (!was.empty() && !wrote.empty() && macroFileSha256(was) == wrote) {
                 auto const date = textAt(seen, "date");
@@ -1512,9 +1476,7 @@ namespace gucci::ui {
     // Access's test hook (gucci_share import): the same note under Saved
     // macros either way.
     std::pair<bool, std::string> importMacroFromFile(std::filesystem::path const& picked) {
-        // Anything that throws on the way is a note, not a crash. (A file
-        // name Windows can't spell in its code page used to: it comes in
-        // under a plain name now, spelledAs.)
+        // Anything that throws on the way is a note, not a crash.
         try {
             std::tie(g_rowNoteOk, g_rowNote) = importMacroFile(picked);
         } catch (std::exception const& e) {
@@ -1549,7 +1511,7 @@ namespace gucci::ui {
                 return {false, out.error};
             std::error_code ec;
             std::filesystem::create_directories(exportsDir(), ec);
-            auto const path = exportsDir() / (name + std::string(f.ext));
+            auto const path = exportsDir() / pathFromUtf8(name + std::string(f.ext));
             if (!writeAll(path, out.bytes))
                 return {false, fmt::format("Couldn't save {}.", fileNameOf(path))};
             std::string msg = fmt::format("Saved exports/{} ({}).", fileNameOf(path), f.name);
@@ -1669,7 +1631,7 @@ namespace gucci::ui {
                     int done = 0;
                     std::string failed;
                     for (auto const& n : names) {
-                        auto const [ok, msg] = convertMacroFile(replaysDir() / n);
+                        auto const [ok, msg] = convertMacroFile(replaysDir() / pathFromUtf8(n));
                         if (ok)
                             done++;
                         else
@@ -1692,7 +1654,7 @@ namespace gucci::ui {
                 ImGui::PushID(n.c_str());
                 auto it = s_formatOf.find(n);
                 if (it == s_formatOf.end())
-                    it = s_formatOf.emplace(n, convert::detect(readAll(replaysDir() / n), n)).first;
+                    it = s_formatOf.emplace(n, convert::detect(readAll(replaysDir() / pathFromUtf8(n)), n)).first;
                 ImGui::BeginDisabled(gb->isRecording());
                 if (ImGui::SmallButton("Convert"))
                     convertNow = n;
@@ -1707,7 +1669,7 @@ namespace gucci::ui {
                 ImGui::PopID();
             }
             if (!convertNow.empty())
-                std::tie(g_rowNoteOk, g_rowNote) = convertMacroFile(replaysDir() / convertNow);
+                std::tie(g_rowNoteOk, g_rowNote) = convertMacroFile(replaysDir() / pathFromUtf8(convertNow));
         }
 
         // The AI pilot's play job (Pathfinder > Engine: AI > Start) queued or
@@ -2124,8 +2086,8 @@ namespace gucci::ui {
                 } else {
                     if (kit::Button("Really delete it?", Tone::Bad)) {
                         // The loaded file, not another theme's file of that name.
-                        auto const why = deleteMacroFiles(gb->replayName,
-                                                          gb->replay.getCurrentPath().extension().string());
+                        auto const why = deleteMacroFiles(
+                            gb->replayName, gucci::pathToString(gb->replay.getCurrentPath().extension()));
                         s_deleteNote = why.empty()
                                            ? fmt::format("Deleted \"{}\". It is still loaded: Save brings it back.",
                                                          gb->replayName)
@@ -2182,8 +2144,9 @@ namespace gucci::ui {
             // 2026-11-10, bug 2): one name saved under .juice and .solar is
             // two rows, each with its own id, theme tag and menu, so a click
             // on one never acts on the other.
-            auto const loadedExt = gb->replayName.empty() ? std::string()
-                                                          : gb->replay.getCurrentPath().extension().string();
+            auto const loadedExt = gb->replayName.empty()
+                                       ? std::string()
+                                       : gucci::pathToString(gb->replay.getCurrentPath().extension());
             for (auto const& [name, ext] : gb->storedMacroFiles) {
                 std::string n = name;
                 std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -4740,8 +4703,9 @@ namespace gucci::ui {
             // with its theme as the list is: a name saved under two
             // themes is two entries, each loading its own file.
             auto const& files = gb->storedMacroFiles;
-            auto const loadedExt = gb->replayName.empty() ? std::string()
-                                                          : gb->replay.getCurrentPath().extension().string();
+            auto const loadedExt = gb->replayName.empty()
+                                       ? std::string()
+                                       : gucci::pathToString(gb->replay.getCurrentPath().extension());
             std::vector<std::string> labels;
             labels.reserve(files.size());
             int pick = -1;
@@ -5520,7 +5484,7 @@ namespace gucci::ui {
         std::vector<ListedMacro> out;
         out.reserve(gb->storedMacroFiles.size());
         auto const loadedExt =
-            gb->replayName.empty() ? std::string() : gb->replay.getCurrentPath().extension().string();
+            gb->replayName.empty() ? std::string() : gucci::pathToString(gb->replay.getCurrentPath().extension());
         for (auto const& [name, ext] : gb->storedMacroFiles) {
             ListedMacro m;
             m.name = name;
@@ -5538,7 +5502,7 @@ namespace gucci::ui {
             ForeignMacro m;
             m.file = n;
             // Named as the card names it (foreignMacrosSection).
-            auto const* format = convert::detect(readAll(replaysDir() / n), n);
+            auto const* format = convert::detect(readAll(replaysDir() / pathFromUtf8(n)), n);
             m.known = format != nullptr;
             m.format = format ? formatLabel(*format) : branded("not a format GucciBot knows");
             out.push_back(std::move(m));

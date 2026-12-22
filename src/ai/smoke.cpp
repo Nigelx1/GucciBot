@@ -346,15 +346,14 @@ namespace gucci::ai {
             why = "GucciBot is recording or playing a macro: set the mode to idle first";
             return nullptr;
         }
-        std::filesystem::path const p(std::u8string(macroPath.begin(), macroPath.end()));
+        std::filesystem::path const p = gucci::pathFromUtf8(macroPath);
         std::ifstream f(p, std::ios::binary);
         if (!f) {
             why = "can't open " + macroPath;
             return nullptr;
         }
         std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        auto const u8name = p.filename().u8string();
-        std::string const fileName(u8name.begin(), u8name.end());
+        std::string const fileName = gucci::pathToString(p.filename());
         // Any format the converter reads; GucciBot's own (GBR6) it hands back
         // as already ours, so that one is read directly, with the offset added.
         convert::ReadResult read;

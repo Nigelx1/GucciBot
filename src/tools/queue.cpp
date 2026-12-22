@@ -6,6 +6,7 @@
 
 #include "tools/queue.hpp"
 
+#include "tools/macro_names.hpp"
 #include "core/platform.hpp"
 #include "core/GucciBot.hpp"
 #include "core/gbr6_format.hpp"
@@ -46,7 +47,7 @@ namespace gucci::queue {
         }
 
         fs::path fromUtf8(std::string const& s) {
-            return fs::path(std::u8string(s.begin(), s.end()));
+            return gucci::pathFromUtf8(s);
         }
 
         // `base`, or "<base> 2", "<base> 3"... : the first name no saved
@@ -195,6 +196,9 @@ namespace gucci::queue {
             if (!parse(text, st))
                 return;
             st.kind = k;
+            // As an older version may have saved them (tools/macro_names.hpp).
+            for (auto& it : st.items)
+                it.macro = macronames::fromSaved(it.macro);
             bool const wasRunning = st.running;
             int const left = afterRestart(st);
             st.running = false;

@@ -11,6 +11,7 @@
 #include "core/bot_switch.hpp"
 #include "trainers/jupiterghost.hpp"
 #include "trainers/trainerghost.hpp"
+#include "tools/macro_names.hpp"
 
 #include "absense/glue.hpp"
 #include "analysis/pathfinder.hpp"
@@ -298,11 +299,22 @@ namespace gucci::trainers {
 
         constexpr const char* kCodePrefix = "GBSEG1:";
 
-        void loadMacroScoped(Kind k) {
+        // What's saved under perMacroKey. GucciBot (2026-12-22): an older
+        // version may have saved it under another spelling of the macro's
+        // name (tools/macro_names.hpp): that one while this one has nothing.
+        std::string savedPerMacro(Kind k, const char* name) {
             auto* mod = Mod::get();
+            auto const mine = perMacroKey(k, name);
+            if (k == Kind::Any && !mod->hasSavedValue(mine))
+                if (auto const was = macronames::oldSpelling(GucciEngine::get()->trainerMacroName))
+                    return mod->getSavedValue<std::string>(key(k, name) + ":" + *was, "");
+            return mod->getSavedValue<std::string>(mine, "");
+        }
+
+        void loadMacroScoped(Kind k) {
             auto s = state(k);
-            s.notes = mod->getSavedValue<std::string>(perMacroKey(k, "notes"), "");
-            s.segmentsRaw = mod->getSavedValue<std::string>(perMacroKey(k, "segments"), "");
+            s.notes = savedPerMacro(k, "notes");
+            s.segmentsRaw = savedPerMacro(k, "segments");
             s.loopEnabled = false;
             s.loopStartIdx = s.loopEndIdx = -1;
         }
@@ -404,7 +416,8 @@ namespace gucci::trainers {
             return;
         g_macroRestored = true;
         auto* gb = GucciEngine::get();
-        auto const saved = Mod::get()->getSavedValue<std::string>("trainer_macro_name", "");
+        // As an older version may have saved it (tools/macro_names.hpp).
+        auto const saved = macronames::fromSaved(Mod::get()->getSavedValue<std::string>("trainer_macro_name", ""));
         // The file's extension, saved beside the name since 2026-11-15; a
         // pick saved before has none and loads the active theme's file.
         auto const savedExt = Mod::get()->getSavedValue<std::string>("trainer_macro_ext", "");

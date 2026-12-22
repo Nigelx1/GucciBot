@@ -766,19 +766,11 @@ namespace gucci::mcp {
             "one)}], in the card's order, and foreign [{file, format, known}]: "
             "other bots' macros in the replays folder, which the card offers to "
             "convert. The card's list follows the folder within about 1.5 s "
-            "while the Macro page is open (or on Refresh). skipped_unspellable "
-            "(only when there are any): files whose names the system code page "
-            "can't spell, which the card leaves out too.",
+            "while the Macro page is open (or on Refresh).",
             obj(),
             [](matjson::Value const&) {
                 auto dir = GucciEngine::get()->getReplayDir();
                 auto arr = matjson::Value::array();
-                // Files the system code page can't spell: path::string()
-                // throws for them on Windows, which used to stop the whole
-                // tool. Reported here by their UTF-8 name and left out of
-                // macros, as the menu's list (reloadMacroList) leaves them out.
-                auto unspellable = matjson::Value::array();
-                size_t unspellableCount = 0;
                 std::error_code ec;
                 if (fs::exists(dir, ec)) {
                     for (fs::directory_iterator walk(dir, ec), end; !ec && walk != end; walk.increment(ec)) {
@@ -787,14 +779,8 @@ namespace gucci::mcp {
                         if (!it.is_regular_file(typeEc))
                             continue;
                         auto e = obj();
-                        try {
-                            e["name"] = it.path().stem().string();
-                            e["ext"] = it.path().extension().string();
-                        } catch (std::system_error const&) {
-                            unspellable.push(gucci::pathToString(it.path().filename()));
-                            ++unspellableCount;
-                            continue;
-                        }
+                        e["name"] = gucci::pathToString(it.path().stem());
+                        e["ext"] = gucci::pathToString(it.path().extension());
                         std::error_code sizeEc;
                         e["bytes"] = (int64_t)fs::file_size(it.path(), sizeEc);
                         arr.push(e);
@@ -803,8 +789,6 @@ namespace gucci::mcp {
                 auto out = obj();
                 out["dir"] = gucci::pathToString(dir);
                 out["macros"] = arr;
-                if (unspellableCount > 0)
-                    out["skipped_unspellable"] = unspellable;
                 // GucciBot (2026-11-01): the card's own list, as it shows it.
                 auto listed = matjson::Value::array();
                 for (auto const& m : ui::listedMacros()) {
@@ -2240,7 +2224,7 @@ namespace gucci::mcp {
                     };
                     std::error_code ec;
                     std::vector<fs::path> named;
-                    if (fs::path const exact = dir / fs::path(std::u8string(want.begin(), want.end()));
+                    if (fs::path const exact = dir / gucci::pathFromUtf8(want);
                         fs::is_regular_file(exact, ec)) {
                         named.push_back(exact);
                     } else {

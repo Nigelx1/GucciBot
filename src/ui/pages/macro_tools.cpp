@@ -12,6 +12,7 @@
 
 #include "core/GucciBot.hpp"
 #include "tools/edit_core.hpp"
+#include "tools/macro_names.hpp"
 #include "tools/macro_ops.hpp"
 
 #include <Geode/Geode.hpp>
@@ -375,6 +376,8 @@ namespace gucci::ui::pages {
                 s.msg = {s.path.empty() ? "That macro isn't there any more." : err, Tone::Bad};
                 return;
             }
+            // As an older version may have written it (GucciReplaySystem::load).
+            s.macro->header.name = macronames::fromSaved(s.macro->header.name);
             s.stats = mo::stats(*s.macro);
             s.addTps = s.macro->header.tps > 0.f ? s.macro->header.tps : 240.0;
         }

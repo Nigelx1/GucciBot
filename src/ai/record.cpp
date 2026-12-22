@@ -33,12 +33,11 @@ namespace gucci::ai {
         using Clock = job::Clock;
 
         std::string utf8(fs::path const& p) {
-            auto const u = p.u8string();
-            return std::string(u.begin(), u.end());
+            return gucci::pathToString(p);
         }
 
         fs::path u8path(std::string const& s) {
-            return fs::path(std::u8string(s.begin(), s.end()));
+            return gucci::pathFromUtf8(s);
         }
 
         // ------------------------------------------------------------ the macro

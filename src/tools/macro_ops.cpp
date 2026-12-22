@@ -1,5 +1,7 @@
 #include "tools/macro_ops.hpp"
 
+#include "tools/path_text.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -230,7 +232,7 @@ namespace gucci::macroops {
                 std::error_code ec;
                 fs::remove(tmp, ec);
                 if (error)
-                    *error = "Couldn't write " + tmp.filename().string() + ".";
+                    *error = "Couldn't write " + pathToString(tmp.filename()) + ".";
                 return false;
             }
         }
@@ -239,7 +241,7 @@ namespace gucci::macroops {
         if (ec) {
             fs::remove(tmp, ec);
             if (error)
-                *error = "Couldn't replace " + path.filename().string() + ".";
+                *error = "Couldn't replace " + pathToString(path.filename()) + ".";
             return false;
         }
         return true;

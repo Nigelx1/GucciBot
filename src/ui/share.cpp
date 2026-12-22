@@ -139,7 +139,7 @@ namespace gucci::ui::share {
             while (!out.empty() && out.front() == ' ')
                 out.erase(out.begin());
             // Cut long names at 80 bytes, backed up to the start of a
-            // character: half a UTF-8 character makes the path throw on Windows.
+            // character: half a UTF-8 character isn't one.
             if (out.size() > 80) {
                 size_t cut = 80;
                 while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80)
@@ -150,10 +150,6 @@ namespace gucci::ui::share {
             }
             return out.empty() ? "macro" : out;
         }
-
-        // A UTF-8 name as a path (fs::path(std::string) reads it in the ANSI
-        // code page on Windows).
-        fs::path u8path(std::string const& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 
         fs::path sharesDir() { return gucci::stdPath(geode::Mod::get()->getSaveDir()) / "shares"; }
 
@@ -492,8 +488,8 @@ namespace gucci::ui::share {
             // The picture and the macro file share a name, and neither may
             // replace a file already there.
             auto const named = [&](std::string const& b) {
-                job.out = sharesDir() / u8path(b + ".png");
-                job.outZip = sharesDir() / u8path(b + ".zip");
+                job.out = sharesDir() / pathFromUtf8(b + ".png");
+                job.outZip = sharesDir() / pathFromUtf8(b + ".zip");
             };
             named(base);
             std::error_code ec;

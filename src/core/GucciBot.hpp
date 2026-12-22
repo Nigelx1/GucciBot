@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ah (Calculate counts a level with Time Warp triggers one tick at a time, so a click near one gets its real window (both GD versions))"
+    "2026-12-22-ai (Macros named with accents, Cyrillic, Japanese or other letters are saved under their real file names now, and ones older versions saved under garbled names are renamed once, with everything that belongs to them)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

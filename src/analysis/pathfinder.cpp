@@ -1607,10 +1607,10 @@ namespace gucci {
             std::string ext = ui::macroExtension();
             if (!gb->replayName.empty()) {
                 std::error_code ec;
-                if (std::filesystem::exists(dir / (gb->replayName + ext), ec)) {
+                if (std::filesystem::exists(dir / pathFromUtf8(gb->replayName + ext), ec)) {
                     std::string const base = gb->replayName + " pathfinder";
                     std::string name = base;
-                    for (int n = 2; std::filesystem::exists(dir / (name + ext), ec); ++n)
+                    for (int n = 2; std::filesystem::exists(dir / pathFromUtf8(name + ext), ec); ++n)
                         name = fmt::format("{} {}", base, n);
                     log::info("[Pathfinder] \"{}\" is a saved macro; the solution goes beside it", gb->replayName);
                     gb->replayName = name;
@@ -1639,12 +1639,12 @@ namespace gucci {
                     base = "pathfinder";
                 std::string name = base;
                 std::error_code ec;
-                for (int n = 2; std::filesystem::exists(dir / (name + ext), ec); ++n)
+                for (int n = 2; std::filesystem::exists(dir / pathFromUtf8(name + ext), ec); ++n)
                     name = fmt::format("{} {}", base, n);
                 gb->replayName = name;
             }
 
-            auto savePath = dir / (gb->replayName + ext);
+            auto savePath = dir / pathFromUtf8(gb->replayName + ext);
             if (gb->replayBackupsEnabled)
                 gb->replay.backupExisting(savePath);
             gb->replay.save(savePath);

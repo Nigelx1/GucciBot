@@ -21,25 +21,35 @@
 
 namespace gucci::utf8 {
 
-    // Strict UTF-8: no overlong forms, no surrogates (U+D800 to U+DFFF),
-    // nothing past U+10FFFF, no cut-off character. What Windows converts.
+    // The character at s[i] into `cp`, and how many bytes it takes; 0 when
+    // the bytes there aren't UTF-8. Strict: no overlong forms, no surrogates
+    // (U+D800 to U+DFFF), nothing past U+10FFFF, no cut-off character. What
+    // Windows converts.
+    inline std::size_t decode(std::string_view s, std::size_t i, std::uint32_t& cp) {
+        unsigned char const c = static_cast<unsigned char>(s[i]);
+        std::size_t const n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+        if (n == 0 || i + n > s.size())
+            return 0;
+        cp = n == 1 ? c : n == 2 ? (c & 0x1F) : n == 3 ? (c & 0x0F) : (c & 0x07);
+        for (std::size_t k = 1; k < n; ++k) {
+            unsigned char const d = static_cast<unsigned char>(s[i + k]);
+            if ((d & 0xC0) != 0x80)
+                return 0;
+            cp = cp << 6 | (d & 0x3F);
+        }
+        // Overlong forms, surrogates and past U+10FFFF aren't UTF-8.
+        if ((n == 2 && cp < 0x80) || (n == 3 && cp < 0x800) || (n == 4 && cp < 0x10000) || cp > 0x10FFFF ||
+            (cp >= 0xD800 && cp <= 0xDFFF))
+            return 0;
+        return n;
+    }
+
+    // Whether all of it is UTF-8 (decode() above).
     inline bool valid(std::string_view s) {
-        std::size_t i = 0;
-        while (i < s.size()) {
-            unsigned char const c = static_cast<unsigned char>(s[i]);
-            std::size_t const n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
-            if (n == 0 || i + n > s.size())
-                return false;
-            std::uint32_t cp = n == 1 ? c : n == 2 ? (c & 0x1F) : n == 3 ? (c & 0x0F) : (c & 0x07);
-            for (std::size_t k = 1; k < n; ++k) {
-                unsigned char const d = static_cast<unsigned char>(s[i + k]);
-                if ((d & 0xC0) != 0x80)
-                    return false;
-                cp = cp << 6 | (d & 0x3F);
-            }
-            // Overlong forms, surrogates and past U+10FFFF aren't UTF-8.
-            if ((n == 2 && cp < 0x80) || (n == 3 && cp < 0x800) || (n == 4 && cp < 0x10000) || cp > 0x10FFFF ||
-                (cp >= 0xD800 && cp <= 0xDFFF))
+        std::uint32_t cp = 0;
+        for (std::size_t i = 0; i < s.size();) {
+            std::size_t const n = decode(s, i, cp);
+            if (n == 0)
                 return false;
             i += n;
         }

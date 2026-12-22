@@ -17,7 +17,8 @@
 //   std::filesystem everywhere and converts at the edge:
 //     gucci::stdPath(x)    anything Geode hands back -> std::filesystem::path
 //     gucci::geodePath(p)  std::filesystem::path -> what Geode's helpers take
-//     gucci::pathToString  a path as UTF-8 (Geode 6 dropped pathToString)
+//     gucci::pathToString  a path as UTF-8 (Geode 6 dropped pathToString),
+//                          and gucci::pathFromUtf8 back: tools/path_text.hpp
 // - sha256 (utils/hash.hpp on Geode 5, utils/crypto.hpp on 6).
 // - ZipUtils::compressString (Geode 6 added a compression level).
 //
@@ -26,6 +27,8 @@
 
 #include <Geode/platform/cplatform.h>
 #include <Geode/utils/string.hpp>
+
+#include "tools/path_text.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -120,16 +123,6 @@ namespace geode::utils::file {
 #endif
 
 namespace gucci {
-
-    // A path as UTF-8 text (Geode 5's utils::string::pathToString, which
-    // Geode 6 removed; this is what it did).
-    inline std::string pathToString(std::filesystem::path const& path) {
-#if defined(GEODE_IS_WINDOWS)
-        return geode::utils::string::wideToUtf8(path.native());
-#else
-        return path.string();
-#endif
-    }
 
 #if GB_GEODE6
     // The path type Geode's own APIs use.
