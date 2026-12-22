@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-d (Click sounds: a click pack's .zip can be imported (Import a .zip, or drop it in the folder). It finds the pack inside, whatever the folders are called)"
+    "2026-12-22-e (Assistant Access: web pages can't talk to it any more. It only answers programs on your own PC, so a site you visit can't reach your game while it's on)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

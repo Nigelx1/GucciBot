@@ -125,11 +125,41 @@ namespace gucci::mcp {
     }
 
     namespace {
+        // GucciBot (2026-12-22): programs on this PC may ask, web pages may not.
+        // 127.0.0.1 keeps other computers out, but a page open in the player's
+        // browser runs here too and can send a request to it: the browser then
+        // names the page's site in Origin. A site can also point its own
+        // address at 127.0.0.1 (DNS rebinding), and Host still has that
+        // address. So either one, when it's there, must be this PC, as MCP asks
+        // of every server. No program that isn't a browser sends Origin.
+        // `head` is the request's head in lower case. Empty when it may ask,
+        // or the header that says otherwise.
+        std::string webPage(std::string const& head) {
+            for (std::string const name : {"\r\norigin:", "\r\nhost:"}) {
+                for (size_t at = head.find(name); at != std::string::npos; at = head.find(name, at + 1)) {
+                    size_t const from = at + name.size();
+                    std::string value = head.substr(from, head.find("\r\n", from) - from);
+                    std::erase_if(value, [](char c) { return c == ' ' || c == '\t'; });
+                    std::string host = value;
+                    for (std::string_view const scheme : {"http://", "https://"})
+                        if (host.starts_with(scheme))
+                            host.erase(0, scheme.size());
+                    if (auto const port = host.rfind(':');
+                        port != std::string::npos && host.find_first_not_of("0123456789", port + 1) == std::string::npos)
+                        host.erase(port);
+                    if (host != "127.0.0.1" && host != "localhost" && host != "[::1]")
+                        return name.substr(2) + " " + value.substr(0, 120);
+                }
+            }
+            return {};
+        }
+
         // Smallest HTTP that serves the purpose: read a request, find the body
         // after the blank line, honour Content-Length. No keep-alive, no
         // chunking -- a local client on loopback needs neither, and every line
-        // of protocol here is a line that can be wrong.
-        std::string readRequest(SOCKET sock) {
+        // of protocol here is a line that can be wrong. `refused` is set, and
+        // the body not waited for, when a web page is asking (webPage).
+        std::string readRequest(SOCKET sock, std::string& refused) {
             std::string data;
             char buf[4096];
             size_t headerEnd = std::string::npos;
@@ -150,6 +180,8 @@ namespace gucci::mcp {
                         auto at = head.find("content-length:");
                         if (at != std::string::npos)
                             contentLength = std::strtoll(head.c_str() + at + 15, nullptr, 10);
+                        if (refused = webPage(head); !refused.empty())
+                            return "";
                     }
                 }
                 if (headerEnd != std::string::npos) {
@@ -163,11 +195,11 @@ namespace gucci::mcp {
             return data.substr(headerEnd + 4);
         }
 
-        void sendResponse(SOCKET sock, std::string const& body) {
+        void sendResponse(SOCKET sock, std::string const& body, char const* status = "200 OK") {
             auto const head = fmt::format(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                "HTTP/1.1 {}\r\nContent-Type: application/json\r\n"
                 "Content-Length: {}\r\nConnection: close\r\n\r\n",
-                body.size());
+                status, body.size());
             send(sock, head.c_str(), (int)head.size(), 0);
             if (!body.empty())
                 send(sock, body.c_str(), (int)body.size(), 0);
@@ -310,7 +342,15 @@ namespace gucci::mcp {
             if (client == INVALID_SOCKET)
                 continue;
 
-            auto const body = readRequest(client);
+            std::string refused;
+            auto const body = readRequest(client, refused);
+            if (!refused.empty()) {
+                mcpFileLog(fmt::format("[mcp] <- refused, a web page is asking ({})", refused), true);
+                sendResponse(client, "{\"error\":\"Assistant Access only answers programs on this PC, not web pages\"}",
+                             "403 Forbidden");
+                closesocket(client);
+                continue;
+            }
             mcpFileLog(fmt::format("[mcp] <- {} byte request", body.size()));
             auto const reply = body.empty() ? std::string{} : this->handleRequest(body);
             mcpFileLog(fmt::format("[mcp] -> {} byte reply", reply.size()));
