@@ -381,7 +381,20 @@ namespace gucci::testset {
                                        "fwac_algorithm", "fwac_recovery_range", "fwac_check_past_next", "fwac_suggest",
                                        "fwac_ship_steering", "fwac_steer_reaction",
                                        "fwac_leg_trail", "fwac_fast_subtick", "fwac_dependent_search",
-                                       "fwac_show_markers"}) {
+                                       "fwac_show_markers",
+                                       // GucciBot (2026-12-22): the rest of what Calculate's presets
+                                       // set (ac/fw_presets.hpp), to time each one alone and to read
+                                       // a preset back.
+                                       "fwac_max_frames", "fwac_slack", "fwac_tight_threshold",
+                                       "fwac_cbf_input_hz", "fwac_subframe_probe", "fwac_subframe_all",
+                                       "fwac_subframe_bisect", "fwac_subframe_scan_percent",
+                                       "fwac_cbf_readout_threshold", "fwac_full_range_sweep",
+                                       "fwac_entry_sweep", "fwac_joint_setup_sweep",
+                                       "fwac_setup_across_releases", "fwac_suggest_below", "fwac_suggest_z",
+                                       "fwac_test_ship_releases", "fwac_test_all_releases",
+                                       "fwac_orb_aware_skip", "fwac_cbf_tick_ground",
+                                       "fwac_subtick_off_tick_edges", "fwac_steer_subtick_merge",
+                                       "fwac_two_player_fixes2", "fwac_turbo", "fwac_turbo_budget_ms"}) {
                     auto const t = fwstore::getOne(fw);
                     // The Markers row and the bands change how the windows
                     // look: on the Calculate page (pages/calculate.cpp,
