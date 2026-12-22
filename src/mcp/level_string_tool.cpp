@@ -98,6 +98,9 @@ namespace gucci::mcp {
             field("level_id", "integer",
                   "an id for the level (default 0), so tools that check the open level's id "
                   "(gucci_ai_validate_real) accept it; pick one no real level uses");
+            field("from_page", "boolean",
+                  "open it the way a level's own page does: objects created step by step before its "
+                  "scene opens (default false: all at once, as the editor's Play button does)");
             auto schema = matjson::Value::object();
             schema["type"] = "object";
             schema["properties"] = props;
@@ -116,6 +119,40 @@ namespace gucci::mcp {
             if (auto i = a[key].asInt()) return *i;
             if (auto d = a[key].asDouble()) return (int64_t)*d;
             return def;
+        }
+
+        bool boolArg(matjson::Value const& a, char const* key) {
+            if (!a.contains(key)) return false;
+            auto b = a[key].asBool();
+            return b && *b;
+        }
+
+        // GucciBot (2026-12-21): from_page, a level opened the way its own page
+        // opens it (LevelInfoLayer::playStep3 to playStep4). The layer is made
+        // with no objects, they are created one step a frame while the scene it
+        // was opened from still runs, and the level's scene opens after the
+        // last step. So the level's first reset comes frames after
+        // PlayLayer::init (and GucciBot's hook on it) returned, not inside it as
+        // in every other way of opening one. A template so the GD 2.2091 build,
+        // where scene() takes one argument less, compiles too.
+        template <class PL>
+        cocos2d::CCScene* pageScene(GJGameLevel* level) {
+#if GB_GEODE6
+            return PL::scene(level, true);
+#else
+            return PL::scene(level, false, true);
+#endif
+        }
+
+        void pageStep(Ref<cocos2d::CCScene> scene) {
+            auto* pl = PlayLayer::get();
+            if (!pl || !scene) return;
+            pl->processCreateObjectsFromSetup();
+            if (pl->m_loadingProgress < 1.f) {
+                Loader::get()->queueInMainThread([scene] { pageStep(scene); });
+                return;
+            }
+            CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, scene));
         }
     }  // namespace
 
@@ -171,8 +208,13 @@ namespace gucci::mcp {
                     level->m_levelID = (int)id;
                 g_level = level;
 
-                auto* scene = gucci::playLayerScene<PlayLayer>(level);
-                CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, scene));
+                if (boolArg(a, "from_page")) {
+                    Ref<cocos2d::CCScene> scene = pageScene<PlayLayer>(level);
+                    Loader::get()->queueInMainThread([scene] { pageStep(scene); });
+                } else {
+                    auto* scene = gucci::playLayerScene<PlayLayer>(level);
+                    CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, scene));
+                }
                 auto out = matjson::Value::object();
                 out["opening"] = name;
                 out["song_id"] = (int64_t)songId;
