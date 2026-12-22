@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-p (Frame extrapolation: saws, particles, animations and timed area fades now run at the level's own speed at any TPS and Game speed, and in renders, instead of racing or lagging)"
+    "2026-12-22-q (Slow motion with Lock delta off now slows saws, colors and particles down with the level)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

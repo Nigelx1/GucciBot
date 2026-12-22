@@ -736,7 +736,11 @@ static void restorePhysDtMidhook(SafetyHookContext& ctx) {
                       upd.m_analysisBatch > 0;
     if (!fastBypass && PlayLayer::get())
         return;
-    ctx.xmm9.f64[0] = upd.getPhysicsDt() * upd.estimatedStepCount;
+    // GucciBot (2026-12-21): the level time of the update's ticks, for all GD
+    // animates with it (saws, particles, area effects, color changes). It
+    // left slow motion out, so with Lock delta off those ran at full speed
+    // through a slow-motion part; GD's own value has it.
+    ctx.xmm9.f64[0] = upd.getTickTime() * upd.estimatedStepCount;
 }
 #endif
 
