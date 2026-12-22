@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-20-i (Calculate: the Across releases hint now says exactly which releases it joins across, and that the Search distance counts from the last of them)"
+    "2026-12-21-a (Calculate never changes your macro any more. When a spot in it was broken, the Joint setup sweep could quietly move a click to the nearest frame that survives and leave it there after the run)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

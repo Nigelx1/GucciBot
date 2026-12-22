@@ -113,9 +113,6 @@ class FrameWindowAnalyzer {
     static constexpr int64_t MAX_CBF_SLOTS = 134217728;
     static constexpr int64_t MAX_CBF_HZ = 32000000000LL;
     static constexpr long MAX_SETUP_COMBOS = 20000;
-    // GucciBot (2026-12-20): alignments commitSetupGroup tries after the
-    // closest, when committing that one would put the macro out of order.
-    static constexpr size_t MAX_SETUP_COMMIT_TRIES = 256;
     static constexpr int64_t MAX_RESOLVABLE_SLOTS = 524288;
 
     enum class Algorithm : int {
@@ -356,7 +353,6 @@ class FrameWindowAnalyzer {
     int m_steerSaves = 0;
     bool m_haveSteeredMark = false;
     FrameWindowMark m_steeredMark;
-    std::vector<uint32_t> m_steerCapFrames;  // the frames the capture played
     struct SteerTotals {
         long armed = 0, shortLegs = 0, early = 0, nomodel = 0, skipped = 0;
         long saved = 0, lost = 0, handbacks = 0, forced = 0, taps = 0;
@@ -840,10 +836,6 @@ class FrameWindowAnalyzer {
     FrameWindowMark buildMark() const;
     bool advanceEntryPass(FrameWindowMark const& mk);
 
-    bool m_setupBestFound = false;
-    int m_setupBestDeviation = 0;
-    int m_setupBestLeaderShift = 0;
-    std::vector<int> m_setupBestCombo;
     long long m_stepNanos = 0;
     long long m_stepCount = 0;
     long long m_fineLegs = 0;
@@ -1068,10 +1060,7 @@ class FrameWindowAnalyzer {
     void beginSetupGroup(SetupGroup const& sg);
     void beginSetupLeg(SetupGroup const& sg);
     bool advanceSetupCombo(SetupGroup const& sg);
-    void commitSetupGroup(SetupGroup const& sg);
-    std::vector<size_t> setupCommitFor(SetupGroup const& sg, int leaderShift,
-                                       std::vector<int> const& combo);
-    bool setupCommitFits(std::vector<size_t> const& commit) const;
+    void endSetupGroup(SetupGroup const& sg);
     void applySetupFrames(SetupGroup const& sg, int leaderShift,
                           std::vector<int> const& combo);
     std::string formatSubframe(float frames) const;

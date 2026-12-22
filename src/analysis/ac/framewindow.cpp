@@ -1842,7 +1842,6 @@ FrameWindowAnalyzer::Report FrameWindowAnalyzer::startRun(PlayLayer* pl,
     // so the start line scripts read stays as it was.
     this->clearSteer();
     m_steerTot = {};
-    m_steerCapFrames = m_originalFrames;
     FWLOG("[fw][start] steering={} reaction={}ms ({} ticks at {:.0f} TPS) margin={:.2f} dwell={} look={} "
           "handback dy={:.1f} dvy={:.1f}",
           m_steerOn ? "on" : "off", m_steerReactMs, gucci::steer::reactTicks(m_steerReactMs, m_baseTps),
@@ -2107,10 +2106,6 @@ void FrameWindowAnalyzer::beginSetupGroup(SetupGroup const& sg) {
         m_setupRange.assign(m_samples.size(), {0, 0});
 
     m_setupLegActive = false;
-    m_setupBestFound = false;
-    m_setupBestDeviation = std::numeric_limits<int>::max();
-    m_setupBestLeaderShift = 0;
-    m_setupBestCombo.assign(sg.count - 1, 0);
 
     long combos = m_maxNeg + m_maxPos + 1;
     for (size_t j = 0; j < m_setupFollowerEarlier.size(); j++)
@@ -2205,242 +2200,42 @@ void FrameWindowAnalyzer::deriveSetupRanges(SetupGroup const& sg) {
     }
 }
 
-// GucciBot (2026-12-20): places an alignment as its joint legs did
-// (applySetupFrames) and says what commitSetupGroup keeps of it: the group
-// from its first input through the rest of its inputs' same-tick clicks
-// (groupTickPresses) and the other halves of its pairs (pairDualClicks), as
-// before; and now, straight after that, the group's own releases, with their
-// other halves, that this alignment's legs played. The legs moved everything
-// after the group by the whole shift, and the commit used to stop at the last
-// input, so that input kept its shift and its release went back to its
-// recorded frame: a hold no leg tested, and with a shift of the hold or more,
-// a press on or after its own release, after which playback (frames matched
-// in macro order) held that button and played nothing more (the 12-20
-// review, wf_72fdb345-95b). A release stays at its recorded frame, as before,
-// when the legs never reached it (past the frame they ran to, beginSetupLeg:
-// in platformer often a held direction's release, hundreds of frames on), or
-// when an action the legs moved comes between it and the group and goes back
-// to its recorded frame (another button's click): moving it would be a change
-// no leg tested, or a spacing to that action no leg had (the second review,
-// wf_35e1f10a-b8d). Actions the legs didn't move (the other player's with the
-// 2-player fixes in a 2-player level, and the macro's TPS and death actions
-// then) sit where the legs had them either way. setupCommitFits then says
-// whether what stays recorded is still in order. The rest of the macro stays
-// at its recorded frames, as before.
-std::vector<size_t> FrameWindowAnalyzer::setupCommitFor(
-    SetupGroup const& sg, int leaderShift, std::vector<int> const& combo) {
-    auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
-    this->applySetupFrames(sg, leaderShift, combo);
-    auto const valid = [&](size_t k) {
-        return k != NO_INDEX && k < actions.size() && k < m_originalFrames.size();
-    };
-    std::vector<size_t> commit;
-    size_t const first = m_samples[sg.first].actionIndex;
-    size_t const lastAi = m_samples[sg.first + sg.count - 1].actionIndex;
-    // GucciBot (2026-12-20): through the end of every input's same-tick
-    // click, not only the last one's. In platformer an earlier input's tick
-    // can run past the last input (another button's press between one tick's
-    // Jump presses, which then makes a group with them): the legs moved that
-    // whole tick with its first press (followPartner), and the commit kept
-    // its first press moved and sent the rest back to their recorded frames,
-    // a split click no leg played (the second review, wf_35e1f10a-b8d).
-    size_t last = this->tickLastOf(lastAi);
-    for (size_t j = 0; j < sg.count; j++)
-        last = std::max(last,
-                        this->tickLastOf(m_samples[sg.first + j].actionIndex));
-    for (size_t k = first; k <= last && valid(k); k++) commit.push_back(k);
-    // The group's own releases after it, and their other halves: kept only
-    // as the walk below allows.
-    std::vector<size_t> own;
-    for (size_t j = 0; j < sg.count; j++) {
-        size_t const ai = m_samples[sg.first + j].actionIndex;
-        for (size_t k = ai, tl = this->tickLastOf(ai); k <= tl; k++) {
-            if (k != ai && !this->inTickOf(k, ai)) continue;
-            if (size_t const pair = this->partnerOf(k); valid(pair))
-                commit.push_back(pair);
-            if (size_t const rel = this->pairedReleaseFor(k, false);
-                valid(rel) && rel > last) {
-                own.push_back(rel);
-                if (size_t const pair = this->partnerOf(rel); valid(pair))
-                    own.push_back(pair);
-            }
-        }
-    }
-    std::sort(commit.begin(), commit.end());
-    commit.erase(std::unique(commit.begin(), commit.end()), commit.end());
-    std::sort(own.begin(), own.end());
-
-    // How far this alignment's legs ran, as beginSetupLeg works it out; an
-    // action placed on or before that frame was played (stepToward).
-    int totalShift = leaderShift;
-    for (int o : combo) totalShift += o;
-    int64_t const lastFrame =
-        static_cast<int64_t>(m_originalFrames[lastAi]) + totalShift;
-    int64_t const legEnd =
-        lastFrame + this->legReach(lastAi, lastFrame,
-                                   this->pairedReleaseFor(lastAi), m_pastNext);
-
-    // With no whole shift nothing after the group moved, so there's nothing
-    // to keep.
-    std::vector<size_t> kept;
-    for (size_t k = last + 1; totalShift != 0 && valid(k); k++) {
-        if (std::binary_search(commit.begin(), commit.end(), k)) continue;
-        bool const moved = actions[k].m_frame != m_originalFrames[k];
-        if (!moved) continue;
-        if (!std::binary_search(own.begin(), own.end(), k) ||
-            static_cast<int64_t>(actions[k].m_frame) > legEnd)
-            break;
-        kept.push_back(k);
-    }
-    commit.insert(commit.end(), kept.begin(), kept.end());
-    std::sort(commit.begin(), commit.end());
-    return commit;
-}
-
-// GucciBot (2026-12-20): whether keeping `commit` of the alignment the last
-// setupCommitFor placed leaves the macro in order: no action placed before
-// the one ahead of it in the macro unless it already was. Playback matches
-// frames in macro order, so an action passed that way never plays, and
-// nothing after it does. It happens when the whole shift carries a moved
-// input or release past an action that stays where it was: one after the
-// commit, or with the 2-player fixes in a 2-player level the other player's
-// (they move only the group player's inputs), and the macro's TPS and death
-// actions.
-bool FrameWindowAnalyzer::setupCommitFits(
-    std::vector<size_t> const& commit) const {
-    auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
-    auto const placed = [&](size_t k) -> uint64_t {
-        return std::binary_search(commit.begin(), commit.end(), k)
-                   ? actions[k].m_frame
-                   : m_originalFrames[k];
-    };
-    // GucciBot (2026-12-20): nor, in a macro with sub-tick offsets, an
-    // action on the frame of a neighbour where neither the recording nor the
-    // legs had the two together, when both sit off the tick edge at
-    // different points. Playback splits a tick once, at the first offset on
-    // it (processReplayAction), and plays the next input on that tick at that
-    // point, not its own, for the rest of the run and in the saved macro (the
-    // second review, wf_35e1f10a-b8d). Inside the commit that never happens:
-    // there the legs placed both.
-    auto const offsetOf = [&](size_t k) {
-        return k < m_originalOffsets.size() ? m_originalOffsets[k] : 0.0;
-    };
-    auto const newShare = [&](size_t a, size_t b) {
-        return placed(a) == placed(b) &&
-               m_originalFrames[a] != m_originalFrames[b] &&
-               actions[a].m_frame != actions[b].m_frame && offsetOf(a) > 0.0 &&
-               offsetOf(b) > 0.0 && offsetOf(a) != offsetOf(b);
-    };
-    for (size_t const k : commit) {
-        if (k > 0 && ((placed(k - 1) > placed(k) &&
-                       m_originalFrames[k - 1] <= m_originalFrames[k]) ||
-                      newShare(k - 1, k)))
-            return false;
-        if (k + 1 < actions.size() &&
-            ((placed(k) > placed(k + 1) &&
-              m_originalFrames[k] <= m_originalFrames[k + 1]) ||
-             newShare(k, k + 1)))
-            return false;
-    }
-    return true;
-}
-
-void FrameWindowAnalyzer::commitSetupGroup(SetupGroup const& sg) {
-    auto& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
-
+// GucciBot (2026-12-21): a group's legs are done: its inputs' ranges, and the
+// macro's own timing back. anticroom's original committed here, and so did
+// GucciBot until now: when the recorded alignment died in its leg and another
+// one lived, the closest of those became the macro's, for the rest of the run
+// and, through finish(), for the player's macro after it, with nothing said
+// outside the log. A count mustn't move a click. Nor did the spot need it: a
+// macro that got through the capture pass plays there, and its recorded leg
+// then dies only because the checkpoint came back a little different, which
+// the click's own nominal leg reports; and one that died in the capture pass
+// is the player's to fix. So the group's inputs are counted from where the
+// macro has them, as every other input is.
+void FrameWindowAnalyzer::endSetupGroup(SetupGroup const& sg) {
     this->deriveSetupRanges(sg);
+    this->resetActions();
 
-    if (!m_setupBestFound) {
-        FWLOG(
-            "[fw][setup] group {}..{}: no joint alignment survives, keeping "
-            "recorded timing",
-            sg.first + 1, sg.first + sg.count);
-        // GucciBot (2026-10-23): the 2-player fixes. The frames are still the
-        // last joint leg's here (the click's own first leg puts them back).
-        this->syncDispatch();
+    if (m_setupSurvivors.empty()) {
+        FWLOG("[fw][setup] group {}..{}: no joint alignment survives",
+              sg.first + 1, sg.first + sg.count);
         return;
     }
-
-    // GucciBot (2026-12-20): the closest alignment whose commit keeps the
-    // macro in order (setupCommitFits): the closest of all when it does, as
-    // before; else the next closest, ties in the order the legs ran them, up
-    // to MAX_SETUP_COMMIT_TRIES of them; else recorded timing, as when no
-    // alignment survives.
-    std::vector<size_t> commit = this->setupCommitFor(
-        sg, m_setupBestLeaderShift, m_setupBestCombo);
-    bool fits = this->setupCommitFits(commit);
-    if (!fits) {
-        auto const deviationOf = [](std::pair<int, std::vector<int>> const& s) {
-            int d = std::abs(s.first);
-            for (int o : s.second) d += std::abs(o);
-            return d;
-        };
-        std::vector<size_t> order(m_setupSurvivors.size());
-        std::iota(order.begin(), order.end(), size_t{0});
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            return deviationOf(m_setupSurvivors[a]) <
-                   deviationOf(m_setupSurvivors[b]);
-        });
-        int const closest = m_setupBestDeviation;
-        size_t tried = 0;
-        bool capped = false;
-        for (size_t const i : order) {
-            auto const& [leader, combo] = m_setupSurvivors[i];
-            if (leader == m_setupBestLeaderShift && combo == m_setupBestCombo)
-                continue;
-            if (tried == MAX_SETUP_COMMIT_TRIES) {
-                capped = true;
-                break;
-            }
-            tried++;
-            commit = this->setupCommitFor(sg, leader, combo);
-            if (this->setupCommitFits(commit)) {
-                m_setupBestLeaderShift = leader;
-                m_setupBestCombo = combo;
-                m_setupBestDeviation = deviationOf(m_setupSurvivors[i]);
-                fits = true;
-                break;
-            }
-        }
-        FWLOG(
-            "[fw][setup] group {}..{}: committing the closest alignment "
-            "(deviation={}) would put an action before one the macro has "
-            "ahead of it, or a sub-tick input on another's frame; {}",
-            sg.first + 1, sg.first + sg.count, closest,
-            fits ? fmt::format("taking the closest that doesn't, deviation={} "
-                               "({} more tried)",
-                               m_setupBestDeviation, tried)
-                 : fmt::format("none of the next {} closest does{}, keeping "
-                               "recorded timing",
-                               tried, capped ? " (stopped at the limit)" : ""));
-    }
-    if (!fits) {
-        for (size_t k = 0; k < actions.size(); k++)
-            actions[k].m_frame = m_originalFrames[k];
-        this->syncDispatch();  // GucciBot (2026-10-23): the 2-player fixes
-        return;
-    }
-
-    // Placed again, so the frames and `commit` are surely the chosen one's.
-    commit = this->setupCommitFor(sg, m_setupBestLeaderShift, m_setupBestCombo);
-    for (size_t const k : commit) m_originalFrames[k] = actions[k].m_frame;
-    // The inputs' samples, and a release's when it is measured itself.
-    for (auto& s : m_samples)
-        if (std::binary_search(commit.begin(), commit.end(), s.actionIndex))
-            s.frame = static_cast<uint32_t>(m_originalFrames[s.actionIndex]);
-
-    for (size_t k = 0; k < actions.size(); k++)
-        actions[k].m_frame = m_originalFrames[k];
-    this->syncDispatch();  // GucciBot (2026-10-23): the 2-player fixes
-
-    std::string offsets;
-    for (size_t j = 0; j < sg.count; j++) {
-        int off = j == 0 ? m_setupBestLeaderShift : m_setupBestCombo[j - 1];
-        offsets += fmt::format("{}{:+d}", j == 0 ? "" : " ", off);
-    }
+    auto const off = [](std::pair<int, std::vector<int>> const& s) {
+        int d = std::abs(s.first);
+        for (int o : s.second) d += std::abs(o);
+        return d;
+    };
+    auto const closest = std::min_element(
+        m_setupSurvivors.begin(), m_setupSurvivors.end(),
+        [&](auto const& a, auto const& b) { return off(a) < off(b); });
+    std::string offsets = fmt::format("{:+d}", closest->first);
+    for (int o : closest->second) offsets += fmt::format(" {:+d}", o);
     FWLOG(
-        "[fw][setup] group {}..{}: resolved, offsets [{}] deviation={} ticks",
-        sg.first + 1, sg.first + sg.count, offsets, m_setupBestDeviation);
+        "[fw][setup] group {}..{}: {} alignment(s) survive, {}",
+        sg.first + 1, sg.first + sg.count, m_setupSurvivors.size(),
+        off(*closest) == 0
+            ? std::string("the macro's own among them")
+            : fmt::format("not the macro's own; the closest is [{}]", offsets));
 }
 
 void FrameWindowAnalyzer::beginClick() {
@@ -3964,11 +3759,6 @@ bool FrameWindowAnalyzer::beginSteerLeg(bool reordered) {
              type == slc::ActionType::RestartFull) &&
             f >= react && f <= target)
             return skip("practice", m_steerTot.skipped, fmt::format(" action at {}", f));
-        // A joint setup group moved an input here: the line is the capture's
-        // alignment, not the one played after a handback.
-        if (k < m_steerCapFrames.size() && m_steerCapFrames[k] != m_originalFrames[k] && f >= first - 1 &&
-            f <= static_cast<int64_t>(target))
-            return skip("setup", m_steerTot.skipped, fmt::format(" input {} realigned", k));
     }
 
     int const lineIdx = movesPlayer2(pl, s.player2) ? 1 : 0;
@@ -6091,21 +5881,12 @@ void FrameWindowAnalyzer::tick(PlayLayer* pl) {
                     this->checkLegDispatch();  // GucciBot (2026-10-23): the 2-player fixes
                     this->closeTrailLeg(survived);  // GucciBot (2026-10-23): the Leg Trail
 
-                    if (survived) {
+                    if (survived)
                         m_setupSurvivors.emplace_back(m_setupLeaderShift,
                                                       m_setupCombo);
-                        int deviation = std::abs(m_setupLeaderShift);
-                        for (int o : m_setupCombo) deviation += std::abs(o);
-                        if (deviation < m_setupBestDeviation) {
-                            m_setupBestFound = true;
-                            m_setupBestDeviation = deviation;
-                            m_setupBestLeaderShift = m_setupLeaderShift;
-                            m_setupBestCombo = m_setupCombo;
-                        }
-                    }
 
                     if (!this->advanceSetupCombo(sg)) {
-                        this->commitSetupGroup(sg);
+                        this->endSetupGroup(sg);
                         m_setupGroupCursor++;
                         this->beginClick();
                         m_stageId = Stage::Rewind;
