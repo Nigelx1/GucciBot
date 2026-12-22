@@ -102,7 +102,8 @@ namespace gucci {
         // Only runs at shutdown. A render still going when the game closes
         // would leave the thread joinable, and destroying a joinable
         // std::thread calls std::terminate -- a crash on exit. Silicate does
-        // the same.
+        // the same. (Since 2026-12-22 that is only an encoder finishAtExit
+        // stopped waiting for.)
         ~SLRenderer() {
             if (m_recordThread.joinable())
                 m_recordThread.detach();
@@ -136,6 +137,11 @@ namespace gucci {
         geode::Result<> encodeAudioFrame(SLAudioTrack& track, float const* samples, int count);
         void flushPendingAudio(SLAudioTrack& track);
         geode::Result<> stop();
+        // The end of the file: the encoder's last frames, the sound's, the
+        // index. No OpenGL, window or FMOD in it (renderer.cpp).
+        geode::Result<> finishFile();
+        // The game is closing: finishes the video first (renderer.cpp).
+        void finishAtExit();
         // Frees the encoder, the output file's context and the audio tracks
         // (renderer.cpp). Game thread, encode thread stopped.
         void releaseEncoder();
@@ -195,6 +201,12 @@ namespace gucci {
         std::mutex m_recordMutex;
         std::condition_variable m_recordCv;
         std::atomic<int64_t> m_encoded{0};
+        // Frames in the video file so far. Behind m_encoded while the encoder
+        // holds frames back (libx264 looks up to 60 ahead).
+        std::atomic<int64_t> m_inFile{0};
+        // Closing the game took too long (finishAtExit): leave the frames that
+        // aren't in the file yet and write its index now.
+        std::atomic<bool> m_cutShort{false};
         // Readbacks lost this render (game thread only); see takeHarvested.
         int64_t m_lostFrames = 0;
         int64_t m_bufferPts = 0;
