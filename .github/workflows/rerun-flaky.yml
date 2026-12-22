@@ -1,6 +1,6 @@
 name: Rerun a build that hit a known CI flake
 
-# Two failures in the build workflows aren't the code's fault, and a rerun of
+# Three failures in the build workflows aren't the code's fault, and a rerun of
 # the failed jobs passes:
 # - Windows: the bindings' codegen configure stops at "Could NOT find Boost
 #   (missing: Boost_INCLUDE_DIR filesystem)". PEGTL's std::filesystem test
@@ -10,13 +10,16 @@ name: Rerun a build that hit a known CI flake
 # - macOS and iOS: "The job was not acquired by Runner of type hosted even after
 #   multiple attempts" (GitHub had no Mac runner free). Eight runs from
 #   2026-10-21 to 2026-11-18.
+# - Any: "The hosted runner lost communication with the server" (GitHub's
+#   machine died in the middle of the job). Three Intel Mac jobs on 2026-12-22,
+#   and the GD 2.2091 workflow's Mac job runs on that kind.
 # This reruns a failed build's failed jobs, at most twice, and only when every
-# failed or cancelled job is one of those two. Any other failure stays red for
+# failed or cancelled job is one of those three. Any other failure stays red for
 # someone to read. It never changes what a build makes.
 
 on:
   workflow_run:
-    workflows: ["Multi-platform build", "GD 2.2091 build (Geode 6, Windows preview)"]
+    workflows: ["Multi-platform build", "GD 2.2091 build (Geode 6)"]
     types: [completed]
     branches: [master]
 
@@ -40,6 +43,7 @@ jobs:
           set -u
           BOOST='Could NOT find Boost (missing: Boost_INCLUDE_DIR filesystem)'
           NORUNNER='was not acquired by Runner'
+          LOST='lost communication with the server'
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --paginate \
             --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id)\t\(.conclusion)\t\(.name)"' < /dev/null)
           if [ -z "$jobs" ]; then
@@ -52,6 +56,8 @@ jobs:
             if [ "$conclusion" = failure ] && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
                 "https://api.github.com/repos/$REPO/actions/jobs/$id/logs" < /dev/null 2>/dev/null | grep -qF "$BOOST"; then
               echo "$name: failed on the Boost flake (bindings codegen configure)"
+            elif [ "$conclusion" = failure ] && gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' < /dev/null 2>/dev/null | grep -qF "$LOST"; then
+              echo "$name: GitHub lost the machine it ran on"
             elif [ "$conclusion" = cancelled ] && gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' < /dev/null 2>/dev/null | grep -qF "$NORUNNER"; then
               echo "$name: GitHub found no runner for it"
             else
