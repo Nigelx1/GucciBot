@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-af (Layout mode is finished: a level you open with it on shows only its gameplay, in GD's plain blue, plays exactly like the real level, and counts as a cheat until you close it)"
+    "2026-12-22-ag (GD 2.2091: every tick rate works now (60, 120, 144 and the rest), and so do tick rate changes inside a macro and High TPS precision)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

@@ -5,6 +5,7 @@
 #include "hooks/pause_hold.hpp"
 #include "hooks/util_midhook.hpp"
 #include "core/gd_addresses.hpp"
+#include "core/tick2209.hpp"
 #include "absense/compat/bot.hpp"
 #include "absense/trajectory/trajectory.hpp"
 #include "mcp/tickprobe.hpp"
@@ -20,9 +21,29 @@ using namespace gucci;
 // nothing. Silicate scales the step down by the ratio ("High TPS Precision").
 static constexpr double kVanillaQuantum = 0.001;
 
+#if GB_GD2091_SITES
+// GD 2.2091: both rounding midhooks (below) are in. With only one, or only the
+// setter half, the switch would give a physics that's neither GD's nor High
+// TPS precision's, so it does nothing then. Sites live in a deque: the
+// pointers stay good.
+static MidhookSite const* s_roundUp = nullptr;
+static MidhookSite const* s_roundDown = nullptr;
+static bool yVelocityRoundLive() {
+    return s_roundUp && s_roundDown && s_roundUp->hook && s_roundUp->hook.enabled() && s_roundDown->hook &&
+           s_roundDown->hook.enabled();
+}
+bool gucci::tick2209::highTpsReady() {
+    return yVelocityRoundLive();
+}
+#endif
+
 static double yVelocityQuantum() {
-#if GB_NATIVE_ENGINE
+#if GB_NATIVE_ENGINE || GB_GD2091_SITES
     auto* gb = GucciEngine::get();
+#if GB_GD2091_SITES
+    if (!yVelocityRoundLive())
+        return kVanillaQuantum;
+#endif
     if (!gb->updater.m_highTpsPrecision || !gb->enabled)
         return kVanillaQuantum;
     double const tps = gb->updater.m_tps;
@@ -35,7 +56,7 @@ static double yVelocityQuantum() {
 #else
     // Windows only for now. GD rounds y-velocity again inside
     // PlayerObject::updateJump and reads the rounded value on from there;
-    // only the Windows midhook below reaches that. With just the setter half
+    // only the Windows midhooks below reach that. With just the setter half
     // the switch gave a third physics here, the same as neither Windows with
     // it on nor GD, so off Windows it does nothing (the menu greys it out and
     // says so) and GD's own rounding stands.
@@ -88,6 +109,36 @@ $execute {
     using namespace gucci::gdaddr::v2091;
     util_guarded_midhook(geode::base::get() + kInlinedLevelFlipping.offset, kInlinedLevelFlipping.expect,
                          kInlinedLevelFlipping.name, inlinedLevelFlippingMidhook);
+}
+
+// GD 2.2091: the same job at the two spots GD's rounding is in there
+// (core/gd_addresses.hpp), both going on at the store (0x4ea5e0).
+static void yVelocityRound2091(SafetyHookContext& ctx) {
+    double const quantum = yVelocityQuantum();
+    if (quantum >= kVanillaQuantum)
+        return;
+    ctx.xmm1.f64[0] = quantise(ctx.xmm1.f64[0], quantum);
+    ctx.rip = geode::base::get() + gucci::gdaddr::v2091::kYVelocityStore.offset;
+}
+
+$execute {
+    if (standDownBot())
+        return;
+    using namespace gucci::gdaddr::v2091;
+    // The store both go on at, first: without it neither goes in.
+    if (!util_expect_bytes(geode::base::get() + kYVelocityStore.offset, kYVelocityStore.expect,
+                           kYVelocityStore.name, false))
+        return;
+    uintptr_t const up = geode::base::get() + kYVelocityRoundUp.offset;
+    uintptr_t const down = geode::base::get() + kYVelocityRoundDown.offset;
+    util_guarded_midhook(up, kYVelocityRoundUp.expect, kYVelocityRoundUp.name, yVelocityRound2091);
+    util_guarded_midhook(down, kYVelocityRoundDown.expect, kYVelocityRoundDown.name, yVelocityRound2091);
+    for (auto const& site : midhookSites()) {
+        if (site.address == up)
+            s_roundUp = &site;
+        else if (site.address == down)
+            s_roundDown = &site;
+    }
 }
 #endif
 

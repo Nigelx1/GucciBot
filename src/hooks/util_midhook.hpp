@@ -156,6 +156,25 @@ namespace gucci {
         return util_patch(address, std::move(bytes), name);
     }
 
+    // The same, for a patch whose bytes are made at launch (one that holds an
+    // address: the tick loop's step count, core/tick2209.hpp).
+    inline bool util_guarded_patch(uintptr_t address, std::initializer_list<uint8_t> expect,
+                                   std::vector<uint8_t> write, char const* name) {
+        if (!util_expect_bytes(address, expect, name, true))
+            return false;
+        return util_patch(address, std::move(write), name);
+    }
+
+    // The patch site util_patch registered at `address`, or null (its bytes
+    // didn't match, so it never was). Sites live in a deque: the pointer stays
+    // good.
+    inline PatchSite const* patchSiteAt(uintptr_t address) {
+        for (auto const& site : patchSites())
+            if (site.address == address)
+                return &site;
+        return nullptr;
+    }
+
     // A midhook whose spot is checked first.
     inline bool util_guarded_midhook(uintptr_t address, std::initializer_list<uint8_t> expect, char const* name,
                                      safetyhook::MidHookFn fn) {

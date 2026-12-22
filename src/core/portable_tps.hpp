@@ -30,6 +30,10 @@
 // source, so its step count rounds the same way. Only the Windows binary was
 // read. The check in portable_tps.cpp logs it if a device ever disagrees.
 //
+// GD 2.2091 on Windows (Geode 6) has its own way to every rate: Silicate
+// 1.1.2's step-count patch (core/tick2209.hpp). While that patch is
+// available, runs() takes any rate there and none of the limits below apply.
+//
 // Several ticks in one update (Performance, Lock delta off, the editor,
 // Calculate's batches) need the Windows-only physStepCount/restorePhysDt
 // midhooks; at 240 getModifiedDelta stands in for them. At these other rates
@@ -49,6 +53,11 @@ namespace gucci::portable_tps {
     inline bool runnable(double tps) {
         return tps == kGdTps || tps >= kMinTps;
     }
+
+    // Whether this build can run `tps` right now: runnable(), or any rate on
+    // GD 2.2091 once its tick loop's patch is available (core/tick2209.hpp).
+    // Defined in portable_tps.cpp, like resolve.
+    bool runs(double tps);
 
     // Off Windows: `tps` if GD can run it, otherwise 240 (with a log line and,
     // once per refused rate, a notification). Defined in portable_tps.cpp,

@@ -118,6 +118,26 @@ namespace gucci::gdaddr {
         inline const GuardedPatch kResumeAndRestartP2{
             0x51a8b9, {0xe8, 0x92, 0x2b, 0xfe, 0xff}, {}, "PlayLayer::resumeAndRestart keeps P2's buttons"};
 
+        // GJBaseGameLayer::update (0x3406d0) +0x220: where GD works out the
+        // update's step count, max(1, round(delta * 60 / min(timeWarp, 1) *
+        // 4)), from `minss xmm0, xmm10` up to `cvttss2si edi, xmm1` (0x34091d).
+        // The patch (16 bytes) takes the count from tick2209::g_stepCount
+        // instead of working it out, and goes on where GD's `call roundf`
+        // (0x34090f) returns: `mov rdi, imm64; cvtsi2ss xmm0, dword ptr
+        // [rdi]; jmp 0x340915`. The address and the idea are Silicate 1.1.2's
+        // (src/bot/updater.cpp, "GJBaseGameLayer::update step count"), whose
+        // own patch jumps on to 0x340921; core/tick2209.hpp says why this one
+        // stops earlier, and has the rest of the tick loop, which is ordinary
+        // hooks. All 37 bytes the patch skips are checked, so the place it
+        // jumps to is the one it was made for. Its write is built at launch
+        // (it holds an address), so only its expected bytes are here.
+        inline const GuardedSite kUpdateStepCount{
+            0x3408f0,
+            {0xf3, 0x41, 0x0f, 0x5d, 0xc2, 0x0f, 0x5a, 0xc0, 0x41, 0x0f, 0x28, 0xcf, 0xf2, 0x0f, 0x5e, 0xc8, 0xf2,
+             0x0f, 0x59, 0x0d, 0xe8, 0x49, 0x4f, 0x00, 0x0f, 0x57, 0xc0, 0xf2, 0x0f, 0x5a, 0xc1, 0xff, 0x15, 0x73,
+             0xdb, 0x38, 0x00},
+            "GJBaseGameLayer::update step count"};
+
         // ---- Midhooks
 
         // GJBaseGameLayer::updateCamera (0x345c60): the screen shake's four
@@ -146,6 +166,33 @@ namespace gucci::gdaddr {
         inline const GuardedSite kInlinedLevelFlipping{
             0x4e7905, {0x45, 0x38, 0xa7, 0xec, 0x07, 0x00, 0x00}, "inlinedLevelFlipping"};
         inline constexpr uintptr_t kInlinedLevelFlippingNo = 0x4e7970;
+
+        // PlayerObject::updateJump (0x4e9b80): GD rounding the y-velocity to
+        // 0.001 before it stores it (m_yVelocity, +0x9a8). 2.2081 had one spot
+        // for it (0x38c315, resuming at 0x38c34d, Silicate's); in 2.2091 the
+        // compiler copied the check into the two gravity branches, after the
+        // `maxsd` (upright) and after the `minsd` (upside down), and both
+        // reach the store at 0x4ea5e0 (`movaps xmm0, xmm1; movsd [rdi+0x9a8],
+        // xmm0`). So High TPS precision takes two midhooks on the two
+        // `cvttsd2si eax, xmm1` (the integer check), each going on at
+        // 0x4ea5e0 with its own rounding in xmm1 -- the 2.2081 midhook's job,
+        // split. Read from the 2.2091 executable (read only), not from
+        // Silicate: Silicate 1.1.2 has no such midhook. The bytes checked
+        // run to each branch's jumps, so a site in other code can't match.
+        inline const GuardedSite kYVelocityRoundUp{
+            0x4ea587,
+            {0xf2, 0x0f, 0x2c, 0xc1, 0x66, 0x0f, 0x6e, 0xf8, 0xf3, 0x0f, 0xe6, 0xff, 0x66, 0x0f, 0x2e, 0xcf, 0x7a,
+             0x23, 0x74, 0x45, 0xeb, 0x1f},
+            "yVelocityRound (upright)"};
+        inline const GuardedSite kYVelocityRoundDown{
+            0x4ea5a8,
+            {0xf2, 0x0f, 0x2c, 0xc1, 0x66, 0x0f, 0x6e, 0xf8, 0xf3, 0x0f, 0xe6, 0xff, 0x66, 0x0f, 0x2e, 0xcf, 0x7a,
+             0x02, 0x74, 0x27},
+            "yVelocityRound (upside down)"};
+        // Where both go on: checked too, so a wrong number can't send GD's
+        // code somewhere else.
+        inline const GuardedSite kYVelocityStore{
+            0x4ea5e0, {0x0f, 0x28, 0xc1, 0xf2, 0x0f, 0x11, 0x87, 0xa8, 0x09, 0x00, 0x00}, "yVelocityStore"};
 
         // ---- Known but NOT placed on 2.2091 (reasons in each comment)
 
@@ -176,20 +223,14 @@ namespace gucci::gdaddr {
         // what GucciBot calls on Geode 6 (core/platform.hpp). No raw number.
         inline constexpr uintptr_t kFastRandState = 0x90bf68;
 
-        // NOT FOUND for 2.2091 (needs the 2.2091 executable to find):
+        // Not placed on 2.2091 by design:
         //  - the tick loop's 5 midhooks inside GJBaseGameLayer::update
         //    (0x3406d0): physDt, physStepCount, earlyUpdate, frameUpdate,
         //    restorePhysDt (2.2081: 0x237A7C, 0x237DCE, 0x237E42, 0x238BAA,
         //    0x238F6E). Silicate 1.1.2 doesn't have them any more: it replaced
         //    them with ordinary hooks (update, getModifiedDelta,
-        //    processCommands) and ONE byte-checked patch at 0x3408f0 that
-        //    makes GD's update take its step count from the bot. The 2.2091
-        //    build keeps GucciBot's off-Windows engine (240, or 162 TPS and
-        //    up) until that design is ported (STATUS.md, the next job).
-        //  - the y-velocity rounding midhook in PlayerObject::updateJump
-        //    (2.2081: 0x38c315, resume 0x38c34d; 2.2091 function 0x4e9b80).
-        //    Silicate 1.1.2 has no such midhook, so High TPS Precision stays
-        //    off on 2.2091 (as on Mac and Android).
+        //    processCommands) and ONE byte-checked patch, kUpdateStepCount
+        //    above, which GucciBot ports (core/tick2209.hpp).
 
         // Only in the Geode 6 build, and only where core/geode_compat.hpp was
         // included first (it defines GB_GEODE6); the 2.2081 build never sees it.
@@ -311,8 +352,9 @@ namespace gucci::gdaddr {
 #endif  // GB_GEODE6 (Lane B)
 
         // What the launch self-check expects placed on 2.2091 (core/engine_core.cpp).
-        inline constexpr int kExpectedMidhooks = 7;  // 4 shake + teleport + speed keys + the editor's level flip
-        inline constexpr int kExpectedPatches = 9;
+        // 4 shake + teleport + speed keys + the editor's level flip + 2 y-velocity rounding
+        inline constexpr int kExpectedMidhooks = 9;
+        inline constexpr int kExpectedPatches = 10;  // 9 held-button patches + the step count
 
     } // namespace v2091
 

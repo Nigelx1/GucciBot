@@ -10,6 +10,7 @@
 #include "hooks/gd_checkpoints.hpp"
 #include "hooks/util_midhook.hpp"
 #include "core/gd_addresses.hpp"
+#include "core/tick2209.hpp"
 #include "render/renderer.hpp"
 #include "trailbuf/trailbuf.hpp"
 #include "analysis/ac/shim.hpp"
@@ -146,8 +147,15 @@ bool GucciUpdater::useFastLockDelta() const {
     // Off Windows only GD's own 240 TPS can run several ticks in one update
     // (getModifiedDelta, hook_gjbasegamelayer.cpp). At another rate
     // Performance steps one tick per update, as Accuracy does, instead of
-    // running at a fraction of the speed.
-    if (m_tps != 240.0)
+    // running at a fraction of the speed. GD 2.2091's tick loop runs them at
+    // any rate (core/tick2209.hpp).
+    bool const anyRate =
+#if GB_GD2091_SITES
+        tick2209::live();
+#else
+        false;
+#endif
+    if (m_tps != 240.0 && !anyRate)
         return false;
 #endif
     return m_lockDelta && m_lockDeltaMode == LockDeltaMode::Performance &&
@@ -472,8 +480,16 @@ void GucciUpdater::runUpdates(std::function<void(float)> update, float realDt, b
         // Off Windows at another rate GD takes one tick per update (see
         // getModifiedDelta), so the batch is that many updates of one tick.
         // A death ends it: the analyzer looks at the dead state next, and
-        // nothing past it belongs to the leg.
-        if (m_tps != 240.0) {
+        // nothing past it belongs to the leg. GD 2.2091's tick loop runs the
+        // batch in one update at any rate, as the midhooks do on 2.2081
+        // (core/tick2209.hpp).
+        bool const anyRate =
+#if GB_GD2091_SITES
+            tick2209::live();
+#else
+            false;
+#endif
+        if (m_tps != 240.0 && !anyRate) {
             uint32_t const batch = m_analysisBatch;
             for (uint32_t i = 0; i < batch; i++) {
                 estimatedStepCount = 1;
@@ -1441,12 +1457,54 @@ $execute {
 #endif
 
 #if GB_GD2091_SITES
+namespace gucci::tick2209 {
+
+    // GD's update reads the time warp at +0x330 (0x3408df) for its own count;
+    // gdSteps takes it from the bindings' field, so the two must agree.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+    static_assert(offsetof(GJBaseGameLayer, m_gameState) + offsetof(GJGameState, m_timeWarp) == 0x330,
+                  "GD 2.2091's update reads the time warp at +0x330");
+#pragma clang diagnostic pop
+
+    namespace {
+        PatchSite const* s_stepCountSite = nullptr;
+    }
+
+    // Placed, or waiting only because GucciBot was switched off at launch
+    // (util_patch registers it either way; setEngineCodeIn places it later).
+    bool available() {
+        return s_stepCountSite && (s_stepCountSite->patch || !engineCodeWantedAtLaunch());
+    }
+
+    bool live() {
+        return s_stepCountSite && s_stepCountSite->patch && s_stepCountSite->patch->isEnabled();
+    }
+
+    // GD 2.2091's own count, step by step as its code at 0x3408df..0x34091d
+    // does it (read from the executable): the delta times 60 (0x340847),
+    // over min(timeWarp, 1) as a double, times 4, rounded as a float
+    // (roundf), at least 1, truncated to an int. Only for updates GucciBot
+    // doesn't drive; the bot's own updates take its count.
+    uint32_t gdSteps(double delta, float timeWarp) {
+        float const m = timeWarp < 1.0f ? timeWarp : 1.0f;  // minss: the second operand unless the first is smaller
+        double x = delta * 60.0;
+        x = x / (double)m;
+        x = x * 4.0;
+        float const r = std::roundf((float)x);
+        float const s = 1.0f > r ? 1.0f : r;  // maxss with 1.0 first
+        if (!(s >= 1.0f) || !(s < 1.0e6f))
+            return 1;  // GD's own result here would be nonsense (NaN or inf); one step, never 0
+        return (uint32_t)(int)s;
+    }
+
+} // namespace gucci::tick2209
+
 // GD 2.2091 (Geode 6): the same four jobs as the 2.2081 patches above, at
 // Silicate 1.1.2's addresses, each checked byte for byte first
 // (core/gd_addresses.hpp says where every number comes from). 2.2091 needs
-// nine patches for them. The tick loop's midhooks have no 2.2091 address yet,
-// so this build ticks through the off-Windows engine (GBPortableTick below).
-// Untested in a 2.2091 game.
+// nine patches for them. Then the tick loop's one patch (core/tick2209.hpp):
+// GD's update takes its step count from tick2209::g_stepCount.
 $execute {
     if (standDownBot())
         return;
@@ -1455,6 +1513,27 @@ $execute {
                           &kStartPosCycleKey, &kStartPosCycleReset, &kResetLevelHeld, &kResumeAndRestartP1,
                           &kResumeAndRestartP2})
         util_guarded_patch(geode::base::get() + p->offset, p->expect, p->write, p->name);
+
+    // Silicate 1.1.2's step-count patch, except that it stops at 0x340915
+    // instead of 0x340921 (core/tick2209.hpp says why): the count goes where
+    // GD's roundf call would have left it, as a float in xmm0.
+    std::vector<uint8_t> stepCount = {
+        0x48, 0xbf,              // mov rdi, imm64
+        0, 0, 0, 0, 0, 0, 0, 0,  // &tick2209::g_stepCount
+        0xf3, 0x0f, 0x2a, 0x07,  // cvtsi2ss xmm0, dword ptr [rdi]
+        0xeb, 0x15,              // jmp 0x340915 (0x340900 + 0x15)
+    };
+    uint64_t const countAt = reinterpret_cast<uint64_t>(&gucci::tick2209::g_stepCount);
+    std::memcpy(&stepCount[2], &countAt, sizeof(countAt));
+    uintptr_t const at = geode::base::get() + kUpdateStepCount.offset;
+    util_guarded_patch(at, kUpdateStepCount.expect, std::move(stepCount), kUpdateStepCount.name);
+    gucci::tick2209::s_stepCountSite = patchSiteAt(at);
+    if (gucci::tick2209::s_stepCountSite)
+        geode::log::info("[GucciBot] GD 2.2091 tick loop: the step-count patch is {}",
+                         gucci::tick2209::live() ? "in" : "waiting (GucciBot is switched off)");
+    else
+        geode::log::warn("[GucciBot] GD 2.2091 tick loop: no step-count patch; 240 TPS, or 162 and up only");
+
     if (g_patchFailures)
         geode::log::error("[GucciBot] {} of {} binary patches FAILED to apply (GD 2.2091)", g_patchFailures,
                           g_patchAttempts);
@@ -1494,6 +1573,9 @@ class $modify(GBPortableTick, GJBaseGameLayer) {
         // tick an update, so the look after the update found it.
         if (!GucciEngine::get()->updater.m_onlyRefresh)
             gucci::gdcheckpoints::syncInTick(PlayLayer::get());
+#endif
+#if GB_GD2091_SITES
+        gucci::tick2209::g_halfTicksRun += isHalfTick ? 1u : 2u;  // for GD's own second update (tick2209.hpp)
 #endif
         tickStartWork();
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);

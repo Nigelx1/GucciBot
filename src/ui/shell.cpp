@@ -11,6 +11,7 @@
 #include "core/platform.hpp"
 #include "core/gd_version.hpp"
 #include "core/setup_check.hpp"
+#include "core/tick2209.hpp"
 #include "hacks/keybinds.hpp"
 #include "hacks/legit.hpp"
 #include "hacks/safemode.hpp"
@@ -1893,9 +1894,15 @@ namespace gucci::ui {
             kit::RowBegin("Tick rate", hints ? "Physics ticks per second" : nullptr);
             if (kit::InputFloatCommit("tps", &tps, 1.f, "%.0f") && tps >= 1.f && tps != tpsWas) {
 #else
-            // Only a rate GD can run here is taken (core/portable_tps.hpp).
-            kit::RowBegin("Tick rate", hints ? "Physics ticks per second: 240, or 162 and up on " GB_HERE : nullptr);
-            if (kit::InputFloatCommit("tps", &tps, 1.f, "%.0f") && gucci::portable_tps::runnable(tps) && tps != tpsWas) {
+            // Only a rate GD can run here is taken (core/portable_tps.hpp):
+            // any, with GD 2.2091's tick loop in (core/tick2209.hpp), else
+            // 240, or 162 and up.
+            bool const anyRate = gucci::portable_tps::runs(1.0);
+            kit::RowBegin("Tick rate", !hints    ? nullptr
+                                       : anyRate ? "Physics ticks per second"
+                                                 : "Physics ticks per second: 240, or 162 and up on " GB_HERE);
+            if (kit::InputFloatCommit("tps", &tps, 1.f, "%.0f") && tps >= 1.f && gucci::portable_tps::runs(tps) &&
+                tps != tpsWas) {
 #endif
                 gb->updater.setTps(tps);
                 Mod::get()->setSavedValue<double>("eng_tick_rate", tps);
@@ -2424,11 +2431,19 @@ namespace gucci::ui {
             // It does nothing off Windows (hook_playerobject.cpp,
             // yVelocityQuantum), so it shows off and can't be switched on;
             // the saved choice is left alone.
+#if GB_GD2091_SITES
+            // GD 2.2091 on Windows: it works while its two rounding midhooks
+            // are in, and the grayed row stands in when they aren't.
+            if (gucci::tick2209::highTpsReady())
+                engineSwitch("High TPS precision", "Scales GD's velocity rounding with the tick rate. Changes physics",
+                             &upd.m_highTpsPrecision, "updater_highTpsPrecision");
+            else
+#endif
             {
                 bool off = false;
                 ImGui::BeginDisabled();
 #if GB_GEODE6
-                // Windows too: its midhook isn't found in GD 2.2091 yet.
+                // Windows too, so not "Windows only".
                 kit::SwitchRow("High TPS precision",
                                "Not on GD 2.2091 yet. A macro made with it on won't replay the same here", &off);
 #else
@@ -2690,9 +2705,9 @@ namespace gucci::ui {
 #if GB_GEODE6
             // GucciBot (2026-11-17): Nigel's call for 2.0 (11-16): the GD 2.2091
             // file ships every feature but the Pathfinder, tick rates under 162
-            // TPS, TPS changes inside a macro and High TPS Precision (240 and 162
-            // and up work, proven in game 11-17); those come in 2.1. The page
-            // says so and offers nothing to start.
+            // TPS, TPS changes inside a macro and High TPS Precision; those come
+            // in 2.1 (all but the Pathfinder are in since 2026-12-22,
+            // core/tick2209.hpp). The page says so and offers nothing to start.
             kit::BeginCard("Pathfinder", "Finds a way through the level on its own.");
             kit::Note("The Pathfinder isn't available on GD 2.2091 yet. It's coming in GucciBot 2.1. "
                       "On GD 2.2081 it works as before.",

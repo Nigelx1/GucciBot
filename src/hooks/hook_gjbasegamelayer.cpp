@@ -14,6 +14,7 @@
 #include <safetyhook.hpp>
 #endif
 #include "core/gd_addresses.hpp"
+#include "core/tick2209.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -281,7 +282,15 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         auto& upd = GucciEngine::get()->updater;
         auto* lel = LevelEditorLayer::get();
         int const steps = upd.estimatedStepCount;
-        if (!lockDeltaActive && upd.m_tps != 240.0 && steps > 1 && !(lel && lel->m_playbackActive)) {
+        // GD 2.2091's tick loop (core/tick2209.hpp) runs them in one update
+        // at any rate, as the Windows midhooks do on 2.2081.
+        bool const oneUpdate =
+#if GB_GD2091_SITES
+            tick2209::live();
+#else
+            false;
+#endif
+        if (!oneUpdate && !lockDeltaActive && upd.m_tps != 240.0 && steps > 1 && !(lel && lel->m_playbackActive)) {
             for (int i = 0; i < steps; i++) {
                 GJBaseGameLayer::update(dt / (float)steps);
 #if GB_GD_CHECKPOINT_POLL
@@ -297,6 +306,14 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             return;
         }
 #endif
+#if GB_GD2091_SITES
+        // Whose update this is, for GD's own second one (update, below).
+        struct Updating {
+            void const* const outer = tick2209::g_updatingLayer;
+            explicit Updating(void const* layer) { tick2209::g_updatingLayer = layer; }
+            ~Updating() { tick2209::g_updatingLayer = outer; }
+        } const updating(this);
+#endif
         GJBaseGameLayer::update(dt);
     }
 
@@ -308,6 +325,22 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             GJBaseGameLayer::update(dt);
             return;
         }
+
+#if GB_GD2091_SITES
+        // GucciBot (2026-12-22): GD calling its own update a second time, for
+        // the ticks a Time Warp trigger left over (core/tick2209.hpp). It's
+        // still the update GucciBot started, so it gets that one's count less
+        // the ticks that ran, and nothing below is done twice. It used to be
+        // taken for a new update: one of Calculate's batches ran its whole
+        // count again, and with Lock delta off or in an editor playtest a
+        // time of 0 came to no ticks at all, so the ones left over were lost.
+        if (dt == 0.0f && tick2209::g_updatingLayer == static_cast<void const*>(this) && tick2209::live()) {
+            tick2209::g_botSteps -= std::min(tick2209::g_botSteps, tick2209::g_halfTicksRun / 2);
+            tick2209::g_halfTicksRun = 0;
+            GJBaseGameLayer::update(dt);
+            return;
+        }
+#endif
 
         // Lock delta only drives stepping inside a real level, where
         // runSlowLockDelta hands this update exactly one step at a time.
@@ -335,6 +368,22 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                 "[fw][steps] frame={} steps {} -> {} (respawn clamp, {} left)",
                 upd.getFrame(), stepsBeforeClamp, upd.estimatedStepCount,
                 upd.m_respawnTimer));
+
+#if GB_GD2091_SITES
+        // GD 2.2091's tick loop (core/tick2209.hpp): how many ticks GD's
+        // update runs this time. Silicate 1.1.2's rule (its update hook, "only
+        // batched updates should run the whole step count here") with the
+        // 2.2081 midhooks' conditions (physStepCount, engine_updater.cpp): in
+        // a level with Accuracy lock delta each update is one tick, as GD's
+        // own count made it on 2.2081; Performance, lock delta off,
+        // Calculate's batches and the editor run the updater's whole count.
+        {
+            bool const fastBypass = upd.useFastLockDelta() || !upd.m_lockDelta || upd.m_analysisBatch > 0;
+            tick2209::g_botSteps =
+                (!fastBypass && PlayLayer::get()) ? 1u : (uint32_t)std::max(upd.estimatedStepCount, 0);
+            tick2209::g_halfTicksRun = 0;
+        }
+#endif
 
         if (upd.m_extrapolateFrames && upd.getFrame() > upd.m_frameOnLastAttempt) {
             if (shouldExtrapolate()) {
@@ -1236,17 +1285,37 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
 
     double getModifiedDelta(float dt) {
         auto* gb = GucciEngine::get();
+#if GB_GD2091_SITES
+        // GD 2.2091's tick loop (core/tick2209.hpp): GD's update takes its
+        // step count from tick2209::g_stepCount on every update while the
+        // patch is in, so each way out of here sets it to go with the delta
+        // it returns. GD's own delta goes with GD's own count.
+        if (!gb->enabled) {
+            double const d = GJBaseGameLayer::getModifiedDelta(dt);
+            tick2209::g_stepCount = tick2209::gdSteps(d, m_gameState.m_timeWarp);
+            return d;
+        }
+#else
         if (!gb->enabled)
             return GJBaseGameLayer::getModifiedDelta(dt);
+#endif
 
         float modDelta = GJBaseGameLayer::getModifiedDelta(dt);
 
-        if (auto* lel = LevelEditorLayer::get(); lel && lel->m_playbackActive)
+        if (auto* lel = LevelEditorLayer::get(); lel && lel->m_playbackActive) {
+#if GB_GD2091_SITES
+            tick2209::g_stepCount = tick2209::gdSteps(modDelta, m_gameState.m_timeWarp);
+#endif
             return modDelta;
+        }
 
         auto& upd = gb->updater;
-        if (upd.m_onlyRefresh)
+        if (upd.m_onlyRefresh) {
+#if GB_GD2091_SITES
+            tick2209::g_stepCount = 0;  // with a delta of 0, GD runs no step (0x340834)
+#endif
             return 0.0f;
+        }
 
         // Click Between Frames takes its clicks as soon as this returns.
         holdFromCbf();
@@ -1254,6 +1323,20 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         float tw = m_gameState.m_timeWarp;
         if (tw <= 0.0f)
             tw = 1.0f;
+#if GB_GD2091_SITES
+        // The bot's count, each tick exactly one tick long: the same one-tick
+        // delta GucciBot hands GD everywhere else (below), times the count,
+        // so GD's per-tick values (the total over the count) come out as one
+        // tick's, exactly (a float times a small integer is exact in a
+        // double). Silicate 1.1.2's getModifiedDelta, which multiplies by its
+        // m_physicsStepCount the same way.
+        if (tick2209::live()) {
+            uint32_t const n = tick2209::g_botSteps;
+            tick2209::g_stepCount = n;
+            double const oneTick = (float)upd.getPhysicsDt() * std::fmin(tw, 1.0f);
+            return oneTick * n;
+        }
+#endif
 #if !GB_NATIVE_ENGINE
         // What the physStepCount and restorePhysDt midhooks do on Windows
         // (engine_updater.cpp), under the same condition: GD runs the step

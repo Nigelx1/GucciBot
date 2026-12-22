@@ -9,6 +9,7 @@
 
 #include "core/GucciBot.hpp"
 #include "core/portable_tps.hpp"
+#include "core/tick2209.hpp"
 #include "ui/ui.hpp"
 
 #include <Geode/Geode.hpp>
@@ -20,8 +21,16 @@ using namespace geode::prelude;
 
 namespace gucci::portable_tps {
 
+    bool runs(double tps) {
+#if GB_GD2091_SITES
+        if (tps > 0.0 && tick2209::available())
+            return true;
+#endif
+        return runnable(tps);
+    }
+
     double resolve(double tps) {
-        if (runnable(tps))
+        if (runs(tps))
             return tps;
         // Once per refused rate: a macro with this rate asks again on every
         // reset (applyTpsAtIndex), and the log and the screen needn't say so
@@ -34,7 +43,8 @@ namespace gucci::portable_tps {
                       tps, kMinTps, tps);
 #if GB_GEODE6
             // Windows too, so not "needs Windows": the rates under 162 need
-            // the tick-loop patch, which isn't found in GD 2.2091 yet.
+            // the tick loop's patch (core/tick2209.hpp), and this GD's code
+            // isn't what it was made for, so it isn't in.
             std::string msg = fmt::format("{:.0f} TPS isn't on GD 2.2091 yet: running at 240", tps);
 #else
             std::string msg = fmt::format("{:.0f} TPS needs Windows: running at 240", tps);
@@ -78,6 +88,15 @@ class $modify(GBPortableTpsCheck, GJBaseGameLayer) {
                                       upd.m_analysisBatch == 0;
         if (!oneTickPerUpdate)
             return;
+#if GB_GD2091_SITES
+        // GucciBot (2026-12-22): this is Click Between Frames' own step count,
+        // when its Physics Bypass is on (core/tick2209.hpp), for as long as
+        // GucciBot hasn't paused it. It pauses it while it records or plays
+        // (syncInputMods, once a frame, so a frame after the mode changed).
+        // Before that it's as it should be: nothing to report.
+        if (!gb->inputModsPausedState)
+            return;
+#endif
         g_warned = true;
         log::error("[GucciBot] GD ran {} physics steps for one tick at {:.0f} TPS (frame {}): "
                    "frame numbers here will not match Windows. Please report this.",
