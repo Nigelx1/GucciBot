@@ -28,6 +28,8 @@ VirusTotal: the scans were done for 2.0.0's files ([the 2.0.0 release](https://g
 
 Check your copy: `certutil -hashfile nigelx1.guccibot2208.geode SHA256` on Windows, `shasum -a 256 nigelx1.guccibot2208.geode` on a Mac (use the other file's name for the 2209 file).
 
+What GucciBot connects to, writes and reads on your PC is listed in [docs/ON_YOUR_PC.md](docs/ON_YOUR_PC.md) (written for 2.1). What it's built on, with every license, is in [THIRD_PARTY.md](THIRD_PARTY.md).
+
 ### Which GD and Geode do I have?
 
 Geode tells you both.
