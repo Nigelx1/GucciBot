@@ -48,6 +48,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
 #include <optional>
 #include <string>
 
@@ -72,34 +73,86 @@ namespace {
 
     // ---- the byte checks: each raw field is used only once GD's code that
     // reads it is found where it should be (core/gd_addresses.hpp).
+    //
+    // GucciBot (2026-12-22): a check can also be "not known yet": the numbers
+    // for it haven't been read from that platform's GD file, so there is
+    // nothing to look for (core/gd_safety_sites.hpp). That is worth as much as
+    // a failed one: what needs it stays off, and every run counts as a cheat
+    // (gdOwnCheat below).
+    struct Check {
+        enum State { NotKnown, Failed, Passed } state = NotKnown;
 
-    bool siteHolds(gucci::gdaddr::GuardedSite const& s) {
-        auto const* at = reinterpret_cast<void const*>(geode::base::get() + s.offset);
-        if (std::memcmp(at, s.expect.begin(), s.expect.size()) == 0)
-            return true;
+        explicit operator bool() const {
+            return state == Passed;
+        }
+    };
+
+    char const* text(Check c) {
+        return c ? "true" : c.state == Check::Failed ? "false" : "not known yet";
+    }
+
+    // The worst of several.
+    Check worst(std::initializer_list<Check> checks) {
+        Check all{Check::Passed};
+        for (Check c : checks) {
+            if (c.state == Check::Failed)
+                return c;
+            if (!c)
+                all = c;
+        }
+        return all;
+    }
+
+    Check look(char const* name, uintptr_t offset, std::initializer_list<uint8_t> const& expect) {
+        if (expect.size() == 0)
+            return {};
+        auto const* at = reinterpret_cast<void const*>(geode::base::get() + offset);
+        if (std::memcmp(at, expect.begin(), expect.size()) == 0)
+            return {Check::Passed};
         log::error("[safety 2.2091] '{}': GD's code at {:#x} isn't what it should be (another GD version, or "
                    "the address is wrong); what needs it stays off",
-                   s.name, s.offset);
-        return false;
+                   name, offset);
+        return {Check::Failed};
+    }
+
+    Check look(gucci::gdaddr::GuardedSite const& s) {
+        return look(s.name, s.offset, s.expect);
+    }
+
+    bool siteHolds(gucci::gdaddr::GuardedSite const& s) {
+        return static_cast<bool>(look(s));
     }
 
     struct Checks {
-        bool flags = false;       // PlayLayer +0x39f9 / +0x39fa
-        bool speed = false;       // GJBaseGameLayer +0x3560 and +0x3564
-        bool ignoreOff = false;   // the fields resetLevel clears to turn Ignore Damage off
-        bool saveCheckpoint = false;  // PlayLayer +0x39f0, the platformer save's checkpoint
+        Check flags;             // PlayLayer +0x39f9 / +0x39fa
+        Check speed;             // GJBaseGameLayer +0x3560 and +0x3564
+        Check ignoreOff;         // the fields resetLevel clears to turn Ignore Damage off
+        Check saveCheckpoint;    // PlayLayer +0x39f0, the platformer save's checkpoint
+        Check practiceAttempts;  // GJGameLevel +0x6ac
+
+        // Every one of them. If one isn't passed, GucciBot can't keep all of
+        // GD's records clean, or can't see what GD itself has on.
+        Check every() const {
+            return worst({flags, speed, ignoreOff, saveCheckpoint, practiceAttempts});
+        }
     };
 
     Checks const& checks() {
         static Checks const c = [] {
             Checks c;
-            c.flags = siteHolds(v2091::kCheckFlags);
-            c.speed = siteHolds(v2091::kCheckSpeed) && siteHolds(v2091::kCheckMusicSpeed);
-            c.ignoreOff = c.flags && siteHolds(v2091::kCheckIgnoreDamageOff);
-            c.saveCheckpoint = siteHolds(v2091::kCheckSaveCheckpoint);
+            c.flags = look(v2091::kCheckFlags);
+            c.speed = worst({look(v2091::kCheckSpeed), look(v2091::kCheckMusicSpeed)});
+            c.ignoreOff = worst({c.flags, look(v2091::kCheckIgnoreDamageOff)});
+            c.saveCheckpoint = look(v2091::kCheckSaveCheckpoint);
+            c.practiceAttempts = look(v2091::kCheckPracticeAttempts);
             log::info("[safety 2.2091] byte checks: flags {}, speed {}, Ignore Damage {}, platformer save "
-                      "checkpoint {}",
-                      c.flags, c.speed, c.ignoreOff, c.saveCheckpoint);
+                      "checkpoint {}, practice attempts {}",
+                      text(c.flags), text(c.speed), text(c.ignoreOff), text(c.saveCheckpoint),
+                      text(c.practiceAttempts));
+            if (!c.every())
+                log::warn("[safety 2.2091] {}: every run counts as a cheat",
+                          c.every().state == Check::Failed ? "a byte check failed"
+                                                           : "GD's file for this platform hasn't been read yet");
             return c;
         }();
         return c;
@@ -215,6 +268,11 @@ namespace gucci::safemode {
         auto* pl = PlayLayer::get();
         if (!pl)
             return false;
+        // A guard that is off for want of its byte check (failed, or not known
+        // yet) can't keep a run out of GD's records, or GucciBot can't see
+        // what GD has on: no run counts as clean then (GucciBot, 2026-12-22).
+        if (!checks().every())
+            return true;
         // GD's Ignore Damage (Nigel, 2026-11-16: a cheat, like noclip).
         if (checks().flags && field<bool>(pl, v2091::kPlIgnoreDamageUsed))
             return true;
@@ -234,7 +292,8 @@ namespace gucci::safemode {
             "deathWritesBlocked={} uploadCalls={} uploadsBlocked={} uploadsPassed={} scoresBlocked={} "
             "achievementsBlocked={} platformerSavesBlocked={} platformerSavesPassed={} platformerLoadsRefused={} "
             "journalBlocked={} journalPassed={} speedPinned={}",
-            checks().flags, checks().speed, checks().ignoreOff, checks().saveCheckpoint, c.deathsShielded,
+            text(checks().flags), text(checks().speed), text(checks().ignoreOff), text(checks().saveCheckpoint),
+            c.deathsShielded,
             c.playtimeShielded, c.deathWritesBlocked, c.uploadCalls, c.uploadsBlocked, c.uploadsPassed,
             c.scoresBlocked, c.achievementsBlocked, c.platformerSavesBlocked, c.platformerSavesPassed,
             c.platformerLoadsRefused, c.journalBlocked, c.journalPassed, c.speedPinned);
@@ -303,8 +362,7 @@ class $modify(GB2209SafeDeath, PlayLayer) {
     // shielded run adds nothing to the session log; it can only move the
     // session's timestamps. The pass over +0x6f8 at 0x5197b1 only reads it.
     void resetLevel() {
-        static bool const s_checked = siteHolds(v2091::kCheckPracticeAttempts);
-        if (!s_checked || !m_level || !safemode::runShielded())
+        if (!checks().practiceAttempts || !m_level || !safemode::runShielded())
             return PlayLayer::resetLevel();
         auto& practice = field<int>(m_level, v2091::kLevelPracticeAttempts);
         int const was = practice;

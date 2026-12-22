@@ -30,9 +30,9 @@
 #include <initializer_list>
 #include "core/platform.hpp"      // GB_GD2091_SITES
 
-// Only the GD 2.2091 build uses these tables (every user is under
-// GB_GD2091_SITES), so the GD 2.2081 build compiles none of them.
-#if GB_GD2091_SITES
+// Only GD 2.2091 builds use these tables, so the GD 2.2081 build compiles none
+// of them.
+#if GB_GEODE6
 namespace gucci::gdaddr {
 
     // A byte patch with the bytes it expects to find first.
@@ -49,6 +49,27 @@ namespace gucci::gdaddr {
         std::initializer_list<uint8_t> expect;
         char const* name;
     };
+
+    // GucciBot (2026-12-22): a check over more than one place in GD's code,
+    // each of which has to hold (core/gd_safety_sites.hpp: on ARM an offset is
+    // often written over two instructions that aren't side by side). No
+    // places: not known yet.
+    struct GuardedCheck {
+        char const* name;
+        struct Place {
+            uintptr_t offset;
+            std::initializer_list<uint8_t> expect;
+        } places[8];
+    };
+
+} // namespace gucci::gdaddr
+#endif // GB_GEODE6
+
+// The Windows numbers. GB_GD2091_SITES places the engine's; safe mode's (Lane
+// B) also serve the test-only GB_FORCE_PORTABLE build, which runs macOS and
+// Android's hooks on Windows' GD.
+#if GB_GEODE6 && defined(GEODE_IS_WINDOWS)
+namespace gucci::gdaddr {
 
     namespace v2091 {
 
@@ -379,4 +400,4 @@ namespace gucci::gdaddr {
     } // namespace v2091
 
 } // namespace gucci::gdaddr
-#endif // GB_GD2091_SITES
+#endif // GB_GEODE6 && GEODE_IS_WINDOWS
