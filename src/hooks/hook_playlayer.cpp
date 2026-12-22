@@ -1109,6 +1109,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // (countGdAttempts), unless GucciBot made the reset for itself.
         bool const countsAttempt = !engineReset(gb) && !gb->isPlaying();
         upd.m_tpsOverflow = 0.0;
+        upd.m_drawnTime = {};
         upd.m_respawnTimer = gb->hackRespawnInstant ? 0 : 2;
         upd.incrementFrame();
         if (upd.m_logFrameIncrements)
@@ -1520,8 +1521,17 @@ class $modify(GB7PlayLayer, PlayLayer) {
 
     void updateVisibility(float dt) {
         auto* gb = GucciEngine::get();
-        if (gb->updater.m_extrapolateFrames)
-            dt = CCDirector::get()->getDeltaTime();
+        auto& upd = gb->updater;
+        // GucciBot (2026-12-21): Frame extrapolation gave GD the drawn frame's
+        // wall-clock time here, on every call. But GD calls this once per
+        // update, and Lock delta runs an update per tick: at 2,000 TPS and 60
+        // FPS a saw turned 33 frames' worth every frame. Game speed and a
+        // render's fixed step weren't in that time either. Now it's the level
+        // time that passed, plus, on a frame between two ticks (Lock delta
+        // off), the part of the next one it's drawn ahead (drawn_time.hpp).
+        if (gb->enabled && upd.m_extrapolateFrames)
+            dt = static_cast<float>(upd.m_drawnTime.advance(
+                dt, upd.isLockDelta() ? 0.0 : upd.m_tpsOverflow, upd.getTickTime()));
         PlayLayer::updateVisibility(dt);
         HitboxOverlay::get()->draw(this);
         HitborderOverlay::get()->draw(this);

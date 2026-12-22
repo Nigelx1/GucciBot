@@ -1,11 +1,12 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-o (The package's license file has the full text of the exception the Android build relies on, and the list of what's inside is corrected)"
+    "2026-12-22-p (Frame extrapolation: saws, particles, animations and timed area fades now run at the level's own speed at any TPS and Game speed, and in renders, instead of racing or lagging)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
 #include <cmath>
+#include "core/drawn_time.hpp"
 #include "core/platform.hpp"
 #include "core/portable_tps.hpp"
 #include <filesystem>
@@ -533,6 +534,9 @@ namespace gucci {
         uint32_t m_resetCount = 0;
         double m_speedhack = 1.0;
         double m_tpsOverflow = 0.0;
+        // The level time GD's animations got with Frame extrapolation on
+        // (hook_playlayer.cpp's updateVisibility). A reset starts it over.
+        DrawnTime m_drawnTime;
         bool m_shouldRender = true;
         bool m_realTime = false;
         uint32_t m_maxUPR = 10;
@@ -661,6 +665,12 @@ namespace gucci {
         // gucci_run_to: pause once the frame counter reaches this (0 = off).
         uint32_t m_pauseAtFrame = 0;
         float getTimeWarp() const;
+        // The level time one tick covers. A slow-motion trigger shortens it,
+        // as in GD's own getModifiedDelta (2.2081 Windows, 0x2377b0); a
+        // speed-up runs more ticks instead of longer ones.
+        double getTickTime() const {
+            return getPhysicsDt() * std::fmin(getTimeWarp(), 1.0f);
+        }
         uint32_t getFrame() const;
 
         void incrementFrame() {

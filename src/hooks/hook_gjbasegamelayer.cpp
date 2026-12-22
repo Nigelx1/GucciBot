@@ -163,7 +163,16 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         m_fields->m_undoPending = false;
         if (!undo)
             return;
-        m_gameState = m_fields->m_lastGameState;
+        // GucciBot (2026-12-22): Edit Area Fade and Tint changes keep their
+        // clocks in the game state, and updateVisibility gave those the part
+        // of this tick the frames before it were drawn ahead (drawn_time.hpp),
+        // so the tick only brings the rest. Put back with everything else they
+        // lost that part: at 0.2x (240 TPS, 360 FPS) a 1-second fade took 7 of
+        // the level's. Between ticks only updateVisibility touches these two.
+        auto& last = m_fields->m_lastGameState;
+        last.m_fadeEffectInstances = m_gameState.m_fadeEffectInstances;
+        last.m_tintEffectInstances = m_gameState.m_tintEffectInstances;
+        m_gameState = last;
         m_fields->m_lastP1.load(m_player1);
         m_fields->m_lastP2.load(m_player2);
         m_fields->m_lastGround.load(m_groundLayer);
@@ -225,7 +234,12 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         // updateCamera only writes game-state variables, so loadActualState
         // puts it back.
         updateCamera(dt * 60.0f);
-        updateVisibility(dt);
+        // GucciBot (2026-12-21): no tick ran, so no level time passed. In a
+        // level the hook on it (hook_playlayer.cpp) turns this into the part
+        // of the next tick the frame is drawn ahead; an editor playtest, which
+        // that hook isn't on, counted the frame's time here on top of its
+        // ticks' own, and its saws ran fast.
+        updateVisibility(0.0f);
 
         if (m_player1->m_isDart && m_player1->m_waveTrail)
             m_player1->m_waveTrail->setPosition(m_player1->m_position);

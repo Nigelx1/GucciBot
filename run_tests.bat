@@ -1,5 +1,5 @@
 @echo off
-REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, and the Frame Editor's rules.
+REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, and the Frame Editor's rules.
 
 setlocal
 REM Always this folder's own files. Started from another folder, this used to compile and test that
@@ -37,6 +37,13 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_teleport_tests.cpp /Fe:build\run_teleport_tests.exe /Fo:build\ || exit /b 1
 
 build\run_teleport_tests.exe || exit /b 1
+
+REM The time GD's animations get with Frame extrapolation on (src/core/drawn_time.hpp): it adds up to the level's own
+REM at every TPS, FPS, Game speed and slow motion, however the ticks are split over updates, and never runs backward.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_drawntime_tests.cpp /Fe:build\run_drawntime_tests.exe /Fo:build\ || exit /b 1
+
+build\run_drawntime_tests.exe || exit /b 1
 
 REM Other bots' formats (src/tools/macro_convert): every writer round-trips. zlib comes from the
 REM mod's own build, so build the mod once first.
