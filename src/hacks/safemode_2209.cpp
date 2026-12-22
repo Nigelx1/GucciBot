@@ -736,25 +736,17 @@ class $modify(GB2209SpeedSlider, TimeSpeedControl) {
             if (m_speedLabel)
                 m_speedLabel->setString(formatSpeed(speed).c_str());
         }
-        // GD's own handler (timeSliderChanged) has no return type in the
-        // bindings, so it can't be hooked: the slider's thumb calls this one
-        // instead, which hands over to GD's while GucciBot is switched off.
-        // Left alone if GD's can't be reached that way.
-        if (siteHolds(v2091::kTimeSliderChanged) && m_slider && m_slider->m_touchLogic &&
-            m_slider->m_touchLogic->m_thumb)
-            m_slider->m_touchLogic->m_thumb->setTarget(this, menu_selector(GB2209SpeedSlider::onGucciSlider));
         return true;
     }
 
-    void onGucciSlider(CCObject* sender) {
-        if (!live()) {
-            // GD's own handler, by address (the bindings' has no return type).
-            static bool const s_gdHandler = siteHolds(v2091::kTimeSliderChanged);
-            if (s_gdHandler)
-                reinterpret_cast<void (*)(TimeSpeedControl*, CCObject*)>(geode::base::get() +
-                                                                          v2091::kTimeSliderChanged.offset)(this, sender);
-            return;
-        }
+    // What the slider calls as it moves: GD's init hands it this one, and
+    // nothing else in GD uses it. Hooked like anything else since GucciBot
+    // (2026-12-22): the bindings GucciBot started with had no return type for
+    // it, so the slider's thumb was pointed at a handler of GucciBot's, which
+    // called GD's by address.
+    void timeSliderChanged(CCObject* sender) {
+        if (!live())
+            return TimeSpeedControl::timeSliderChanged(sender);
         float const value = static_cast<SliderThumb*>(sender)->getValue();
         double const speed = roundToStep(value * (kMaxSpeed - kMinSpeed) + kMinSpeed);
         setBotSpeed(speed);
