@@ -130,9 +130,9 @@ namespace gucci::queue {
         return out;
     }
 
-    // A level's name made safe for a file name, with its ID: "Bloodbath
-    // (10565740)". The Pathfinder queue saves its win under this name.
-    inline std::string macroNameFor(std::string_view levelName, int id) {
+    // A level's (or a creator's) name made safe for a file name. Names come from
+    // online levels, so a slash in one must never pick another folder.
+    inline std::string fileNameFrom(std::string_view levelName) {
         static constexpr std::string_view kIllegal = "\\/:*?\"<>|";
         std::string base;
         for (char c : levelName) {
@@ -146,7 +146,13 @@ namespace gucci::queue {
         base = first == std::string::npos ? std::string() : base.substr(first);
         if (base.empty())
             base = "Level";
-        return base + " (" + std::to_string(id) + ")";
+        return base;
+    }
+
+    // The same with the level's ID: "Bloodbath (10565740)". The Pathfinder
+    // queue saves its win under this name.
+    inline std::string macroNameFor(std::string_view levelName, int id) {
+        return fileNameFrom(levelName) + " (" + std::to_string(id) + ")";
     }
 
     // The level ID a queue-made macro's name carries ("Bloodbath (10565740)",

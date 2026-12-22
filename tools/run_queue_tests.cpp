@@ -53,6 +53,11 @@ int main() {
     CHECK(macroNameFor(" a/b:c? ", 7) == "abc (7)");
     CHECK(macroNameFor("dots...", 7) == "dots (7)");
     CHECK(macroNameFor("", 9) == "Level (9)");
+    // The same rule names a render: never a way into another folder.
+    CHECK(fileNameFrom("Bloodbath") == "Bloodbath");
+    CHECK(fileNameFrom("..\\..\\Desktop\\x") == "....Desktopx");
+    CHECK(fileNameFrom("C:/x") == "Cx");
+    CHECK(fileNameFrom("...") == "Level");
     CHECK(idFromMacroName("Bloodbath (10565740)") == 10565740);
     CHECK(idFromMacroName("Bloodbath (10565740) furthest") == 10565740);
     CHECK(idFromMacroName("Bloodbath (10565740) 2") == 10565740);

@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-i (The package now carries the license texts of everything inside it)"
+    "2026-12-22-j (Renders: with File name left blank, a new video never replaces one that's already there. A level's name can't lead it to another folder either)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

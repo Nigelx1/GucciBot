@@ -4,6 +4,7 @@
 #include "analysis/ac/sound.hpp"
 #include "analysis/ac/shim.hpp"  // SLSettings (the intro reads the frame-window switch)
 #include "hacks/hitborders.hpp"
+#include "tools/queue_core.hpp"  // fileNameFrom
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PlayLayer.hpp>
@@ -445,12 +446,20 @@ namespace gucci {
         if (!customName.empty()) {
             fileName = customName + "." + m_settings.m_extension;
         } else if (m_autoVideoName && pl->m_level) {
-            std::string formatted(m_videoNameTemplate);
-            replaceString(formatted, "%name%", pl->m_level->m_levelName);
-            replaceString(formatted, "%id%", std::to_string(pl->m_level->m_levelID.value()));
-            replaceString(formatted, "%creator%", pl->m_level->m_creatorName);
-            replaceString(formatted, "%rand%", std::to_string(rand()));
-            fileName = formatted + "." + m_settings.m_extension;
+            // A name nobody typed must not replace a video that's already there
+            // (FFmpeg empties the file it opens), and rand() repeats: it only
+            // goes to 32767 on Windows. So: draw until the name is free.
+            for (int tries = 0; tries < 5000; ++tries) {
+                std::string formatted(m_videoNameTemplate);
+                replaceString(formatted, "%name%", queue::fileNameFrom(std::string(pl->m_level->m_levelName)));
+                replaceString(formatted, "%id%", std::to_string(pl->m_level->m_levelID.value()));
+                replaceString(formatted, "%creator%", queue::fileNameFrom(std::string(pl->m_level->m_creatorName)));
+                replaceString(formatted, "%rand%", std::to_string(rand()));
+                fileName = formatted + "." + m_settings.m_extension;
+                std::error_code taken;
+                if (!fs::exists(outDir / fs::path(std::u8string(fileName.begin(), fileName.end())), taken))
+                    break;
+            }
         } else {
             fileName = m_settings.m_outputPath + "." + m_settings.m_extension;
         }
