@@ -241,8 +241,12 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         // level the hook on it (hook_playlayer.cpp) turns this into the part
         // of the next tick the frame is drawn ahead; an editor playtest, which
         // that hook isn't on, counted the frame's time here on top of its
-        // ticks' own, and its saws ran fast.
-        updateVisibility(0.0f);
+        // ticks' own, and its saws ran fast. Nothing is drawn ahead there, so
+        // since 2026-12-22 it keeps what the last tick drew, as with Frame
+        // extrapolation off: with 0 here its faded objects blinked (the hook
+        // says why).
+        if (pl)
+            updateVisibility(0.0f);
 
         if (m_player1->m_isDart && m_player1->m_waveTrail)
             m_player1->m_waveTrail->setPosition(m_player1->m_position);

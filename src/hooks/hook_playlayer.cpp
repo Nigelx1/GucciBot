@@ -1529,10 +1529,25 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // render's fixed step weren't in that time either. Now it's the level
         // time that passed, plus, on a frame between two ticks (Lock delta
         // off), the part of the next one it's drawn ahead (drawn_time.hpp).
-        if (gb->enabled && upd.m_extrapolateFrames)
+        auto& index = m_gameState.m_commandIndex;
+        auto const tickIndex = index;
+        if (gb->enabled && upd.m_extrapolateFrames) {
+            // GucciBot (2026-12-22): GD makes every object on screen fully
+            // visible in here and then lays its area fades on, but not twice
+            // on one object while the command index stays the same (GameObject::
+            // setAreaOpacity), and only a tick moves that. So on a frame
+            // between two ticks (dt 0) faded objects blinked at full opacity.
+            // Such a frame gets an index of its own: ticks count up from 0 and
+            // never come this far. Only for GD: the overlays' predictions below
+            // count on from the last tick's.
+            static uint32_t s_between = 0;
+            if (dt == 0.0f)
+                index = 0x80000000u | s_between++;
             dt = static_cast<float>(upd.m_drawnTime.advance(
                 dt, upd.isLockDelta() ? 0.0 : upd.m_tpsOverflow, upd.getTickTime()));
+        }
         PlayLayer::updateVisibility(dt);
+        index = tickIndex;
         HitboxOverlay::get()->draw(this);
         HitborderOverlay::get()->draw(this);
     }

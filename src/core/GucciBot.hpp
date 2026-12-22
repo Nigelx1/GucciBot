@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-r (Frame extrapolation: in slow motion the player is drawn as far ahead as the frame really is, so it moves smoothly there too)"
+    "2026-12-22-s (Frame extrapolation: objects with an area fade no longer blink between ticks)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
