@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-au (A Pathfinder search asked for just before a level is left no longer starts by itself in the next level, and the game doesn't stay frozen after it)"
+    "2026-12-22-av (GucciBot compiles for GD 2.2091 on Mac and Android too, with the menu, keys and restart hold redone for them; there is no file for them yet, because their safe mode comes next)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

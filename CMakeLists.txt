@@ -49,23 +49,41 @@ string(REGEX MATCH "^[0-9]+" GB_GEODE_MAJOR "${GB_GEODE_SDK_VERSION}")
 if(GB_GEODE_MAJOR GREATER_EQUAL 6)
     set(GB_GEODE6 ON)
     message(STATUS "GucciBot: Geode ${GB_GEODE_SDK_VERSION} build (GD 2.2091)")
-    # Geode 6 builds only Windows so far: iOS's 2.2091 bindings miss 42 of
-    # GucciBot's hooks, and the phone ImGui patches aren't redone for the
-    # newer gd-imgui-cocos yet (docs/PORT_2209_ASSESSMENT.md).
-    if(NOT WIN32)
-        message(FATAL_ERROR "GucciBot's Geode 6 (GD 2.2091) build is Windows only for now")
+    # Windows, macOS and Android. Not iOS yet: its 2.2091 bindings still miss
+    # some of the functions GucciBot hooks (docs/PORT_2209_ASSESSMENT.md).
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
+        message(FATAL_ERROR "GucciBot has no Geode 6 (GD 2.2091) build for iOS yet")
     endif()
-    # The bindings commit Geode 6.0.0-beta.1 came out with: the last on main
-    # before its release (2026-11-20 23:03 UTC). It was alpha.2's 7a670e9
-    # until then; Geode's beta loader refuses a mod built for an alpha.
-    set(GB_BINDINGS_COMMIT 78d5bb4eb0732dd636ae16d4dcf6e5ce84ec1221)
-    # Its codegen keeps a renamed member's old name as a union with the new
-    # one, and a union holding a CCPoint can't be copied, so GJGameState
-    # couldn't be either (practice checkpoints and the path preview copy it).
-    # The patch keeps old names only for scalars and pointers; same layout.
-    set(GB_BINDINGS_PATCH PATCH_COMMAND ${CMAKE_COMMAND}
-        "-DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/bindings-g6-copyable-renames.patch"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_once.cmake")
+    if(WIN32)
+        # The bindings commit Geode 6.0.0-beta.1 came out with: the last on main
+        # before its release (2026-11-20 23:03 UTC). It was alpha.2's 7a670e9
+        # until then; Geode's beta loader refuses a mod built for an alpha.
+        set(GB_BINDINGS_COMMIT 78d5bb4eb0732dd636ae16d4dcf6e5ce84ec1221)
+        # Its codegen keeps a renamed member's old name as a union with the new
+        # one, and a union holding a CCPoint can't be copied, so GJGameState
+        # couldn't be either (practice checkpoints and the path preview copy it).
+        # The patch keeps old names only for scalars and pointers; same layout.
+        set(GB_BINDINGS_PATCH PATCH_COMMAND ${CMAKE_COMMAND}
+            "-DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/bindings-g6-copyable-renames.patch"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_once.cmake")
+    else()
+        # macOS and Android have their own, newer pin (2026-12-22): the one
+        # above lacks the Mac's addresses of several functions GucciBot hooks
+        # (Intel Macs' speed slider and save journal among them) and puts some
+        # GJBaseGameLayer and PlayerObject members 4 bytes early on 32-bit
+        # Android. This is bindings' main of 2026-12-19. It keeps a renamed
+        # member's old name as a property instead of a union, so it needs no
+        # patch. Windows moves here with the next move of all the pins.
+        set(GB_BINDINGS_COMMIT 6a18740ca02332f6a2424fb14b8db39060717cb0)
+        set(GB_BINDINGS_PATCH "")
+        # Geode 6's fmt can be a C++ module as well. Newer CMakes (4.5.1 on
+        # GitHub's Ubuntu 26.04 image) then scan for modules and look for the
+        # compiler's own std module, and with Android's NDK they end up in
+        # Ubuntu's C++ headers ("'bits/stdc++.h' file not found"). Nothing here
+        # uses modules. build-geode-mod turned the scan off too, after the
+        # commit the workflows pin.
+        set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+    endif()
 else()
     set(GB_GEODE6 OFF)
     set(GB_BINDINGS_COMMIT d641858f3e1cd2c6d86013c799f224ebdb8ec1cd)
@@ -97,8 +115,30 @@ set(IMGUI_VERSION "v1.91.4" CACHE STRING "Pin imgui version" FORCE)
 # On a phone or tablet the menu is drawn bigger as a whole:
 # imgui-cocos-frame-scale.patch lets ImGui lay out a display smaller than the
 # GL frame and scales its drawing and touches to match (src/ui/look.cpp sets
-# the scale). Android and iOS only; Windows and macOS fetch it as before.
-if (GB_GEODE6)
+# the scale). Android and iOS only; Windows fetches it as it is, and so does
+# macOS on GD 2.2081.
+if (GB_GEODE6 AND ANDROID)
+    # The same commit as below, with the frame-scale patch redone for it, and
+    # with touches reaching the menu on Geode 6.1.0, which that commit doesn't
+    # do (its issue 28, open since 2026-12-08).
+    CPMAddPackage(
+        NAME gd-imgui-cocos
+        GITHUB_REPOSITORY matcool/gd-imgui-cocos
+        GIT_TAG 934958c68b1f050a8976d893584fa71368c1df1f
+        PATCHES
+            "${CMAKE_CURRENT_SOURCE_DIR}/patches/imgui-cocos-frame-scale-g6.patch"
+            "${CMAKE_CURRENT_SOURCE_DIR}/patches/imgui-cocos-phone-touch-g6.patch"
+    )
+elseif (GB_GEODE6 AND APPLE)
+    # The same commit as below. Its keyboard code and Geode 6's, both new, give
+    # a Mac's Backspace and Cmd+V to ImGui twice; the patch leaves one of each.
+    CPMAddPackage(
+        NAME gd-imgui-cocos
+        GITHUB_REPOSITORY matcool/gd-imgui-cocos
+        GIT_TAG 934958c68b1f050a8976d893584fa71368c1df1f
+        PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/imgui-cocos-mac-keys-g6.patch"
+    )
+elseif (GB_GEODE6)
     # The first gd-imgui-cocos for Geode 6 and GD 2.2091 (2026-11-03).
     CPMAddPackage("gh:matcool/gd-imgui-cocos#934958c68b1f050a8976d893584fa71368c1df1f")
 elseif (CMAKE_SYSTEM_NAME STREQUAL "iOS")
@@ -205,9 +245,51 @@ if(GB_GEODE6)
     # the Geode 5 one. setup_geode_mod reads mod.json from
     # CMAKE_CURRENT_SOURCE_DIR, so that points at the copy for the one call.
     set(GB_MOD_ROOT "${CMAKE_BINARY_DIR}/mod-geode6")
+    # The platforms the file is for, by mod.json's names. A build on its own
+    # names only the platform it is built for, as the Windows file always has.
+    # A package that holds several platforms keeps one job's mod.json and
+    # about.md, so the workflow that makes one tells every job the whole list
+    # (-DGB_PACKAGE_PLATFORMS=win,mac,android) and the newest Geode among the
+    # SDKs its jobs build with (-DGB_PACKAGE_GEODE=6.1.0): the file needs that.
+    if(WIN32)
+        set(GB_PLATFORM win)
+    elseif(ANDROID)
+        set(GB_PLATFORM android)
+    else()
+        set(GB_PLATFORM mac)
+    endif()
+    if(GB_PACKAGE_PLATFORMS)
+        string(REPLACE "," ";" GB_PLATFORMS "${GB_PACKAGE_PLATFORMS}")
+    else()
+        set(GB_PLATFORMS ${GB_PLATFORM})
+    endif()
+    if(NOT GB_PLATFORM IN_LIST GB_PLATFORMS)
+        message(FATAL_ERROR "GB_PACKAGE_PLATFORMS (${GB_PACKAGE_PLATFORMS}) leaves out ${GB_PLATFORM}, which this build is for")
+    endif()
+    if(NOT GB_PACKAGE_GEODE)
+        set(GB_PACKAGE_GEODE ${GEODE_VERSION_FULL})
+    endif()
+    set(GB_GD_KEYS "")
+    set(GB_PLATFORM_NAMES "")
+    foreach(GB_KEY IN LISTS GB_PLATFORMS)
+        list(APPEND GB_GD_KEYS "\"${GB_KEY}\": \"${GEODE_GD_VERSION}\"")
+        if(GB_KEY STREQUAL "win")
+            list(APPEND GB_PLATFORM_NAMES "Windows")
+        elseif(GB_KEY STREQUAL "mac")
+            list(APPEND GB_PLATFORM_NAMES "macOS")
+        elseif(GB_KEY STREQUAL "android")
+            list(APPEND GB_PLATFORM_NAMES "Android")
+        else()
+            message(FATAL_ERROR "no GD 2.2091 build for \"${GB_KEY}\" (GB_PACKAGE_PLATFORMS)")
+        endif()
+    endforeach()
+    list(JOIN GB_GD_KEYS ", " GB_GD_KEYS)
+    list(JOIN GB_PLATFORM_NAMES ", " GB_PLATFORM_NAMES)
+    string(REGEX REPLACE ", ([A-Za-z]+)$" " or \\1" GB_PLATFORM_NAMES "${GB_PLATFORM_NAMES}")
+
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/mod.json" GB_MOD_JSON)
     string(JSON GB_MOD_JSON SET "${GB_MOD_JSON}" geode "\"${GEODE_VERSION_FULL}\"")
-    string(JSON GB_MOD_JSON SET "${GB_MOD_JSON}" gd "{\"win\": \"${GEODE_GD_VERSION}\"}")
+    string(JSON GB_MOD_JSON SET "${GB_MOD_JSON}" gd "{${GB_GD_KEYS}}")
     string(JSON GB_RES_COUNT LENGTH "${GB_MOD_JSON}" resources files)
     math(EXPR GB_RES_LAST "${GB_RES_COUNT} - 1")
     foreach(i RANGE ${GB_RES_LAST})
@@ -226,10 +308,15 @@ if(GB_GEODE6)
     # warning naming the line: a release-day edit to about.md must not stop
     # the 2.2091 build (it runs on every push to master), but the warning says
     # to give that line a proper swap here.
+    if(GB_PLATFORMS STREQUAL "win")
+        set(GB_ABOUT_NEEDS "- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GB_PACKAGE_GEODE}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything, at any tick rate. macOS and Android on GD ${GEODE_GD_VERSION} come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder.")
+    else()
+        set(GB_ABOUT_NEEDS "- Geometry Dash ${GEODE_GD_VERSION} on ${GB_PLATFORM_NAMES}, with Geode ${GB_PACKAGE_GEODE} or a later Geode 6. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}. On Windows it has everything, at any tick rate. It's experimental on macOS and Android, where some things still need Windows (see Platforms). There is no iOS version for GD ${GEODE_GD_VERSION} yet. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder.")
+    endif()
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/about.md" GB_ABOUT)
     string(REPLACE
         "- Geometry Dash 2.2081 on Windows, macOS, iOS or Android, Geode 5.10.1+ (macOS, iOS and Android are experimental: see Platforms)"
-        "- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GEODE_VERSION_FULL}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything, at any tick rate. macOS and Android on GD ${GEODE_GD_VERSION} come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder."
+        "${GB_ABOUT_NEEDS}"
         GB_ABOUT "${GB_ABOUT}")
     string(REPLACE
         "- Silicate's full physics engine — exact GD 2.2081 offsets, proper TPS bypass,"
@@ -240,7 +327,7 @@ if(GB_GEODE6)
     # again below.)
     set(GB_ABOUT "\n${GB_ABOUT}")
     string(REGEX REPLACE "\n- Geometry Dash 2[.]2081[^\n]*"
-        "\n- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GEODE_VERSION_FULL}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything, at any tick rate. macOS and Android on GD ${GEODE_GD_VERSION} come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder."
+        "\n${GB_ABOUT_NEEDS}"
         GB_ABOUT "${GB_ABOUT}")
     string(SUBSTRING "${GB_ABOUT}" 1 -1 GB_ABOUT)
     # Anything else that still names 2.2081: the version number is swapped and
@@ -259,6 +346,12 @@ if(GB_GEODE6)
     set(CMAKE_CURRENT_SOURCE_DIR "${GB_MOD_ROOT}")
     setup_geode_mod(${PROJECT_NAME})
     set(CMAKE_CURRENT_SOURCE_DIR "${GB_REAL_SOURCE_DIR}")
+    if(NOT GB_PACKAGE_GEODE STREQUAL GEODE_VERSION_FULL)
+        # Only now: setup_geode_mod wants the SDK's own version in there. The
+        # file is packaged from this copy when the build ends.
+        string(JSON GB_MOD_JSON SET "${GB_MOD_JSON}" geode "\"${GB_PACKAGE_GEODE}\"")
+        file(WRITE "${GB_MOD_ROOT}/mod.json" "${GB_MOD_JSON}")
+    endif()
 else()
     setup_geode_mod(${PROJECT_NAME})
 endif()

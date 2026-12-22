@@ -824,12 +824,15 @@ inline constexpr std::size_t kHeadTo = offsetof(GJGameState, m_spawnChannelRelat
 }  // namespace world::off::detail
 static_assert(offsetof(GJGameState, m_isFreeMode) >= world::off::detail::kHeadFrom &&
               offsetof(GJGameState, m_isFreeMode) + sizeof(bool) <= world::off::detail::kHeadTo);
-static_assert(offsetof(GJGameState, m_unkBool9) >= world::off::detail::kHeadFrom &&
-              offsetof(GJGameState, m_unkBool9) + sizeof(bool) <= world::off::detail::kHeadTo);
-static_assert(offsetof(GJGameState, m_unkFloat3) >= world::off::detail::kHeadFrom &&
-              offsetof(GJGameState, m_unkFloat3) + sizeof(float) <= world::off::detail::kHeadTo);
-static_assert(offsetof(GJGameState, m_unkFloat2) >= world::off::detail::kHeadFrom &&
-              offsetof(GJGameState, m_unkFloat2) + sizeof(float) <= world::off::detail::kHeadTo);
+static_assert(offsetof(GJGameState, GB_FIELD(m_unkBool9, m_disableCameraGridSnap)) >= world::off::detail::kHeadFrom &&
+              offsetof(GJGameState, GB_FIELD(m_unkBool9, m_disableCameraGridSnap)) + sizeof(bool) <=
+                  world::off::detail::kHeadTo);
+static_assert(offsetof(GJGameState, GB_FIELD(m_unkFloat3, m_cameraEasing)) >= world::off::detail::kHeadFrom &&
+              offsetof(GJGameState, GB_FIELD(m_unkFloat3, m_cameraEasing)) + sizeof(float) <=
+                  world::off::detail::kHeadTo);
+static_assert(offsetof(GJGameState, GB_FIELD(m_unkFloat2, m_cameraPadding)) >= world::off::detail::kHeadFrom &&
+              offsetof(GJGameState, GB_FIELD(m_unkFloat2, m_cameraPadding)) + sizeof(float) <=
+                  world::off::detail::kHeadTo);
 static_assert(sizeof(GJGameState::m_dualRelated) == sizeof(uint32_t));
 #endif
 

@@ -3689,7 +3689,7 @@ namespace gucci {
             return false;
         fwMuteHolds = 1;
         fwSavedMusicVolume = fmod->getBackgroundMusicVolume();
-        fwSavedEffectsVolume = fmod->getEffectsVolume();
+        fwSavedEffectsVolume = GB_EFFECTS_VOLUME(fmod);
         fmod->setBackgroundMusicVolume(0.f);
         fmod->setEffectsVolume(0.f);
         return true;

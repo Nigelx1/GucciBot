@@ -1,0 +1,28 @@
+--- a/src/hooks.cpp
++++ b/src/hooks.cpp
+@@ -161,19 +161,13 @@ $execute {
+         #endif
+ 
+ 			const auto imKey = cocosToImGuiKey(evt.key);
+-			if (imKey != ImGuiKey_None) {
++			// GucciBot patch (macOS build only): not Backspace, and no pasting.
++			// Geode 6 on a Mac hands both to cocos's text input as well, before
++			// this event (loader/src/platform/mac/input.mm), so the CCIMEDispatcher
++			// hooks above have given them to ImGui by now: one Backspace deleted
++			// two letters and Cmd+V pasted twice.
++			if (imKey != ImGuiKey_None && imKey != ImGuiKey_Backspace) {
+ 				io.AddKeyEvent(imKey, isDown);
+-
+-				// handle pasting
+-				if (isDown && evt.key == KEY_V
+-			#ifdef GEODE_IS_MACOS
+-					&& (evt.modifiers & KeyboardModifier::Super)
+-			#else
+-					&& (evt.modifiers & KeyboardModifier::Control)
+-			#endif
+-				) {
+-					io.AddInputCharactersUTF8(clipboard::read().c_str());
+-				}
+ 			}
+ 		}
+ 

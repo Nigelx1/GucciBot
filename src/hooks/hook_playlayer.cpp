@@ -160,19 +160,25 @@ namespace {
     // chord 0x10052, Ctrl+R, to action 10011 Full Reset. Shift+R is a plain
     // restart on 2.2081 and bound to nothing on 2.2091.)
     // (GBPortableRestartHold, at the end of this file; Windows does it with
-    // the byte patch at UILayer::handleKeypress +0x12c, engine_updater.cpp).
+    // the byte patch at UILayer::handleKeypress +0x12c, engine_updater.cpp, and
+    // on 2.2091 with the ones in UILayer::handleAction, core/gd_addresses.hpp).
     // GD's restart key first forgets which touch holds each player's button
     // (m_p1TouchId = m_p2TouchId = -1), then resets the level. The hook keeps
     // the two IDs from before the key here, and resetLevel puts them back
     // before restoreHoldOnReset reads them.
+#if GB_GEODE6 && !defined(GEODE_IS_WINDOWS)
+#define GB_RESTART_KEY_FN "UILayer::handleAction"
+#else
+#define GB_RESTART_KEY_FN "UILayer::handleKeypress"
+#endif
     struct RestartKeyHold {
-        UILayer* ui = nullptr;  // set only while a key down is inside handleKeypress
+        UILayer* ui = nullptr;  // set only while a key down is inside GB_RESTART_KEY_FN
         int p1 = -1;
         int p2 = -1;
         bool logged = false;
     } s_restartKeyHold;
 
-    // From inside the restart key's handleKeypress: the touch IDs as they
+    // From inside the restart key's GB_RESTART_KEY_FN: the touch IDs as they
     // were before the key. Nothing to do outside it, or when nothing was held.
     void putRestartKeyHoldBack(const char* where) {
         auto& h = s_restartKeyHold;
@@ -184,7 +190,7 @@ namespace {
         h.ui->m_p2TouchId = h.p2;
         if (!h.logged) {
             h.logged = true;
-            log::info("[GucciBot] Restart key: kept the held touch through UILayer::handleKeypress ({}). "
+            log::info("[GucciBot] Restart key: kept the held touch through " GB_RESTART_KEY_FN " ({}). "
                       "Logged once.",
                       where);
         }
@@ -1992,11 +1998,46 @@ class $modify(GBPortableCheckpoint, PlayLayer) {
 // iOS GD takes no keys. The log says once that it kept a hold. Untested on a
 // device.
 //
-// GD 2.2091 on Windows (the Geode 6 build) has no UILayer::handleKeypress to
-// hook: the bindings mark it inline there (RobTop's new keybind system took
-// its job, docs/PORT_2209_ASSESSMENT.md). Until the restart key's new home is
-// found, that build doesn't keep the held touch through the restart key.
-#if !(GB_GEODE6 && defined(GEODE_IS_WINDOWS))
+// GD 2.2091 has no UILayer::handleKeypress to hook: it's inline on every
+// platform, and RobTop's new keybind system took its job
+// (docs/PORT_2209_ASSESSMENT.md). There each restart key is an action that
+// UILayer::handleAction carries out: Windows patches the spots in it that
+// forget the touches (core/gd_addresses.hpp, kRestartKey and the four after
+// it).
+//
+// GucciBot (2026-12-22): on macOS and Android, GD 2.2091's keys are kept the
+// same way as 2.2081's, around handleAction. Read from the 2.2091 Windows
+// binary: only these five actions set the two IDs to -1, each right before it
+// resets the level itself (resetLevel, fullReset or resetLevelFromStart), so
+// resetLevel's hook puts them back in time here too. Untested on a device.
+#if GB_GEODE6 && !defined(GEODE_IS_WINDOWS)
+class $modify(GBPortableRestartHold, UILayer) {
+    static bool restarts(int action) {
+        switch (static_cast<GJActionID>(action)) {
+            case GJActionID::Retry:
+            case GJActionID::FullReset:
+            case GJActionID::StartPosPrev:
+            case GJActionID::StartPosNext:
+            case GJActionID::StartPosNone:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool handleAction(int action, bool down, double timestamp) {
+        auto& h = s_restartKeyHold;
+        if (!down || h.ui || !restarts(action) || !GucciEngine::get()->enabled)
+            return UILayer::handleAction(action, down, timestamp);
+        h.ui = this;
+        h.p1 = m_p1TouchId;
+        h.p2 = m_p2TouchId;
+        bool const taken = UILayer::handleAction(action, down, timestamp);
+        h.ui = nullptr;
+        return taken;
+    }
+};
+#elif !GB_GEODE6
 class $modify(GBPortableRestartHold, UILayer) {
     void handleKeypress(cocos2d::enumKeyCodes key, bool down, double timestamp) {
         auto& h = s_restartKeyHold;
@@ -2009,5 +2050,5 @@ class $modify(GBPortableRestartHold, UILayer) {
         h.ui = nullptr;
     }
 };
-#endif // handleKeypress hookable
+#endif // handleAction or handleKeypress
 #endif

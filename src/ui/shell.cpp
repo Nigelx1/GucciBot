@@ -2407,7 +2407,7 @@ namespace gucci::ui {
             {
                 bool off = false;
                 ImGui::BeginDisabled();
-#if GB_GEODE6
+#if GB_GEODE6 && defined(GEODE_IS_WINDOWS)
                 // Windows too, so not "Windows only".
                 kit::SwitchRow("High TPS precision",
                                "Not on GD 2.2091 yet. A macro made with it on won't replay the same here", &off);

@@ -211,9 +211,11 @@ namespace gucci {
         p->m_unk838 = m_unk838;
         p->m_stateOnGround = m_stateOnGround;
         p->m_stateUnk = m_stateUnk;
+#if !GB_G6_NEWER_BINDINGS  // gone from PlayerObject there (geode_compat.hpp)
         p->m_stateNoStickX = m_stateNoStickX;
         p->m_stateNoStickY = m_stateNoStickY;
         p->m_stateUnk2 = m_stateUnk2;
+#endif
         p->m_stateBoostX = m_stateBoostX;
         p->m_stateBoostY = m_stateBoostY;
         p->m_maybeStateForce2 = m_maybeStateForce2;
@@ -231,6 +233,9 @@ namespace gucci {
         p->m_isOnIce = m_isOnIce;
         p->m_physDeltaRelated = m_physDeltaRelated;
         p->m_isOnGround4 = m_isOnGround4;
+#if GB_G6_NEWER_BINDINGS
+        p->m_wasCollidingTopOrBottom = m_wasCollidingTopOrBottom;
+#endif
         p->m_maybeSlidingTime = m_maybeSlidingTime;
         p->m_maybeSlidingStartTime = m_maybeSlidingStartTime;
         p->m_changedDirectionsTime = m_changedDirectionsTime;
@@ -471,9 +476,11 @@ namespace gucci {
         c.m_unk838 = p->m_unk838;
         c.m_stateOnGround = p->m_stateOnGround;
         c.m_stateUnk = p->m_stateUnk;
+#if !GB_G6_NEWER_BINDINGS
         c.m_stateNoStickX = p->m_stateNoStickX;
         c.m_stateNoStickY = p->m_stateNoStickY;
         c.m_stateUnk2 = p->m_stateUnk2;
+#endif
         c.m_stateBoostX = p->m_stateBoostX;
         c.m_stateBoostY = p->m_stateBoostY;
         c.m_maybeStateForce2 = p->m_maybeStateForce2;
@@ -491,6 +498,9 @@ namespace gucci {
         c.m_isOnIce = p->m_isOnIce;
         c.m_physDeltaRelated = p->m_physDeltaRelated;
         c.m_isOnGround4 = p->m_isOnGround4;
+#if GB_G6_NEWER_BINDINGS
+        c.m_wasCollidingTopOrBottom = p->m_wasCollidingTopOrBottom;
+#endif
         c.m_maybeSlidingTime = p->m_maybeSlidingTime;
         c.m_maybeSlidingStartTime = p->m_maybeSlidingStartTime;
         c.m_changedDirectionsTime = p->m_changedDirectionsTime;

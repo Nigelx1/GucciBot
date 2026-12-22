@@ -57,6 +57,16 @@
 #define GB_PLAYLAYER_INIT_ARGS level, useReplay, dontCreateObjects
 #endif
 
+// GD's own sound volume. In GD 2.2091's Mac build
+// FMODAudioEngine::getEffectsVolume is only ever inlined into its callers, so
+// there is no function to call: the Mac reads the member it returns, as the
+// bindings' own inline version does. (2.2081's Mac build has the function.)
+#if GB_GEODE6 && defined(GEODE_IS_MACOS)
+#define GB_EFFECTS_VOLUME(fmod) (fmod)->m_sfxVolume
+#else
+#define GB_EFFECTS_VOLUME(fmod) (fmod)->getEffectsVolume()
+#endif
+
 // A GD member that has another name in the GD 2.2091 bindings (renamed, or an
 // unnamed m_unk field that got its real name), written with both names:
 //     p->GB_FIELD(m_ringRelatedSet, m_usedRings)
@@ -66,6 +76,22 @@
 #define GB_FIELD(gd2081, gd2091) gd2091
 #else
 #define GB_FIELD(gd2081, gd2091) gd2081
+#endif
+
+// GB_G6_NEWER_BINDINGS: the GD 2.2091 builds for macOS and Android use newer
+// bindings than the Windows one (CMakeLists.txt, GB_BINDINGS_COMMIT). Two
+// things differ there:
+// - PlayerObject: m_stateNoStickX, m_stateNoStickY and m_stateUnk2 are gone
+//   (they were the first bytes of m_stateBoostY, which the older list has one
+//   place too late), and m_wasCollidingTopOrBottom is new.
+// - A renamed member's old name is a property: it reads and writes the member,
+//   but offsetof, sizeof and & can't take it, and a const object doesn't have
+//   it. Those places use the new name there.
+// When the Windows pin moves to the same commit, this is GB_GEODE6.
+#if GB_GEODE6 && !defined(GEODE_IS_WINDOWS)
+#define GB_G6_NEWER_BINDINGS 1
+#else
+#define GB_G6_NEWER_BINDINGS 0
 #endif
 
 #if GB_GEODE6

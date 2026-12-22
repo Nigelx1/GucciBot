@@ -2312,7 +2312,7 @@ namespace gucci::ui::pages {
     } // namespace
 
     void calculate() {
-#if GB_GEODE6
+#if GB_GEODE6 && defined(GEODE_IS_WINDOWS)
         kit::Note("Calculate is new on GD 2.2091: it has been checked mostly on GD 2.2081 so far. If its windows look "
                   "wrong here, please report it.",
                   Tone::Warn);

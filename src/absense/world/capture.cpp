@@ -105,7 +105,7 @@ namespace world {
 #define WORLD_CMD_TAIL(X)                                     \
     X(objectRotation, m_gameObjectRotation)                   \
     X(interpRelatedTrue, m_someInterpValue2RelatedTrue)       \
-    X(unk204, m_unkInt204)
+    X(unk204, GB_FIELD(m_unkInt204, m_stepStamp))
 
 // Both Windows tables (core/platform.hpp GB_WORLD_TABLE): GroupCommandObject2
 // is laid out the same in GD 2.2091's bindings (GucciBot, lane world2209).
@@ -247,7 +247,7 @@ WorldState World::captureLive(GJBaseGameLayer* pl, bool withActions) {
     ws.channel = gs.m_currentChannel;
     // The options trigger's unlink-dual-gravity, which the copies' gravity
     // reads and 2899 changes (world/fire.cpp (ai)).
-    ws.unlinkedDual = gs.m_unkBool31;
+    ws.unlinkedDual = gs.GB_FIELD(m_unkBool31, m_unlinkDualGravity);
     // The level's points and running time, which the item triggers read and
     // write (world/fire.cpp (ae)).
     ws.points = gs.m_points;

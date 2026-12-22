@@ -1,0 +1,32 @@
+--- a/src/backend.cpp
++++ b/src/backend.cpp
+@@ -359,11 +359,17 @@ void ImGuiCocos::newFrame() {
+ 		io.DeltaTime = 1.f / 60.f;
+ 	}
+ 
++	// GucciBot patch (phone builds only): a phone has no mouse, only touches
++	// (src/hooks.cpp). getMousePos() said (0, 0) there until Geode 6.1.0,
++	// which says (0, the screen's height): ImGui's mouse sat in the top left
++	// corner and no touch reached the menu.
++#ifndef GEODE_IS_MOBILE
+ 	if (auto pos = geode::cocos::getMousePos(); !pos.isZero()) {
+ 		const auto mouse = cocosToFrame(pos);
+ 		io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+ 		io.AddMousePosEvent(mouse.x, mouse.y);
+ 	}
++#endif
+ 
+ 	auto* kb = director->getKeyboardDispatcher();
+ 	io.KeyAlt = kb->getAltKeyPressed() || kb->getCommandKeyPressed(); // look
+--- a/src/hooks.cpp
++++ b/src/hooks.cpp
+@@ -222,7 +222,8 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
+ 		if (!touch) return CCTouchDispatcher::touches(touches, event, type);
+ 
+ 		// add mouse source events, so imgui can handle touches right
+-		if (geode::cocos::getMousePos().isZero()) {
++		// GucciBot patch (phone builds only): always (src/backend.cpp, newFrame).
++		{
+ 			// touch->getLocation() can be different from geode::cocos::getMousePos()!
+ 			const auto pos = ImGuiCocos::cocosToFrame(touch->getLocation());
+ 			io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);

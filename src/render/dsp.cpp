@@ -259,7 +259,7 @@ namespace gucci {
         void enter(double musicVolume, double sfxVolume) {
             auto engine = FMODAudioEngine::get();
             s_previousMusicVolume = engine->getBackgroundMusicVolume();
-            s_previousSFXVolume = engine->getEffectsVolume();
+            s_previousSFXVolume = GB_EFFECTS_VOLUME(engine);
             // Left at full. The two SFX categories are scaled where they are
             // played instead (audio_hook.cpp), because this one knob is global
             // -- setting it to the gameplay volume would silence the level's

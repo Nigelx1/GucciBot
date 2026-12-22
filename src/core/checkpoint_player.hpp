@@ -223,6 +223,11 @@ namespace gucci {
         bool m_isOnIce = false;
         double m_physDeltaRelated = 0.0;
         bool m_isOnGround4 = false;
+#if GB_G6_NEWER_BINDINGS
+        // GucciBot (2026-12-22): GD 2.2091's own checkpoints (PlayerCheckpoint)
+        // save it as well.
+        bool m_wasCollidingTopOrBottom = false;
+#endif
         int m_maybeSlidingTime = 0;
         double m_maybeSlidingStartTime = 0.0;
         double m_changedDirectionsTime = 0.0;

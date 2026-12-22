@@ -41,7 +41,7 @@ namespace gucci::portable_tps {
             log::warn("[GucciBot] {:.0f} TPS can't run on " GB_HERE " (only 240, or {:.0f} "
                       "and up); running at 240. A macro made at {:.0f} TPS will not replay here.",
                       tps, kMinTps, tps);
-#if GB_GEODE6
+#if GB_GEODE6 && defined(GEODE_IS_WINDOWS)
             // Windows too, so not "needs Windows": the rates under 162 need
             // the tick loop's patch (core/tick2209.hpp), and this GD's code
             // isn't what it was made for, so it isn't in.

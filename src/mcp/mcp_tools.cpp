@@ -499,7 +499,7 @@ namespace gucci::mcp {
                             audio["master_pitch"] = (double)pitch;
                         }
                         audio["music_volume"] = (double)fmod->getBackgroundMusicVolume();
-                        audio["sfx_volume"] = (double)fmod->getEffectsVolume();
+                        audio["sfx_volume"] = (double)GB_EFFECTS_VOLUME(fmod);
                     }
                     audio["test_mute"] = testset::muted();
                     {
