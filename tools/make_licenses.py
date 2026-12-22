@@ -69,8 +69,8 @@ ENTRIES = [
     ("asp", "https://github.com/dankmeme01/asp2", dep("asp2")),
     ("The GNU C++ Library's headers (Android, GD 2.2081)", "https://gcc.gnu.org/libstdc++",
      "Copyright (C) 2001-2014 Free Software Foundation, Inc.\n"
-     "GNU General Public License, version 3 or later, with the GCC Runtime Library Exception, version 3.1:\n"
-     "https://www.gnu.org/licenses/gcc-exception-3.1.html"),
+     "GNU General Public License, version 3 or later (the text is in the file LICENSE, next to this one), with the GCC\n"
+     "Runtime Library Exception, version 3.1:\n\n" + read(ROOT, "tools", "gcc-exception-3.1.txt")),
     ("Roboto, the menu's font", "https://github.com/googlefonts/roboto-2",
      "Copyright 2015 Google Inc. All Rights Reserved.\n\n" + read(ROOT, "tools", "apache-2.0.txt")),
 ]

@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-n (GD 2.2091: the memory table the trigger model needs there is finished and checked in the game. The model itself stays off there until its trigger logic is updated, so nothing changes for players yet)"
+    "2026-12-22-o (The package's license file has the full text of the exception the Android build relies on, and the list of what's inside is corrected)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

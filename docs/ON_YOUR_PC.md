@@ -40,8 +40,8 @@ On Windows, `Local AppData` below is `%LOCALAPPDATA%\GeometryDash`, and `the gam
 |---|---|
 | `Local AppData\geode\mods\nigelx1.guccibot` (the save folder) | Your macros (`replays`), the ones you export (`replays\exports`), their Calculate results and paths (`replays\sidecars`), your settings (`saved.json`), renders (`renders`, unless you pick another folder), shared windows (`shares`), themes (`customthemes`), click packs (`clickpacks`), and logs |
 | `the game's folder\geode\config\nigelx1.guccibot` | Band sounds and pictures, render presets |
-| `Local AppData\geode-persistent\nigelx1.guccibot\libraries` | FFmpeg, the library that makes videos (about 228 MB on Windows). Copied there at the first launch. |
-| `the game's folder\geode\mods` and `geode\unzipped\nigelx1.guccibot` | The mod's own file (about 240 MB), and Geode's unpacked copy of it (about 400 MB) |
+| `Local AppData\geode-persistent\nigelx1.guccibot\libraries` | FFmpeg, the library that makes videos (about 220 MB on Windows). Copied there at the first launch. |
+| `the game's folder\geode\mods` and `geode\unzipped\nigelx1.guccibot` | The mod's own file (about 230 MB), and Geode's unpacked copy of it (about 400 MB) |
 
 Good to know:
 

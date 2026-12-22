@@ -1,6 +1,6 @@
 # What GucciBot is built on
 
-The code, libraries, fonts, songs and sounds inside GucciBot, what each one does, and its license where it has one. The full license texts come with the mod, in `LICENSE` and `THIRD_PARTY_LICENSES.txt`. Exact versions are in [CMakeLists.txt](CMakeLists.txt) and the [build workflows](.github/workflows).
+The code, libraries, fonts, songs and sounds inside GucciBot, what each one does, and its license where it has one. The mod comes with the license texts of these parts, in `LICENSE` and `THIRD_PARTY_LICENSES.txt`. The libraries built into FFmpeg are listed on [FFmpeg's own pages](https://ffmpeg.org/general.html#External-libraries). Exact versions are in [CMakeLists.txt](CMakeLists.txt) and the [build workflows](.github/workflows).
 
 The people behind GucciBot are in the [credits](README.md#credits).
 
@@ -30,7 +30,6 @@ GucciBot is under the GPL-3.0 because Silicate is.
 | [arc](https://github.com/dankmeme01/arc) and [asp](https://github.com/dankmeme01/asp2) | Background work, like the update check | MIT |
 | [nontype_functional](https://github.com/geode-sdk/nontype_functional) | A small helper for callbacks | BSD-2-Clause |
 | GNU C++ Library headers | Reading the game's lists and text (Android) | GPL-3.0 with the GCC Runtime Library Exception |
-| LLVM's libunwind | Handles errors (Android) | Apache-2.0 with LLVM Exceptions |
 
 The game brings its own engine and libraries (cocos2d-x, FMOD and others). GucciBot uses the ones in your copy of the game and doesn't ship them. Tools that only build the mod aren't listed here.
 
@@ -71,7 +70,7 @@ These belong to the people who made them. GucciBot is free and never charges for
 
 ## Learned from, with no code taken
 
-- The rest of the macro converter is GucciBot's own. The `.tcm` one follows [tcm-rs](https://github.com/tcbot-gd/tcm-rs) by tcbot.pro (MIT), the `.gdr` one follows [GDReplayFormat](https://github.com/maxnut/GDReplayFormat) by maxnut, and the newer `.slc` ones follow Silicate's own format.
+- The rest of the macro converter is GucciBot's own. The `.tcm` one follows [tcm-rs](https://github.com/tcbot-gd/tcm-rs) by tcbot.pro (MIT), the `.gdr` one follows [GDReplayFormat](https://github.com/maxnut/GDReplayFormat) by maxnut, the `.ttr3` one follows ToastyReplay's file layout, and the newer `.slc` ones follow Silicate's own format.
 - Several of Calculate's options were written from the public changelogs of Antic's Counter, by anticroom.
 - Click Indicators follow the options of [Bogdaner09's mod](https://github.com/Bogdaner09/mod).
 
