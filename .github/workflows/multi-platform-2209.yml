@@ -1,26 +1,34 @@
-name: GD 2.2091 build (Geode 6, Windows preview)
+name: GD 2.2091 build (Geode 6)
 
 # The second package: GucciBot for GD 2.2091 on Geode 6, built from the same
 # commit as the GD 2.2081 package (multi-platform.yml), which it never touches.
 # A .geode loads on only one Geode major, so each GD version gets its own file
-# (docs/PORT_2209_ASSESSMENT.md). Windows only for now: Mac and Android on
-# 2.2091 come in 2.1, iOS waits for Geode's bindings (CMakeLists.txt stops
-# any other platform on Geode 6).
+# (docs/PORT_2209_ASSESSMENT.md). Windows, macOS and Android since 2026-12-22,
+# in one file (it was Windows only before); iOS waits for Geode's bindings
+# (CMakeLists.txt stops it).
 #
 # Kept apart from multi-platform.yml on purpose:
 # - its own workflow, because the build action's artifacts have fixed names
 #   (geode-build-win) and its combine step merges every artifact of a run;
-# - no combine step: one platform, so the build's .geode is the package;
 # - its own artifact and file name, "GD 2.2091" in both, so it can't be taken
 #   for the 2.2081 package;
 # - every build input pinned, the same build-geode-mod and SafetyHook commits
 #   as the 2.2081 workflow (master pinned those in 2026-11-17-c;
 #   docs/CI_2209.md).
 #
-# The bindings come from CMakeLists.txt (commit 78d5bb4, the one Geode
-# 6.0.0-beta.1 came out with, plus patches/bindings-g6-copyable-renames.patch).
-# No bindings-ref here on purpose: with one, the action checks out unpatched
-# bindings and sets GEODE_BINDINGS_REPO_PATH, which skips the patch.
+# The bindings come from CMakeLists.txt: commit 78d5bb4, the one Geode
+# 6.0.0-beta.1 came out with, plus patches/bindings-g6-copyable-renames.patch
+# for Windows; the newer 6a18740 for macOS and Android. No bindings-ref here
+# on purpose: with one, the action checks out unpatched bindings and sets
+# GEODE_BINDINGS_REPO_PATH, which skips CMakeLists.txt's pins.
+#
+# Geode SDK 6.0.0 for Windows, 6.1.0 for macOS and Android: 6.0.0's cocos2d
+# headers are wrong for the Mac (one virtual of CCEGLView short) and for
+# Android (CCParticleSystemQuad's last member). A mod built with 6.0.0 loads
+# on 6.1.0, not the other way around, and the package has one mod.json for
+# all of them (the combine step keeps one job's), so every job writes the same
+# one: geode 6.1.0, and all three platforms (GB_PACKAGE_GEODE and
+# GB_PACKAGE_PLATFORMS, CMakeLists.txt).
 
 on:
   workflow_dispatch:
@@ -28,14 +36,21 @@ on:
     branches: [master, port-2209]
 
 jobs:
-  windows:
-    name: Windows (GD 2.2091, Geode 6)
-    runs-on: windows-latest
-    # The last two are only for the signing step at the end.
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - { name: Windows, os: windows-latest, target: Win64, sdk: 6.0.0 }
+          # Not macos-latest: on 2026-12-22 GitHub had no machine for 37 of 61
+          # of those jobs, and one at once for each of 17 on this label. The
+          # file has both halves, Intel and Apple silicon, on either machine.
+          - { name: macOS, os: macos-26-intel, target: MacOS, sdk: 6.1.0 }
+          - { name: Android64, os: ubuntu-latest, target: Android64, sdk: 6.1.0 }
+          - { name: Android32, os: ubuntu-latest, target: Android32, sdk: 6.1.0 }
+
+    name: ${{ matrix.config.name }} (GD 2.2091, Geode 6)
+    runs-on: ${{ matrix.config.os }}
 
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +58,7 @@ jobs:
       # The renderer's seven FFmpeg DLLs, the same release asset and SHA-256
       # check as multi-platform.yml. Two are over GitHub's 100 MB file limit
       # (.gitignore), so they live in github.com/Nigelx1/guccibot-build-files.
-      # The macOS dylibs aren't fetched: this package is Windows only.
+      # Every job takes them: the combine step keeps one job's resources.
       - name: Fetch the renderer's FFmpeg DLLs
         shell: bash
         run: |
@@ -58,6 +73,39 @@ jobs:
           zipfile.ZipFile("ffmpeg-libs.zip").extractall("resources/ffmpeg_libs")
           PYEOF
           rm ffmpeg-libs.zip
+          ls -l resources/ffmpeg_libs
+
+      # The same seven libraries for macOS, as in multi-platform.yml (universal
+      # dylibs from the ffmpeg-n8.0.1-mac release, the same SHA-256 check).
+      # Every job takes them too, for the same reason.
+      - name: Fetch the renderer's FFmpeg dylibs (macOS)
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o ffmpeg-libs-mac.zip         https://github.com/Nigelx1/guccibot-build-files/releases/download/ffmpeg-n8.0.1-mac/ffmpeg-libs-mac.zip
+          PY=$(command -v python || command -v python3)
+          "$PY" - <<'PYEOF'
+          import hashlib, os, sys, zipfile
+          want = "e4caf02bf083f4368f97d9be5f116df71c698d1d0c92e95d13689c5eabbbd3dc"
+          got = hashlib.sha256(open("ffmpeg-libs-mac.zip", "rb").read()).hexdigest()
+          if got != want:
+              sys.exit(f"ffmpeg-libs-mac.zip is {got}, not {want} - refusing to build")
+          names = ["libavutil.60.dylib", "libswresample.6.dylib", "libswscale.9.dylib", "libavcodec.62.dylib",
+                   "libavformat.62.dylib", "libavfilter.11.dylib", "libavdevice.62.dylib"]
+          os.makedirs("resources/ffmpeg_libs", exist_ok=True)
+          z = zipfile.ZipFile("ffmpeg-libs-mac.zip")
+          found = {}
+          for info in z.infolist():
+              base = os.path.basename(info.filename)
+              if base in names and not info.is_dir():
+                  found[base] = info
+          missing = [n for n in names if n not in found]
+          if missing:
+              sys.exit(f"ffmpeg-libs-mac.zip has no {', '.join(missing)} - refusing to build")
+          for base, info in found.items():
+              with z.open(info) as src, open(os.path.join("resources/ffmpeg_libs", base), "wb") as dst:
+                  dst.write(src.read())
+          PYEOF
+          rm ffmpeg-libs-mac.zip
           ls -l resources/ffmpeg_libs
 
       - name: Show the compiler
@@ -93,20 +141,19 @@ jobs:
           rm -f msvc-check.cpp msvc-check.obj
 
       # Pinned: build-geode-mod at 61a56c6 (2026-11-03, main on 2026-11-16),
-      # Geode SDK 6.0.0 (the tag: the first stable Geode 6, 2026-11-24; it was
-      # 6.0.0-beta.1 from 2026-11-20 and alpha.2 before that), Geode CLI v4.0.1
-      # (Geode 6 needs CLI 4). Geode's version check
-      # (loader/src/utils/VersionInfo.cpp) lets a stable loader load a mod
-      # built for a Geode 6 beta, but never lets a beta or alpha loader load
-      # one built for a stable release, so this file needs Geode 6.0.0 or a
-      # later 6.x. The action still pulls geode-sdk/cli's setup action at
-      # @main inside itself; that one can't be pinned from here.
+      # the Geode SDK (above), Geode CLI v4.0.1 (Geode 6 needs CLI 4). Geode's
+      # version check (loader/src/utils/VersionInfo.cpp) goes by mod.json's
+      # geode: this file needs Geode 6.1.0 or a later 6.x. The action still
+      # pulls geode-sdk/cli's setup action at @main inside itself; that one
+      # can't be pinned from here. combine uploads this job's package for the
+      # job below.
       - uses: geode-sdk/build-geode-mod@61a56c697aea9655e3f31c6c1b83870431f30434
-        id: build
         with:
-          sdk: 6.0.0
+          sdk: ${{ matrix.config.sdk }}
           cli: v4.0.1
-          target: Win64
+          target: ${{ matrix.config.target }}
+          combine: true
+          configure-args: -DGB_PACKAGE_PLATFORMS=win,mac,android -DGB_PACKAGE_GEODE=6.1.0
 
       # Only on a failed build. The Windows jobs sometimes stop in the
       # bindings' codegen configure at "Could NOT find Boost": PEGTL's
@@ -125,18 +172,31 @@ jobs:
             echo "No $f: the build stopped before the codegen configure, or got past it."
           fi
 
+  package:
+    name: Package (GD 2.2091, Geode 6)
+    runs-on: ubuntu-latest
+    needs: [build]
+    # The last two are only for the signing step at the end.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - uses: geode-sdk/build-geode-mod/combine@61a56c697aea9655e3f31c6c1b83870431f30434
+        id: build
+
       # The package has to be complete and say what it's for before anyone
-      # gets it: the binary, the seven DLLs, mod.json for Geode 6.0.0
-      # and GD 2.2091 on Windows only, and an about.md that doesn't claim
-      # 2.2081. Then it's renamed nigelx1.guccibot2209.geode, the release file's name.
+      # gets it: the four binaries, the renderer's seven DLLs and seven dylibs,
+      # mod.json for Geode 6.1.0 and GD 2.2091 on Windows, macOS and Android
+      # and nothing else, and an about.md that doesn't claim 2.2081. Then it's
+      # renamed nigelx1.guccibot2209.geode, the release file's name.
       - name: Check and name the package
-        id: pkg
         shell: bash
         env:
           OUT: ${{ steps.build.outputs.build-output }}
         run: |
-          PY=$(command -v python || command -v python3)
-          "$PY" - <<'PYEOF'
+          python3 - <<'PYEOF'
           import glob, hashlib, json, os, shutil, sys, zipfile
           out = os.environ["OUT"]
           files = glob.glob(os.path.join(out, "*.geode"))
@@ -144,21 +204,25 @@ jobs:
               sys.exit(f"expected one .geode in {out}, found {files}")
           z = zipfile.ZipFile(files[0])
           names = set(z.namelist())
-          need = ["nigelx1.guccibot.dll", "mod.json", "about.md"] + [
-              "resources/nigelx1.guccibot/" + n for n in
+          binaries = ["nigelx1.guccibot.dll", "nigelx1.guccibot.dylib",
+                      "nigelx1.guccibot.android64.so", "nigelx1.guccibot.android32.so"]
+          need = binaries + ["mod.json", "about.md"] + ["resources/nigelx1.guccibot/" + n for n in
               ["avcodec-62.dll", "avdevice-62.dll", "avfilter-11.dll", "avformat-62.dll",
-               "avutil-60.dll", "swresample-6.dll", "swscale-9.dll"]]
+               "avutil-60.dll", "swresample-6.dll", "swscale-9.dll",
+               "libavcodec.62.dylib", "libavdevice.62.dylib", "libavfilter.11.dylib", "libavformat.62.dylib",
+               "libavutil.60.dylib", "libswresample.6.dylib", "libswscale.9.dylib"]]
           missing = [n for n in need if n not in names]
           if missing:
               sys.exit("incomplete package, missing: " + ", ".join(missing))
-          other = [n for n in names if n.endswith((".dylib", ".so")) and "/" not in n]
+          other = [n for n in names if n.endswith((".dll", ".dylib", ".so")) and "/" not in n and n not in binaries]
           if other:
-              sys.exit("a Windows-only package holds other platforms' binaries: " + ", ".join(other))
+              sys.exit("the package holds a binary it shouldn't: " + ", ".join(other))
           mod = json.loads(z.read("mod.json"))
-          if mod.get("geode") != "6.0.0":
-              sys.exit(f"mod.json says geode {mod.get('geode')!r}, not 6.0.0")
-          if mod.get("gd") != {"win": "2.2091"}:
-              sys.exit(f"mod.json says gd {mod.get('gd')!r}, not {{'win': '2.2091'}}")
+          if mod.get("geode") != "6.1.0":
+              sys.exit(f"mod.json says geode {mod.get('geode')!r}, not 6.1.0")
+          gd = {"win": "2.2091", "mac": "2.2091", "android": "2.2091"}
+          if mod.get("gd") != gd:
+              sys.exit(f"mod.json says gd {mod.get('gd')!r}, not {gd}")
           about = z.read("about.md").decode("utf-8")
           if "2.2081" in about:
               sys.exit("about.md still says 2.2081")
@@ -176,13 +240,13 @@ jobs:
           print(f"{name}: {os.path.getsize(dst):,} bytes, {len(names)} files, sha256 {sha}")
           print(f"mod.json: version {mod['version']}, geode {mod['geode']}, gd {mod['gd']}")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
-              s.write(f"**{name}** (Geode {mod['geode']}, GD win {mod['gd']['win']}): "
+              s.write(f"**{name}** (Geode {mod['geode']}, GD 2.2091 on {', '.join(mod['gd'])}): "
                       f"{len(names)} files, SHA-256 `{sha}`\n")
           PYEOF
 
       - uses: actions/upload-artifact@v4
         with:
-          name: GucciBot GD 2.2091 (Geode 6, Windows)
+          name: GucciBot GD 2.2091 (Geode 6)
           path: ${{ steps.build.outputs.build-output }}/*.geode
           if-no-files-found: error
 

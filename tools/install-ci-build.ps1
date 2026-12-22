@@ -12,17 +12,20 @@
 # sharing. Needs the GitHub CLI (gh), signed in. Won't install while Geometry
 # Dash is running.
 #
-# The GD 2.2091 (Geode 6) Windows package, from multi-platform-2209.yml, goes
-# only into one of our own GD 2.2091 TEST copies, never into a real game:
+# The GD 2.2091 (Geode 6) package, from multi-platform-2209.yml, goes only
+# into one of our own GD 2.2091 TEST copies, never into a real game:
 #
 #   .\install_ci_build.bat -Gd2209 -Folder <test copy> [-Commit <commit>]
 #
 # The folder must hold GD2209.exe or GD2209b.exe and no GeometryDash.exe (GD
 # and Geode pick the save folder from the exe's name, so a GeometryDash.exe
 # would share the real save), must not be in a Steam library, and must have
-# Geode 6 in it. The package must say geode 6 and gd win 2.2091 and nothing
-# else. A copy stays at build\ci\nigelx1.guccibot2209.geode. Without -Gd2209
-# the script does what it always did and reads only multi-platform.yml.
+# Geode 6 in it (6.1.0 or later for a package that asks for it). The package
+# must say geode 6 and GD 2.2091 for Windows, macOS and Android, or for
+# Windows alone (commits before 2026-12-22 made that one), and hold the
+# binary of each. A copy stays at build\ci\nigelx1.guccibot2209.geode.
+# Without -Gd2209 the script does what it always did and reads only
+# multi-platform.yml.
 
 param([string]$Commit = "", [switch]$Gd2209, [string]$Folder = "")
 $ErrorActionPreference = "Stop"
@@ -74,7 +77,8 @@ if ($Gd2209) {
     if (-not (Test-Path -LiteralPath $mods -PathType Container)) { throw "refusing $dir`: no geode\mods folder" }
 
     $Workflow = "multi-platform-2209.yml"
-    $Artifact = "GucciBot GD 2.2091 (Geode 6, Windows)"
+    $Artifact = "GucciBot GD 2.2091 (Geode 6)"
+    $WindowsArtifact = "GucciBot GD 2.2091 (Geode 6, Windows)" # commits before 2026-12-22
     if (-not $Commit) { $Commit = (git -C $Root rev-parse HEAD).Trim() }
     $short = $Commit.Substring(0, [Math]::Min(7, $Commit.Length))
     Write-Host "GucciBot: GitHub's GD 2.2091 build of $short, for the test copy $dir ($exe)"
@@ -85,10 +89,12 @@ if ($Gd2209) {
         throw "GitHub's GD 2.2091 build of $short didn't succeed ($($run.conclusion)): gh run view $($run.databaseId) --repo $Repo"
     }
 
-    # 2. Download it and check it: the Windows binary, the seven DLLs, and a
-    #    mod.json for Geode 6 and GD 2.2091 on Windows only
+    # 2. Download it and check it: a mod.json for Geode 6 and GD 2.2091, the
+    #    binary of each platform it names, and the renderer's libraries
     $tmp = Join-Path $env:TEMP "guccibot-ci2209-$short"
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    $made = @(gh api "repos/$Repo/actions/runs/$($run.databaseId)/artifacts" --jq ".artifacts[].name")
+    if ($made -notcontains $Artifact -and $made -contains $WindowsArtifact) { $Artifact = $WindowsArtifact }
     gh run download $run.databaseId --repo $Repo --name $Artifact --dir $tmp
     $geode = @(Get-ChildItem $tmp -Recurse -Filter "*.geode")
     if ($geode.Count -ne 1) { throw "the download should hold one .geode, it holds $($geode.Count)" }
@@ -102,16 +108,23 @@ if ($Gd2209) {
         $reader = New-Object System.IO.StreamReader($entry.Open())
         try { $mod = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
-    $need = @("nigelx1.guccibot.dll") +
-            @(@("avcodec-62.dll", "avdevice-62.dll", "avfilter-11.dll", "avformat-62.dll", "avutil-60.dll",
-                "swresample-6.dll", "swscale-9.dll") | ForEach-Object { "resources/nigelx1.guccibot/$_" })
+    $gdKeys = (@($mod.gd.PSObject.Properties | ForEach-Object { $_.Name }) | Sort-Object) -join ","
+    $otherGd = @($mod.gd.PSObject.Properties | Where-Object { $_.Value -ne "2.2091" })
+    if (-not ("$($mod.geode)" -match '^6\.') -or $otherGd.Count -gt 0 -or @("win", "android,mac,win") -notcontains $gdKeys) {
+        throw "this package isn't a GD 2.2091 one (geode $($mod.geode), gd $gdKeys)"
+    }
+    $binaries = @("nigelx1.guccibot.dll")
+    $libs = @("avcodec-62.dll", "avdevice-62.dll", "avfilter-11.dll", "avformat-62.dll", "avutil-60.dll",
+              "swresample-6.dll", "swscale-9.dll")
+    if ($gdKeys -ne "win") {
+        $binaries += "nigelx1.guccibot.dylib", "nigelx1.guccibot.android64.so", "nigelx1.guccibot.android32.so"
+        $libs += "libavcodec.62.dylib", "libavdevice.62.dylib", "libavfilter.11.dylib", "libavformat.62.dylib",
+                 "libavutil.60.dylib", "libswresample.6.dylib", "libswscale.9.dylib"
+    }
+    $need = $binaries + @($libs | ForEach-Object { "resources/nigelx1.guccibot/$_" })
     $missing = @($need | Where-Object { $names -notcontains $_ })
     if ($missing.Count -gt 0) { throw "incomplete package, missing: $($missing -join ', ')" }
-    $gdKeys = @($mod.gd.PSObject.Properties | ForEach-Object { $_.Name })
-    if (-not ("$($mod.geode)" -match '^6\.') -or $gdKeys.Count -ne 1 -or $mod.gd.win -ne "2.2091") {
-        throw "this package isn't the GD 2.2091 Windows one (geode $($mod.geode), gd $($gdKeys -join ','))"
-    }
-    Write-Host ("  complete: Windows binary, 7 renderer DLLs, geode {0}, gd win {1} ({2:N0} MB)" -f $mod.geode, $mod.gd.win, ($geode.Length / 1MB))
+    Write-Host ("  complete: {0} platform binaries, {1} renderer libraries, geode {2}, GD 2.2091 for {3} ({4:N0} MB)" -f $binaries.Count, $libs.Count, $mod.geode, $gdKeys, ($geode.Length / 1MB))
 
     # 3. A copy for sharing, under a name that can't be taken for the 2.2081 file
     $keep = Join-Path $Root "build\ci"
