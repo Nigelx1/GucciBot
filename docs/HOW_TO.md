@@ -202,6 +202,7 @@ Calculate measures, for every input in the loaded macro, how many frames you had
 3. Wait for the bar to finish. A long level can take a while; **Cancel** stops it.
 
 - Calculate silences the game while it runs and gives your volumes back when it finishes.
+- **Presets**, on the same page, set how windows are counted in one press, and ask first **(new in 2.1)**. **Speed** finds the same tight windows in about half the time. Anything over 10 frames just shows as 11+ (with bands that go further, the count stops right past the last one: 13+ for bands that end at 12), and suspicious clicks get no suggestion. A window with a gap in it smaller than a frame can come out a little wider than in the normal count. **Accuracy** runs longer tests and finer sub-tick windows for final numbers, and takes several times as long. **Nigel's** is how Nigel has it, his look and bells included. **Defaults** goes back to the normal count and leaves your look alone.
 - If a run stopped partway (you canceled, left the level, or the game closed), press **Continue from where it stopped** to count only what's left **(new in 2.0)**. Every window already counted is kept.
 - Mods that step frames themselves throw the numbers off. Calculate says so when it finds one.
 

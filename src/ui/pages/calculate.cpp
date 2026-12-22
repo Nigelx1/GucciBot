@@ -26,6 +26,7 @@
 #include "ui/ui.hpp"
 
 #include "analysis/ac/framewindow.hpp"
+#include "analysis/ac/fw_presets.hpp"
 #include "analysis/ac/fw_settings_store.hpp"
 #include "analysis/ac/lstar.hpp"
 #include "core/GucciBot.hpp"
@@ -132,6 +133,13 @@ namespace gucci::ui::pages {
             if (changed)
                 g_changed = true;
             return changed;
+        }
+
+        // GucciBot (2026-12-22): whether a window of this many whole frames is in
+        // a band that's shown, looked up as L*, Copy info and the markers do.
+        bool inShownBand(int frames) {
+            auto const* band = analyzer().tierForValue(frames, frames);
+            return band && band->showInHud;
         }
 
         // ---- L*
@@ -323,8 +331,8 @@ namespace gucci::ui::pages {
                     return "Absolute: Accuracy, and each test runs on past the next input (Check past next input, "
                            "under Advanced). The most thorough and the slowest; experimental";
                 default:
-                    return "Custom: the settings below match none of the presets. A preset sets only the algorithm, "
-                           "the recovery window and Check past next input";
+                    return "Custom: the settings below match none of these. They set only the algorithm, the recovery "
+                           "window and Check past next input";
             }
         }
 
@@ -334,8 +342,10 @@ namespace gucci::ui::pages {
 
             // GucciBot (2026-10-23): presets, after anticroom's antics-counter (beta.4's Accuracy, beta.7's
             // Absolute; Fast was dropped). Read off the settings every frame, so Custom when none matches.
+            // GucciBot (2026-12-22): "Preset" until now; the Presets card above has an Accuracy of its own.
             int preset = fwstore::matchingPreset();
-            if (kit::ChoiceRow("Preset", presetHint(preset), &preset, fwstore::kPresetNames, fwstore::kPresetCount))
+            if (kit::ChoiceRow("Counting rules", presetHint(preset), &preset, fwstore::kPresetNames,
+                               fwstore::kPresetCount))
                 fwstore::applyPreset(preset);
 
             const char* algos[] = {"Time-Based", "Recovery Range"};
@@ -1664,6 +1674,20 @@ namespace gucci::ui::pages {
         bool g_askImport = false;
         std::string g_ioNote;         // the card's note after a copy, paste, export or import
         Tone g_ioTone = Tone::Muted;
+        // GucciBot (2026-12-22): a preset (presetsCard) is an import too, and
+        // says how it went on its own card, but not under the GBot disguise
+        // when it's the one that names GucciBot's maker.
+        fwpresets::Preset const* g_importPreset = nullptr;
+        std::string g_presetNote;
+        Tone g_presetTone = Tone::Muted;
+        bool g_presetNoteNamed = false;
+
+        void importNote(std::string text, Tone tone) {
+            (g_importPreset ? g_presetNote : g_ioNote) = std::move(text);
+            (g_importPreset ? g_presetTone : g_ioTone) = tone;
+            if (g_importPreset)
+                g_presetNoteNamed = g_importPreset->named;
+        }
 
         fs::path settingsFolder() { return gucci::stdPath(Mod::get()->getSaveDir()) / "calculate settings"; }
 
@@ -1690,7 +1714,8 @@ namespace gucci::ui::pages {
 
         // A text read from the clipboard or a file: what it would change,
         // then the confirm (or a note when it changes nothing or can't be read).
-        void stageImport(std::string text, std::string from) {
+        void stageImport(std::string text, std::string from, fwpresets::Preset const* preset = nullptr) {
+            g_importPreset = preset;
             auto const plan = fwstore::planImport(text);
             bool const pasted = from.empty();
             std::string const where = pasted ? std::string("The clipboard") : from;
@@ -1718,15 +1743,14 @@ namespace gucci::ui::pages {
                     break;
             }
             if (!problem.empty()) {
-                g_ioNote = std::move(problem);
-                g_ioTone = Tone::Bad;
+                importNote(std::move(problem), Tone::Bad);
                 return;
             }
             if (plan.changed == 0) {
-                g_ioNote = (pasted ? std::string("Nothing to change: the pasted settings are the ones you have.")
+                importNote((pasted ? std::string("Nothing to change: the pasted settings are the ones you have.")
                                    : fmt::format("Nothing to change: the settings in {} are the ones you have.", from)) +
-                           skippedText(plan);
-                g_ioTone = Tone::Muted;
+                               skippedText(plan),
+                           Tone::Muted);
                 return;
             }
             g_importTitle = fmt::format("Change {}?", plural(plan.changed, "Calculate setting", "Calculate settings"));
@@ -1741,6 +1765,38 @@ namespace gucci::ui::pages {
             g_importText = std::move(text);
             g_importFrom = std::move(from);
             g_askImport = true;
+        }
+
+        // GucciBot (2026-12-22): the built-in presets (ac/fw_presets.hpp), each
+        // with its sentence under it. A press is an import of the preset's
+        // text, so it asks first, with the count. Speed's goes by the bands.
+        void presetsCard() {
+            bool const running = analyzer().running();
+            kit::BeginCard("Presets", "Ready-made settings. A press says how many would change and asks first.");
+            // Four in a row where each sentence has room, otherwise two or one,
+            // the rows apart enough to see which sentence is whose.
+            int const fit = static_cast<int>(kit::Avail() / (ImGui::GetFontSize() * 11.f));
+            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 5.f));
+            if (ImGui::BeginTable("##fw-presets", fit >= 4 ? 4 : std::clamp(fit, 1, 2),
+                                  ImGuiTableFlags_SizingStretchSame)) {
+                for (auto const& p : fwpresets::kPresets) {
+                    if (p.named && disguised())
+                        continue;
+                    ImGui::TableNextColumn();
+                    ImGui::BeginDisabled(running);
+                    if (kit::Button(p.name, Tone::Plain, -1.f))
+                        stageImport(fwpresets::textFor(p, inShownBand), p.from, &p);
+                    ImGui::EndDisabled();
+                    kit::Hint(fwpresets::hintFor(p, inShownBand).c_str());
+                }
+                ImGui::EndTable();
+            }
+            ImGui::PopStyleVar();
+            if (running)
+                kit::Hint("Presets wait for the run to finish.");
+            if (!g_presetNote.empty() && !(g_presetNoteNamed && disguised()))
+                kit::Note(g_presetNote.c_str(), g_presetTone);
+            kit::EndCard();
         }
 
         // Saved as "Calculate settings <date> <time>.json", never over a file
@@ -2136,8 +2192,7 @@ namespace gucci::ui::pages {
                 answer != 0) {
                 if (answer == 1 && analyzer().running()) {
                     // The analyzer reads the settings while it runs.
-                    g_ioNote = "Nothing changed: Calculate is running.";
-                    g_ioTone = Tone::Warn;
+                    importNote("Nothing changed: Calculate is running.", Tone::Warn);
                 } else if (answer == 1) {
                     // Worked out again from the text: the settings as they
                     // are at the press.
@@ -2147,12 +2202,12 @@ namespace gucci::ui::pages {
                         if (plan.bandsChanged)
                             g_openBands.clear();
                         g_look = true;
-                        g_ioNote = fmt::format("{}: {} changed{}.{}",
+                        importNote(fmt::format("{}: {} changed{}.{}",
                                                g_importFrom.empty() ? std::string("Pasted")
                                                                     : "Imported " + g_importFrom,
                                                plural(plan.changed, "setting", "settings"),
-                                               plan.bandsChanged ? ", the bands among them" : "", skippedText(plan));
-                        g_ioTone = Tone::Good;
+                                               plan.bandsChanged ? ", the bands among them" : "", skippedText(plan)),
+                                   Tone::Good);
                     }
                 }
                 g_importText.clear();
@@ -2214,6 +2269,7 @@ namespace gucci::ui::pages {
         runCard();
         frameWindowQueueCard();
         byHandCard();
+        presetsCard();
         measurementCard();
         cbfCard();
         overlayCard();

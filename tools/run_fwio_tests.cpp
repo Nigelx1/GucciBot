@@ -12,7 +12,12 @@
 // and only a sound as a sound and a picture as a picture, by the band
 // editor's pickers' lists; and the checks on a band's file before the mod
 // opens it, and the name the file system has for it (tools/band_path.hpp).
+// Then Calculate's built-in presets (src/analysis/ac/fw_presets.hpp), each read
+// the way a press reads it, against the settings tables themselves, and Speed's
+// count against the defaults' with bands of every kind.
+#include "analysis/ac/band_pick.hpp"
 #include "analysis/ac/fw_import_rules.hpp"
+#include "analysis/ac/fw_presets.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -22,6 +27,8 @@
 #include <fstream>
 #include <iterator>
 #include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <optional>
 #include <random>
 #include <set>
@@ -83,6 +90,372 @@ static bool ownBandName(std::string const& t, gucci::bandpath::Kind kind) {
         "fw_1.wav",   "fw_2.wav",   "fw_3.wav",   "fw_4.wav",   "fw_5_6.wav", "fw_7_8.wav", "fw_9_12.wav", "fw_default.mp3",
         "0f SFX.mp3", "1f SFX.mp3", "2f SFX.mp3", "3f SFX.mp3", "4f SFX.mp3", "5f SFX.mp3", "6f SFX.mp3"};
     return kind == gucci::bandpath::Kind::Sound && sounds.contains(t);
+}
+
+// A band as the presets see it: its edges, and whether it's shown.
+struct Band {
+    float min = 0.f, max = 0.f;
+    bool shown = true;
+};
+
+// The band a whole window goes in, picked as the page and the analyzer pick it
+// (band_pick.hpp), or -1: in none, or in a hidden one.
+static int shownBand(std::vector<Band> const& bands, int frames) {
+    int const at = gucci::bandpick::pick(
+        bands.size(), [&](std::size_t i) { return gucci::bandpick::Edges{bands[i].min, bands[i].max}; }, frames,
+        frames);
+    return at >= 0 && bands[static_cast<std::size_t>(at)].shown ? at : -1;
+}
+
+// The mod's own bands.
+static std::vector<Band> const kOwnBands = {{0, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 6}, {7, 8}, {9, 10}};
+
+// The presets (GucciBot, 2026-12-22). Each text is read as a press reads
+// it, one setting after another against its own limits: every one known,
+// the right kind and inside them, so a preset never says a setting was
+// skipped or set to the nearest value allowed. The tables and the defaults
+// are read out of the source (fw_settings_store.cpp and shim.hpp build only
+// with the game), from the repo root, as run_tests.bat runs this.
+static void presets() {
+    auto const readAll = [](char const* path) {
+        std::ifstream f(path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    std::string const store = readAll("src/analysis/ac/fw_settings_store.cpp");
+    std::string shim = readAll("src/analysis/ac/shim.hpp");
+    std::string const analyzer = readAll("src/analysis/ac/framewindow.hpp");
+    std::string const storeHeader = readAll("src/analysis/ac/fw_settings_store.hpp");
+    auto const structAt = shim.find("struct FrameWindowSettings {");
+    CHECK(structAt != std::string::npos);
+    shim = structAt == std::string::npos ? std::string() : shim.substr(structAt, shim.find("\n};", structAt) - structAt);
+    // The limits the tables name instead of writing out.
+    CHECK(analyzer.find(" MAX_SWEEP = 32;") != std::string::npos);
+    CHECK(analyzer.find(" MIN_HORIZON = 12;") != std::string::npos);
+    CHECK(analyzer.find(" MAX_CBF_HZ = 32000000000LL;") != std::string::npos);
+    CHECK(storeHeader.find(" kBandWindowMax = 999;") != std::string::npos);
+    auto const number = [](std::string const& t) {
+        static std::map<std::string, double> const named = {{"FWA::MAX_SWEEP", 32.0},
+                                                            {"2 * FWA::MAX_SWEEP + 1", 65.0},
+                                                            {"FWA::MIN_HORIZON", 12.0},
+                                                            {"FWA::MAX_CBF_HZ", 32000000000.0},
+                                                            {"kBandWindowMax", 999.0},
+                                                            {"static_cast<float>(kBandWindowMax)", 999.0}};
+        if (auto const it = named.find(t); it != named.end())
+            return it->second;
+        char* end = nullptr;
+        double const d = std::strtod(t.c_str(), &end);
+        bool const read = end != t.c_str() && (*end == '\0' || (*end == 'f' && end[1] == '\0'));
+        if (!read)
+            std::printf("a number this test can't read: %s\n", t.c_str());
+        CHECK(read);
+        return d;
+    };
+
+    struct Setting {
+        char kind = 0;  // b(ool), i(nt), d(ouble) or f(loat)
+        double lo = 0.0, hi = 0.0;
+        std::string starts;  // its default, as shim.hpp writes it
+    };
+    std::map<std::string, Setting> settings;
+    for (auto const& [table, kind] : std::vector<std::pair<std::string, char>>{
+             {"kFlags[] = {", 'b'}, {"kInts[] = {", 'i'}, {"kInt64s[] = {", 'i'}, {"kDoubles[] = {", 'd'},
+             {"kFloats[] = {", 'f'}}) {
+        auto at = store.find(table);
+        CHECK(at != std::string::npos);
+        auto const end = store.find("\n        };", at);
+        int rows = 0;
+        while (at != std::string::npos && (at = store.find("{\"fwac_", at)) < end) {
+            std::string const row = store.substr(at + 1, store.find('}', at) - at - 1);
+            std::vector<std::string> parts;
+            for (std::size_t from = 0; from <= row.size();) {
+                auto const to = std::min(row.find(", ", from), row.size());
+                parts.push_back(row.substr(from, to - from));
+                from = to + 2;
+            }
+            CHECK(parts.size() >= (kind == 'b' ? 2u : 4u) && parts[1].starts_with("&FW::"));
+            if (parts.size() < (kind == 'b' ? 2u : 4u))
+                break;
+            Setting one;
+            one.kind = kind;
+            if (kind != 'b') {
+                one.lo = number(parts[2]);
+                one.hi = number(parts[3]);
+            }
+            std::string const member = " " + parts[1].substr(5) + " = ";
+            auto const def = shim.find(member);
+            CHECK(def != std::string::npos);
+            if (def != std::string::npos)
+                one.starts = shim.substr(def + member.size(), shim.find(';', def) - def - member.size());
+            settings[parts[0].substr(1, parts[0].size() - 2)] = one;
+            rows++;
+            at += row.size();
+        }
+        CHECK(rows > 0);
+    }
+
+    // What Export writes beside the counting settings: how the windows
+    // look and sound, L*'s inputs, and the page's own switches. Speed,
+    // Accuracy and Defaults hold none of these and all the rest, so a new
+    // setting fails here until it's in the presets or in this list.
+    std::set<std::string> const look = {
+        "fwac_enabled", "fwac_cbf_whole_markers", "fwac_show_setup_range", "fwac_mark_setup_varying",
+        "fwac_setup_hold_modes", "fwac_show_hz", "fwac_analysis_visuals", "fwac_lock_camera", "fwac_hide_spawn",
+        "fwac_leg_trail", "fwac_show_markers", "fwac_show_desynced", "fwac_show_timing", "fwac_show_hud",
+        "fwac_play_sounds", "fwac_circle_skin", "fwac_lstar_enabled", "fwac_lstar_hud", "fwac_lstar_use_nerve",
+        "fwac_lstar_use_fatigue", "fwac_lstar_use_cps", "fwac_lstar_respawn", "fwac_lstar_target",
+        "fwac_lstar_nerve", "fwac_lstar_fatigue", "fwac_lstar_cps", "fwac_label_releases",
+        "fwac_subframe_decimals", "fwac_label_window", "fwac_label_test_count", "fwac_label_cbf",
+        "fwac_sound_volume", "fwac_marker_radius", "fwac_marker_scale", "fwac_circle_dot",
+        "fwac_circle_per_frame", "fwac_circle_max", "fwac_hud_scale", "fwac_lstar_hud_scale", "fwac_ring_width"};
+    std::set<std::string> counting, exported = {"fw_default_look", "fw_default_look_bells", "fwac_tiers"};
+    for (auto const& [key, one] : settings) {
+        if (localOnly(key))
+            continue;
+        exported.insert(key);
+        if (!look.contains(key))
+            counting.insert(key);
+    }
+    for (auto const& key : look)
+        CHECK(settings.contains(key) && !localOnly(key));
+
+    auto const listed = [](char const* what, std::set<std::string> const& a, std::set<std::string> const& b) {
+        for (auto const& key : a)
+            if (!b.contains(key))
+                std::printf("preset %s: %s (src/analysis/ac/fw_presets.hpp)\n", what, key.c_str());
+    };
+    std::set<std::string> names;
+    auto const own = [](int frames) { return shownBand(kOwnBands, frames) >= 0; };
+    for (auto const& p : gucci::fwpresets::kPresets) {
+        std::string const name = p.name;
+        CHECK(!name.empty() && names.insert(name).second);
+        // No name is "" (that's the clipboard, in the question), and only a
+        // preset hidden under the GBot disguise names GucciBot's maker.
+        std::string const hint = gucci::fwpresets::hintFor(p, own);
+        std::string const words = name + " | " + p.from + " | " + hint;
+        CHECK(std::string(p.from).size() > 0 && hint.ends_with("."));
+        CHECK(words.find("Gucci") == std::string::npos);
+        CHECK(p.named == (words.find("Nigel") != std::string::npos));
+
+        // What a press reads, with the mod's own bands (speedAndBands has others).
+        std::string const text = gucci::fwpresets::textFor(p, own);
+        auto const o = open(text);
+        CHECK(o.error == Error::None);
+        CHECK(countLocalOnly(o.settings) == 0);
+        // No file or folder of anyone's: not one slash in the whole text.
+        CHECK(text.find_first_of("\\/") == std::string::npos);
+
+        std::set<std::string> has;
+        int fromDefaults = 0;
+        std::string differs;
+        for (auto const& v : o.settings) {
+            std::string const key = v.getKey().value_or("");
+            CHECK(has.insert(key).second);  // written once
+            if (key == "fw_default_look" || key == "fw_default_look_bells") {
+                bool on = false;
+                CHECK(readFlag(o.settings, key, on) == Got::Read);
+                continue;
+            }
+            if (key == "fwac_tiers") {
+                // Every band comes in, with a sound the mod comes with and
+                // no picture: nothing here names a file on anyone's PC.
+                auto const bands = bandList(v.dump(matjson::NO_INDENTATION), kMaxBands);
+                CHECK(bands && bands->size() == v.size() && v.size() > 0);
+                for (std::size_t i = 0; bands && i < bands->size(); i++) {
+                    auto const audio = (*bands)[i]["audio"].asString().unwrapOr("?");
+                    CHECK(audio.empty() || (bandFile(audio, gucci::bandpath::Kind::Sound) == audio &&
+                                            ownBandName(audio, gucci::bandpath::Kind::Sound) &&
+                                            !audio.starts_with("bands")));
+                    CHECK((*bands)[i]["image"].asString().unwrapOr("?").empty());
+                }
+                continue;
+            }
+            auto const it = settings.find(key);
+            CHECK(it != settings.end());
+            if (it == settings.end()) {
+                std::printf("preset %s: no setting called %s\n", p.name, key.c_str());
+                continue;
+            }
+            auto const& one = it->second;
+            Got got = Got::Missing;
+            bool same = false;
+            if (one.kind == 'b') {
+                bool on = false;
+                got = readFlag(o.settings, key, on);
+                same = on == (one.starts == "true");
+            } else if (one.kind == 'f') {
+                float f = 0.f;
+                got = readFloat(o.settings, key, static_cast<float>(one.lo), static_cast<float>(one.hi), f);
+                same = f == static_cast<float>(number(one.starts));
+            } else {
+                double d = 0.0;
+                got = readNumber(o.settings, key, one.lo, one.hi, one.kind == 'i', d);
+                same = d == number(one.starts);
+            }
+            CHECK(got == Got::Read);
+            if (got != Got::Read)
+                std::printf("preset %s: %s isn't a value the setting can hold\n", p.name, key.c_str());
+            if (!same) {
+                fromDefaults++;
+                differs += " " + key.substr(5);
+            }
+        }
+        auto const& want = p.named ? exported : counting;
+        listed((name + " has no").c_str(), want, has);
+        listed((name + " shouldn't have").c_str(), has, want);
+        CHECK(has == want);
+        CHECK((name == "Defaults") == (fromDefaults == 0));
+        std::printf("fwio: preset %s: %zu settings read, %d not the defaults%s%s\n", p.name, has.size(), fromDefaults,
+                    differs.empty() ? "" : ":", differs.c_str());
+    }
+    CHECK(names == (std::set<std::string>{"Speed", "Accuracy", "Nigel's", "Defaults"}));
+}
+
+// One click counted as advanceSweep (framewindow.cpp) counts it: the macro's own
+// timing, then earlier ones until one dies or the Search distance ends, then later
+// ones, stopping where Max window is reached (N+, kept as that many frames).
+// `earlier` and `later` are how far it can move each way and live.
+struct Counted {
+    int window = 1;
+    bool wide = false;
+    int tests = 1;
+};
+static Counted countClick(int earlier, int later, int search, int maxWindow) {
+    Counted c;
+    for (int const lives : {earlier, later}) {
+        for (int shift = 1; shift <= search; shift++) {
+            c.tests++;
+            if (shift > lives)
+                break;
+            c.window++;
+            if (maxWindow > 0 && c.window >= maxWindow) {
+                c.wide = true;
+                return c;
+            }
+        }
+    }
+    return c;
+}
+
+// Speed against the defaults, whatever the bands (GucciBot, 2026-12-22; the review
+// of that day: with bands to 12, every easy click landed in the 9-12 one). A click
+// whose window is in a band has the same window with Speed, any other click is in
+// no band with it either, and Speed never tests more.
+static void speedAndBands() {
+    using namespace gucci::fwpresets;
+    Preset const* speed = nullptr;
+    for (auto const& p : kPresets)
+        if (p.byBands) {
+            CHECK(speed == nullptr && std::string(p.name) == "Speed");
+            speed = &p;
+        }
+    CHECK(speed != nullptr);
+    if (!speed)
+        return;
+    auto const setting = [](std::string_view text, char const* key) {
+        double d = -1.0;
+        CHECK(readNumber(open(text).settings, key, -1e9, 1e9, true, d) == Got::Read);
+        return static_cast<int>(d);
+    };
+    // What the comparison is against: the defaults' own count.
+    CHECK(setting(kDefaults, "fwac_sweep_range") == kDefaultSearch && setting(kDefaults, "fwac_max_window") == 0);
+
+    auto const same = [&](std::vector<Band> const& bands, CountLimits lim) {
+        for (int earlier = 0; earlier <= 32; earlier++)
+            for (int later = 0; later <= 32; later++) {
+                auto const d = countClick(earlier, later, kDefaultSearch, 0);
+                auto const s = countClick(earlier, later, lim.searchDistance, lim.maxWindow);
+                int const band = shownBand(bands, d.window);
+                if (band != shownBand(bands, s.window) || (band >= 0 && (s.window != d.window || s.wide)) ||
+                    s.tests > d.tests)
+                    return false;
+            }
+        return true;
+    };
+    auto const with = [](Band b) {
+        auto bands = kOwnBands;
+        bands.push_back(b);
+        return bands;
+    };
+    // The bug itself: a Max window of 11 with bands to 12. And with a band that
+    // never ends, where every count stays in its band but L* would take the easy
+    // ones as 11 frames.
+    std::vector<Band> to12 = kOwnBands;
+    to12.back() = {9, 12};
+    CHECK(same(kOwnBands, {10, 11}) && !same(to12, {10, 11}) && !same(with({11, 999}), {10, 11}));
+
+    struct Example {
+        char const* what;
+        std::vector<Band> bands;
+        int search, max;
+    };
+    std::vector<Example> const examples = {
+        {"the mod's own bands", kOwnBands, 10, 11},
+        {"no bands", {}, 10, 11},
+        {"to 12", to12, 12, 13},
+        {"one more at 14 to 16", with({14, 16}), 14, 17},
+        {"a hidden one at 11 to 14", with({11, 14, false}), 10, 11},
+        {"11.5 to 12.5", with({11.5f, 12.5f}), 12, 13},
+        {"to 28", with({11, 28}), 14, 29},
+        {"to 29, the defaults' widest", with({11, 29}), 14, 0},
+        {"11 and up", with({11, 999}), 14, 0},
+        {"30 and up, past what the defaults count", with({30, 999}), 10, 11},
+    };
+    auto const base = open(speed->text).settings;
+    for (auto const& e : examples) {
+        auto const in = [&](int frames) { return shownBand(e.bands, frames) >= 0; };
+        auto const lim = countLimits(in);
+        bool const right = lim.searchDistance == e.search && lim.maxWindow == e.max && same(e.bands, lim);
+        if (!right)
+            std::printf("Speed with %s: Search distance %d, Max window %d\n", e.what, lim.searchDistance,
+                        lim.maxWindow);
+        CHECK(right);
+        // The text a press imports says those two, and is the preset's own in all
+        // the rest (in those two as well with the mod's own bands: the text as it
+        // stands in the file is theirs).
+        std::string const text = textFor(*speed, in);
+        CHECK(setting(text, "fwac_sweep_range") == e.search && setting(text, "fwac_max_window") == e.max);
+        auto const o = open(text);
+        CHECK(o.error == Error::None && o.settings.size() == base.size());
+        for (auto const& v : base) {
+            std::string const key = v.getKey().value_or("");
+            if (&e == &examples.front() || (key != "fwac_sweep_range" && key != "fwac_max_window"))
+                CHECK(o.settings.contains(key) && o.settings[key].dump(0) == v.dump(0));
+        }
+        // And so does the sentence under the button.
+        std::string const hint = hintFor(*speed, in);
+        std::string const says = " over " + std::to_string(e.max - 1) + " frames just shows as " +
+                                 std::to_string(e.max) + "+.";
+        CHECK(e.max > 0 ? hint.ends_with(says) : hint.ends_with(".") && hint.find('+') == std::string::npos);
+    }
+
+    // Bands at random: overlapping, hidden, with decimals, with gaps, without an end.
+    std::mt19937 rng(1222);
+    auto const upTo = [&](int n) { return static_cast<int>(rng() % static_cast<unsigned>(n + 1)); };
+    int off = 0, further = 0;
+    int const sets = 4000;
+    for (int k = 0; k < sets; k++) {
+        std::vector<Band> bands(static_cast<std::size_t>(upTo(8)));
+        for (auto& b : bands) {
+            b.min = static_cast<float>(upTo(34)) + (upTo(4) == 0 ? 0.5f : 0.f);
+            b.max = upTo(11) == 0 ? 999.f : b.min + static_cast<float>(upTo(8)) + (upTo(4) == 0 ? 0.25f : 0.f);
+            b.shown = upTo(4) != 0;
+        }
+        auto const lim = countLimits([&](int frames) { return shownBand(bands, frames) >= 0; });
+        bool const right = same(bands, lim) && lim.searchDistance >= 10 && lim.searchDistance <= kDefaultSearch &&
+                           (lim.maxWindow == 0 || lim.maxWindow >= 11);
+        CHECK(right);
+        if (!right) {
+            std::printf("Speed with random bands %d: Search distance %d, Max window %d\n", k, lim.searchDistance,
+                        lim.maxWindow);
+            break;
+        }
+        off += lim.maxWindow == 0;
+        further += lim.maxWindow > 11;
+    }
+    CHECK(off > sets / 20 && further > sets / 20 && off + further < sets);
+    std::printf("fwio: Speed counts as the defaults do with %zu example bands and %d random ones (%d with no Max window, "
+                "%d with one past 11)\n",
+                examples.size(), sets, off, further);
 }
 
 int main() {
@@ -1550,6 +1923,11 @@ int main() {
         }
 #endif
     }
+
+    presets();
+    cases++;
+    speedAndBands();
+    cases++;
 
     if (fails) {
         std::printf("fwio: %d of the checks in %d cases FAILED\n", fails, cases);

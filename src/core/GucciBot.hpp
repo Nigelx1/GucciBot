@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-x (Recording a long macro no longer gets slower with every click (the pause fix looked through the whole macro each time))"
+    "2026-12-22-y (Calculate has a Presets card: Speed, Accuracy, Nigel's and Defaults. A press says how many settings would change and asks first)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
