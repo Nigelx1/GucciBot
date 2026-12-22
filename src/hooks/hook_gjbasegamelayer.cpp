@@ -747,8 +747,9 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
 
     void handleButton(bool pressed, int button, bool player1) {
         auto* gb = GucciEngine::get();
-        // GucciBot's own button events (editor playtest start) are not the
-        // player's: no click sound, no scoring, and never recorded.
+        // GucciBot's own button events (editor playtest start, the let-go at a
+        // pause during playback) are not the player's: no click sound, no
+        // scoring, and never recorded.
         if (gb->suppressInputCapture)
             return GJBaseGameLayer::handleButton(pressed, button, player1);
         if (button == 1) {
@@ -1025,13 +1026,36 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                     player->releaseButton(static_cast<PlayerButton>(button));
     }
 
+    // Playback with Block inputs during playback off, GD has paused or
+    // resumed: a button the player holds and the macro doesn't is let go of.
+    void endOwnHolds() {
+        auto* gb = GucciEngine::get();
+        auto& rs = gb->replay;
+        // Frame Extrapolation may be drawing the players between two ticks.
+        loadActualState();
+        auto macros = pausehold::heldByMacro(rs.m_actionAtom.m_actions, rs.m_inputIndex,
+                                             m_levelSettings->m_twoPlayerMode, rs.hasFlippedControls());
+        auto letGo = [&](PlayerObject* player, bool side2) {
+            for (int button = 1; button <= 3; ++button)
+                if ((bool)player->m_holdingButtons[button] && !macros.at(side2, button))
+                    GJBaseGameLayer::handleButton(false, button, !side2);
+        };
+        gb->suppressInputCapture = true;
+        letGo(m_player1, rs.sideFor(this, false));
+        if (m_gameState.m_isDualMode)
+            letGo(m_player2, rs.sideFor(this, true));
+        gb->suppressInputCapture = false;
+        m_fields->m_lateKeyUps.afterPause();
+    }
+
     // A key held through a pause (or the Space that pressed Resume) comes up
-    // after its button was let go of. In plain GD that does nothing; recorded,
-    // it would be a release with no press before it. The first `fromPause`
-    // events came before it.
+    // after its button was let go of. In plain GD that does nothing. Recorded,
+    // it would be a release with no press before it; in playback, it would let
+    // go of the macro's hold. The first `fromPause` events came before it.
     void dropLateKeyUps(size_t fromPause) {
         if (m_queuedButtons.empty())
             return;
+        bool const playing = GucciEngine::get()->isPlaying();
         auto held = this->heldNow();
         std::vector<PlayerButtonCommand> const queued(m_queuedButtons.begin(), m_queuedButtons.end());
         m_queuedButtons.clear();
@@ -1039,7 +1063,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             auto const& cmd = queued[i];
             int const button = (int)cmd.m_button;
             if (i >= fromPause && m_fields->m_lateKeyUps.take(cmd.m_isPlayer2, button, cmd.m_isPush) &&
-                !held.at(cmd.m_isPlayer2, button))
+                (playing || !held.at(cmd.m_isPlayer2, button)))
                 continue;
             held.click(cmd.m_isPlayer2, button, cmd.m_isPush, mirrorMode());
             m_queuedButtons.push_back(cmd);
@@ -1081,6 +1105,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
 
         if (gb->replay.m_ignoreInputs && gb->isPlaying())
             m_queuedButtons.clear();
+        else if (gb->isPlaying())
+            dropLateKeyUps(0);
 
         if (gb->isRecording()) {
             if (gb->replay.m_maintainGravity) {
@@ -1367,19 +1393,27 @@ namespace gucci::pausehold {
     }
 
     void beforePause(GJBaseGameLayer* layer) {
+        auto* gb = GucciEngine::get();
         if (playerRecords())
             static_cast<GB7GJBaseGameLayer*>(layer)->keepWaitingClicks();
+        else if (gb->enabled && gb->isPlaying() && gb->replay.m_ignoreInputs)
+            layer->m_queuedButtons.clear();  // as every tick does
     }
 
     void afterPause(GJBaseGameLayer* layer, bool paused) {
+        auto* gb = GucciEngine::get();
         static_cast<GB7GJBaseGameLayer*>(layer)->putWaitingClicksBack();
         if (!paused)
             return;
         // GD forgot the walking keys too: a respawn doesn't press them again.
-        auto& pf = GucciEngine::get()->practiceFix;
+        auto& pf = gb->practiceFix;
         pf.m_p1Left = pf.m_p1Right = pf.m_p2Left = pf.m_p2Right = false;
         if (playerRecords())
             static_cast<GB7GJBaseGameLayer*>(layer)->endHolds();
+        // Not a run of Calculate or the Classic Pathfinder (fwAnalyzing): what
+        // those hold is their own.
+        else if (gb->enabled && gb->isPlaying() && !gb->replay.m_ignoreInputs && !gb->fwAnalyzing)
+            static_cast<GB7GJBaseGameLayer*>(layer)->endOwnHolds();
     }
 
     void beforeReset(GJBaseGameLayer* layer) {

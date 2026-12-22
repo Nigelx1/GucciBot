@@ -445,8 +445,9 @@ class $modify(GB7PlayerObject, PlayerObject) {
         auto* gb = GucciEngine::get();
         // GucciBot (2026-12-21): a pause and its resume end the hold, as in
         // plain GD. Not here while recording, where GucciBot lets go itself so
-        // the macro has the release too (hooks/pause_hold.hpp).
-        bool const letGo = pausehold::g_inGdPause ? !gb->isRecording()
+        // the macro has the release too, nor in playback, where the macro's
+        // hold goes on (hooks/pause_hold.hpp).
+        bool const letGo = pausehold::g_inGdPause ? gb->isIdle()
                                                   : gb->updater.m_canDie || gb->isPlaying();
         if (letGo)
             PlayerObject::releaseAllButtons();

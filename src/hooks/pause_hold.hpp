@@ -19,7 +19,9 @@
 //    in playback.) GD's own stays out: it also touches the jump state of a
 //    player that holds nothing and, on 2.2081, leaves player 2 of a dual held,
 //    and a macro can't repeat either.
-//  - Playback: GD's own let-go runs, as before.
+//  - Playback: the macro's holds go on through the pause, or every tick after
+//    it goes another way than the macro's. With Block inputs during playback
+//    off, a button only the player holds is let go of (afterPause).
 //
 // GucciBot's own freeze (GucciUpdater::m_paused: the frame stepper) is no GD
 // pause: a hold goes on through it.
@@ -107,7 +109,8 @@ namespace gucci::pausehold {
     };
 
     // Before GD pauses, which plays the clicks still waiting for their tick:
-    // recording, they're kept for that tick, where they are recorded.
+    // recording, they're kept for that tick, where they are recorded; in
+    // playback that blocks the player's clicks, they're dropped.
     void beforePause(GJBaseGameLayer* layer);
     // After GD's pauseGame (paused: false if it turned the pause down) or
     // resume: what's still held is let go.
