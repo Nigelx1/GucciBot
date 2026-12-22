@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-ar (The Pathfinder works on GD 2.2091, and so do moving objects in the path preview, Frame extrapolation and the Survival Indicator: GucciBot's own copy of what a level's triggers do now follows what GD 2.2091 changed in them)"
+    "2026-12-22-as (A second level with Sequence triggers no longer crashes the game while the Pathfinder, the path preview's moving objects or Frame extrapolation look ahead, on both GD versions)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

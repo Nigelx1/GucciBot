@@ -555,6 +555,13 @@ WorldState World::captureLive(GJBaseGameLayer* pl, bool withActions) {
             // while that read stands, and this runs on every keyframe.
             static const WorldDef* castFor = nullptr;
             static std::vector<SequenceTriggerGameObject*> castCache;
+            // GucciBot (2026-12-22): the next level's read is often made at the
+            // address the last one's had, and then this kept the last level's
+            // objects, gone by now: opening a second level with Sequence
+            // triggers crashed the game. The read's own number tells them apart.
+            static unsigned castGen = 0;
+            if (castGen != def->gen) castFor = nullptr;
+            castGen = def->gen;
             if (castFor != def) {
                 castFor = def;
                 castCache.assign(def->slots.size(), nullptr);
