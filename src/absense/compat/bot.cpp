@@ -103,14 +103,26 @@ namespace {
         auto* scene = CCDirector::sharedDirector()->getRunningScene();
         return scene ? scene->getChildByType<PauseLayer>(0) : nullptr;
     }
+
+    // A waiting start given up. After the restart from the beginning the game
+    // is held at its first tick for the search: let go of that too, or it
+    // stays frozen with no search to take it.
+    void giveUpStart(std::string why) {
+        s_pending.active = false;
+        s_pendingNote = std::move(why);
+        if (s_pending.resetDone)
+            gucci::GucciEngine::get()->updater.setPaused(s_pending.wasPaused);
+    }
 }  // namespace
 
 bool absense::requestStart(bool fromBeginning) {
     // GucciBot (2026-11-15): off Windows too, without the trigger model (the
     // World stays off there, as Windows' own runs fall back to when it
     // switches off). The Pathfinder page says what that costs.
+    // GD keeps a closing level as PlayLayer::get() through its fade: none is
+    // started there (see dropPendingStart).
     auto* pl = PlayLayer::get();
-    if (!pl || !pl->m_player1) {
+    if (!pl || !pl->m_player1 || pl == gucci::SLRenderer::get()->m_quittingLayer) {
         s_pendingNote = "Open a level first.";
         return false;
     }
@@ -134,13 +146,23 @@ bool absense::startPending() {
     return s_pending.active;
 }
 
+// GucciBot (2026-12-22): a start waits for the level to be ready (a dead
+// player's respawn, GD's own start), and nothing dropped it when the level was
+// left meanwhile. Either the level it was asked for in was gone and it waited
+// on, so the search began by itself in the next level opened; or it began on
+// the closing one, and since a search only moves on while a level is open, it
+// stayed "running", with everything that waits for it, until the next level.
+void absense::dropPendingStart() {
+    if (s_pending.active)
+        giveUpStart("The level was left before the pathfinder could start.");
+}
+
 void absense::servicePendingStart() {
     if (!s_pending.active)
         return;
     auto* pl = PlayLayer::get();
     if (!pl || !pl->m_player1) {
-        s_pending.active = false;
-        s_pendingNote = "The level was left before the pathfinder could start.";
+        giveUpStart("The level was left before the pathfinder could start.");
         return;
     }
     auto& upd = gucci::GucciEngine::get()->updater;
@@ -173,10 +195,9 @@ void absense::servicePendingStart() {
                        !pl->m_player1->m_isDead && !pl->m_hasCompletedLevel;
     if (!ready) {
         if (++s_pending.frames > 600) {
-            s_pending.active = false;
-            s_pendingNote = pl->m_hasCompletedLevel
-                                ? "The level is already complete (turn on \"start from the beginning\")."
-                                : "The level did not get going within ten seconds; the start was given up.";
+            giveUpStart(pl->m_hasCompletedLevel
+                            ? "The level is already complete (turn on \"start from the beginning\")."
+                            : "The level did not get going within ten seconds; the start was given up.");
         } else if (upd.m_paused) {
             upd.stepOnce();
         }
@@ -231,10 +252,8 @@ void absense::setRememberSolutions(bool on) {
 
 
 void absense::stopPathfinder() {
-    if (s_pending.active) {
-        s_pending.active = false;
-        s_pendingNote = "stopped";
-    }
+    if (s_pending.active)
+        giveUpStart("stopped");
     auto& pf = Bot::get()->pathfinder();
     if (pf.isRunning())
         pf.stop("stopped");

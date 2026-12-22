@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-at (On GD 2.2091 going a step back puts the level's clock back too: triggers with a delay fired a tick early after it, so a macro the Pathfinder found there could die when it was played)"
+    "2026-12-22-au (A Pathfinder search asked for just before a level is left no longer starts by itself in the next level, and the game doesn't stay frozen after it)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

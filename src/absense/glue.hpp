@@ -32,6 +32,9 @@ namespace absense {
     bool requestStart(bool fromBeginning);
     bool startPending();
     void servicePendingStart();
+    // The level is closing (levelexit::beforeQuit): a start still waiting for
+    // it goes with it.
+    void dropPendingStart();
     // The Pathfinder tab's "start from the beginning" switch (saved).
     bool startFromBeginning();
     void setStartFromBeginning(bool on);

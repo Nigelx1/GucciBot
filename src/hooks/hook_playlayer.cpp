@@ -15,6 +15,7 @@
 #include "trailbuf/trailbuf.hpp"
 #include "replay/scbf_input.hpp"
 #include "absense/compat/bot.hpp"
+#include "absense/glue.hpp"
 #include "absense/pathfinder/pathfinder.hpp"
 #include "absense/trajectory/trajectory.hpp"
 #include "absense/route/atlas.hpp"
@@ -198,7 +199,9 @@ namespace gucci::levelexit {
     void beforeQuit(PlayLayer* pl) {
         auto* gb = GucciEngine::get();
         // Absense's pathfinder stops on its own terms (it saves what it has),
-        // and its look-ahead copies go before the PlayLayer does.
+        // and its look-ahead copies go before the PlayLayer does. A start
+        // still waiting for this level goes too (absense/glue.hpp).
+        absense::dropPendingStart();
         ::Bot::get()->pathfinder().onQuit();
         ::Bot::get()->trajectory().uninit();
         if (Pathfinder::get()->active)
