@@ -93,7 +93,7 @@ namespace gucci {
 #endif
 
         int oldTex;
-        glGetIntegerv(GL_TEXTURE_2D, &oldTex);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTex);
         glGenTextures(1, &m_tex);
         glBindTexture(GL_TEXTURE_2D, m_tex);
         glTexImage2D(
@@ -110,6 +110,8 @@ namespace gucci {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_tex, 0);
 
         if (m_vertexShader == 0 || m_fragmentShader == 0) {
+            glBindFramebuffer(GL_FRAMEBUFFER, oldFbo);
+            glBindTexture(GL_TEXTURE_2D, oldTex);
             return;
         }
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-a (Calculate: when your macro dies while Calculate plays it through, the message now says which clicks that affects and what to try. It used to say that no window meant anything and that the macro was fine)"
+    "2026-12-22-b (Renders: the background no longer vanishes with a quarter of the picture turning white. Drawing the video now puts back every graphics setting the game believes is still on)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath

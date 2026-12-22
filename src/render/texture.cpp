@@ -28,6 +28,54 @@ namespace gucci {
         glViewport(0, 0, size.width, size.height);
     }
 
+#if GB_DESKTOP_GL
+#ifndef GL_VERTEX_ARRAY_BINDING
+#define GL_VERTEX_ARRAY_BINDING 0x85B5
+#endif
+    // GucciBot (2026-12-21): what drawing the scene left set in GL. cocos2d
+    // keeps its own note of the shader, the textures, the vertex array and the
+    // blending it set last, and skips setting one it has down as set already.
+    // The passes in issue() change them without telling it, and issue() used to
+    // end on no shader at all: when the next frame's first sprite needed the
+    // shader the last one had used, it was drawn with none. That turns it into
+    // a plain white block from the middle of the video to its top right corner
+    // (Bread, 12-17), with the background gone.
+    struct SceneState {
+        int program = 0, unit = GL_TEXTURE0, texture[2] = {}, vertexArray = 0, pack = 4, unpack = 4;
+        bool blend = true;
+
+        void read() {
+            glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+            glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertexArray);
+            glGetIntegerv(GL_PACK_ALIGNMENT, &pack);
+            glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack);
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+            for (int i = 0; i < 2; i++) {  // the two units issue() binds
+                glActiveTexture(GL_TEXTURE0 + i);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture[i]);
+            }
+            glActiveTexture(unit);
+            blend = glIsEnabled(GL_BLEND) == GL_TRUE;
+        }
+
+        void putBack() const {
+            glUseProgram(program);
+            glBindVertexArray(vertexArray);
+            glPixelStorei(GL_PACK_ALIGNMENT, pack);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, unpack);
+            for (int i = 0; i < 2; i++) {
+                glActiveTexture(GL_TEXTURE0 + i);
+                glBindTexture(GL_TEXTURE_2D, texture[i]);
+            }
+            glActiveTexture(unit);
+            if (blend)
+                glEnable(GL_BLEND);
+            else
+                glDisable(GL_BLEND);
+        }
+    };
+#endif
+
     void SLRenderTexture::init(std::unique_ptr<Colorspace> colorspace) {
 #if GB_DESKTOP_GL
 #ifdef SILICATE_PROTECT
@@ -150,8 +198,7 @@ namespace gucci {
         m_width = size.width;
         m_height = size.height;
 
-        int blend;
-        glGetIntegerv(GL_BLEND, &blend);
+        SceneState scene;
         glBindBuffer(GL_PIXEL_PACK_BUFFER, m_pbo[m_issued % RING_SIZE]);
 
         for (size_t i = 0; i < m_passes.size(); ++i) {
@@ -165,6 +212,7 @@ namespace gucci {
                     cocos2d::CCSize(pass.m_width, pass.m_height), m_widthOffset, m_heightOffset);
 
                 CCDirector::get()->m_pRunningScene->visit();
+                scene.read();
             } else {
                 glDisable(GL_BLEND);
             }
@@ -202,9 +250,7 @@ namespace gucci {
 
         silentChangeSize(cocos2d::CCSize(m_width, m_height), 0, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, m_old_fbo);
-
-        glUseProgram(0);
-        glEnable(GL_BLEND);
+        scene.putBack();
 #else
         (void)fadeThreshold;
 #endif
@@ -323,6 +369,8 @@ namespace gucci {
         if (blend) {
             glEnable(GL_BLEND);
         }
+        // Reads come from the window again too, not from the video's frame.
+        glBindFramebuffer(GL_FRAMEBUFFER, m_old_fbo);
 #else
 
 #endif
