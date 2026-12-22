@@ -10,9 +10,6 @@
 
 #include "colorspace/yuv420p.hpp"
 
-#ifdef SILICATE_PROTECT
-#include "VMProtect/VMProtectSDK.h"
-#endif
 
 namespace gucci {
 
@@ -78,9 +75,6 @@ namespace gucci {
 
     void SLRenderTexture::init(std::unique_ptr<Colorspace> colorspace) {
 #if GB_DESKTOP_GL
-#ifdef SILICATE_PROTECT
-        VMProtectBegin("SLRenderTexture::init");
-#endif
 
         m_colorspace = std::move(colorspace);
         m_colorspace->m_alignedWidth = m_alignedWidth;
@@ -164,9 +158,6 @@ namespace gucci {
         ccGLBindTexture2D(0);
         glBindFramebuffer(GL_FRAMEBUFFER, m_old_fbo);
 
-#ifdef SILICATE_PROTECT
-        VMProtectEnd();
-#endif
 #else
         m_colorspace = std::move(colorspace);
 #endif

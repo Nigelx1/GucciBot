@@ -31,7 +31,6 @@
 #include "ai/sim.hpp"
 
 #ifdef ABSENSE_PROTECT
-// #include "VMProtect/VMProtectSDK.h"  (not used in GucciBot)
 #endif
 
 using namespace geode::prelude;
@@ -5857,7 +5856,6 @@ static std::string lineName(int mode) {
 TrajectoryPlayerData Trajectory::simulate(GJBaseGameLayer* pl, bool p1,
                                           int mode, bool clickBothPlayers,
                                           PredictionConfig config) {
-    // VMProtectBeginMutation("TrajectorySimulation");
 
     auto player = p1 ? m_fakePlayer1 : m_fakePlayer2;
     auto realPlayer = p1 ? pl->m_player1 : pl->m_player2;
@@ -6093,7 +6091,6 @@ TrajectoryPlayerData Trajectory::simulate(GJBaseGameLayer* pl, bool p1,
     //     o->m_activatedByPlayer2 = obj.m_activatedByPlayer2;
     // }
 
-    // VMProtectEnd();
     return predicted;
 }
 

@@ -1,7 +1,4 @@
 #include "pass.hpp"
-#ifdef SILICATE_PROTECT
-#include "VMProtect/VMProtectSDK.h"
-#endif
 
 #if defined(GEODE_IS_MACOS)
 #include <cstdio>
@@ -88,9 +85,6 @@ namespace gucci {
     }
 
     void RenderPass::initialize() {
-#ifdef SILICATE_PROTECT
-        VMProtectBegin("RenderPass::initialize");
-#endif
 
         int oldTex;
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTex);
@@ -138,9 +132,6 @@ namespace gucci {
 
         geode::log::info("Initialized new render pass {}", m_program);
 
-#ifdef SILICATE_PROTECT
-        VMProtectEnd();
-#endif
     }
 
     void RenderPass::destroy() {
