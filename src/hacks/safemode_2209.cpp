@@ -166,7 +166,18 @@ namespace {
         }
     };
 
+    // A test launch's stand-in for all of them (safety2209_probe "checks:"):
+    // what the Mac and Android do before their GD files are read, or what any
+    // GD does that isn't the one GucciBot knows, on a PC where all of them pass.
+    std::optional<Check::State> g_testChecks;
+
     Checks const& checks() {
+        if (g_testChecks) {
+            static Checks s;
+            Check const c{*g_testChecks};
+            s = {c, c, c, c, c};
+            return s;
+        }
         static Checks const c = [] {
             Checks c;
             c.flags = look(v2091::kCheckFlags);
@@ -1246,6 +1257,8 @@ std::string gucci::safemode::probeLevel() {
 // Actions (a test launch only; mcp/test_settings.cpp checks):
 //   upload             GD's death-data upload through the guard (held back)
 //   noflag_on/_off     the control run's switch (g_testNoFlag above)
+//   checks:<state>     every byte check as if it were unknown or failed; real
+//                      puts the true ones back (g_testChecks above)
 //   pause              PlayLayer::pauseGame, as GD's pause button
 //   resume             the pause menu's Resume
 //   complete           PlayLayer::levelComplete, as the end of the level calls it
@@ -1276,6 +1289,17 @@ std::string gucci::safemode::probeAction(std::string const& action) {
         return probeUpload() ? "" : "the upload guard isn't in (see the log)";
     if (action == "noflag_on" || action == "noflag_off") {
         g_testNoFlag = action == "noflag_on";
+        return "";
+    }
+    if (auto state = arg("checks:")) {
+        if (*state == "real")
+            g_testChecks.reset();
+        else if (*state == "unknown")
+            g_testChecks = Check::NotKnown;
+        else if (*state == "failed")
+            g_testChecks = Check::Failed;
+        else
+            return "checks: is unknown, failed or real";
         return "";
     }
     if (!pl)
