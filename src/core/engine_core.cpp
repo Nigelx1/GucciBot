@@ -1650,10 +1650,10 @@ namespace gucci {
         m_runStart = startkind::Unknown;
     }
 
-    // GucciBot (2026-12-22): three things GD's reset leaves as the last
-    // attempt had them, each 0 on a level that just opened and each read on
-    // the first tick (measured in GD 2.2081's memory, first attempt against
-    // later ones):
+    // GucciBot (2026-12-22): what GD's reset leaves as the last attempt had
+    // it and the next one's first ticks read, each 0 on a level that just
+    // opened (measured in GD 2.2081's memory, first attempt against later
+    // ones):
     //  - the camera's last step, here its jump back to the start: a move
     //    locked to the camera from the first tick carried its objects by it
     //    (988 units in the test) when the camera waits at the start;
@@ -1663,16 +1663,29 @@ namespace gucci {
     //    on the first attempt only, and a press on frame 2 then flew another
     //    path;
     //  - the players' last position, which a flying start's first rotation is
-    //    taken from.
+    //    taken from;
+    //  - whether the button was down on the tick before, and the height the
+    //    last fall began at: Event triggers for letting go (a ship or wave
+    //    start) and for how far the icon fell went off at the start of an
+    //    attempt whose last one was cut off with the button held, or in the
+    //    air, and never on the first;
+    //  - the time of the last gravity flip: after an attempt that ended upside
+    //    down, GD takes the icon to have flipped just now, and for up to 0.2 s
+    //    it survives blocks and slopes that kill it on the first.
     void GucciReplaySystem::forgetLastAttempt(PlayLayer* pl) {
         if (!pl)
             return;
         m_hasLeftovers = false;
         pl->m_gameState.m_cameraStepDiff = cocos2d::CCPoint(0.f, 0.f);
         pl->m_gameState.m_unkUint17 = 0.f;
-        for (auto* p : {pl->m_player1, pl->m_player2})
-            if (p)
-                p->m_shipRotation = cocos2d::CCPoint(0.f, 0.f);
+        for (auto* p : {pl->m_player1, pl->m_player2}) {
+            if (!p)
+                continue;
+            p->m_shipRotation = cocos2d::CCPoint(0.f, 0.f);
+            p->m_wasJumpBuffered = false;
+            p->m_fallStartY = 0.f;
+            p->m_lastFlipTime = 0.0;
+        }
     }
 
     // GucciBot (2026-12-22): what a playback's reset does for a run, for one
@@ -1703,9 +1716,13 @@ namespace gucci {
     // attempt's camera step in its first tick (forgetLastAttempt). GD (2.2081
     // and 2.2091) asks for the camera's place in these triggers only, looks and
     // sound apart. The two kinds differ in its X, that step has a Y as well.
-    static bool goesByCamera(PlayLayer* pl) {
+    // `leftovers`: the attempt began with what the last one left, which can
+    // set off an Event trigger too (letting go of the button, a fall).
+    static bool goesByStart(PlayLayer* pl, bool leftovers) {
         for (auto* obj : CCArrayExt<GameObject*>(pl->m_objects)) {
             int const id = obj ? obj->m_objectID : 0;
+            if (leftovers && id == 3604)
+                return true;
             bool const move = id == 901;
             bool const area = id >= 3006 && id <= 3008;  // Move, Rotate, Scale; Fade and Tint are only looks
             bool const follow = id == 3016 || id == 3661;  // Advanced Follow, and the one that retargets it
@@ -1750,7 +1767,8 @@ namespace gucci {
         // did one in a later attempt than the first: Off leaves the last
         // attempt's camera step in it, which the macro's own run never had
         // (forgetLastAttempt), so a move locked to the camera from the first
-        // tick had carried its objects somewhere else. While none of the macro
+        // tick had carried its objects somewhere else, or an Event trigger had
+        // gone off for the last attempt's fall. While none of the macro
         // has gone by, the attempt is its whole run: the level starts over
         // then, and what comes of it counts for an older macro that doesn't
         // say (noteRunEnd).
@@ -1769,7 +1787,7 @@ namespace gucci {
         bool const otherKind = wants != startkind::Unknown && wants != here;
         bool const leftovers = m_hasLeftovers && (m_startRules > 0 || wants == startkind::Held);
         m_restartToPlay = whole && (otherKind || leftovers) && gb->practiceFix.m_savedCheckpoints.empty() &&
-                          goesByCamera(pl);
+                          goesByStart(pl, leftovers);
         log::info("[GucciBot] Playback began at frame {} of a running attempt (start {}, macro {}, learned {}): "
                   "the macro's seed {} is in use from here{}",
                   gb->updater.getFrame(), startkind::word(here), startkind::word(m_startKind),
