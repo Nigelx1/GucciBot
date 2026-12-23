@@ -183,8 +183,12 @@ namespace gucci::mcp {
         }
 
         // A touch in flight between its began and its end.
+        // GucciBot (2026-12-22): the touch itself is kept, not the set it began
+        // in: Geode 6's touch dispatcher takes a touch that something claimed
+        // out of the set it was given (its ZOrderTouchPrio.cpp), and the same
+        // set sent again as the end was empty. The click then stayed held.
         struct Touch {
-            Ref<CCSet> set;
+            Ref<CCTouch> touch;
             int framesLeft = 0;
             bool live = false;
         };
@@ -193,18 +197,24 @@ namespace gucci::mcp {
         // GD's queue takes a click's time from its touch (GucciBot 2026-12-21):
         // now, on the clock GD's own stamps use. It was left unset.
         void stampTouch() {
-            if (g_touch.set)
-                if (auto* touch = static_cast<CCTouch*>(g_touch.set->anyObject()))
-                    touch->setTimestamp(scbf::clockSeconds());
+            if (g_touch.touch)
+                g_touch.touch->setTimestamp(scbf::clockSeconds());
+        }
+
+        // A new set each time, as GD makes one for every event.
+        CCSet* setOf(CCTouch* touch) {
+            auto* set = CCSet::create();
+            set->addObject(touch);
+            return set;
         }
 
         void endTouch() {
             if (!g_touch.live)
                 return;
             g_touch.live = false;
-            if (g_touch.set)
-                CCDirector::get()->getTouchDispatcher()->touchesEnded(g_touch.set, nullptr);
-            g_touch.set = nullptr;
+            if (g_touch.touch)
+                CCDirector::get()->getTouchDispatcher()->touchesEnded(setOf(g_touch.touch), nullptr);
+            g_touch.touch = nullptr;
         }
 
         matjson::Value tapSchema() {
@@ -364,12 +374,11 @@ namespace gucci::mcp {
                     auto* touch = new CCTouch();
                     touch->autorelease();
                     touch->setTouchInfo(0, x, win.height - y);
-                    g_touch.set = CCSet::create();
-                    g_touch.set->addObject(touch);
+                    g_touch.touch = touch;
                     g_touch.live = true;
                     g_touch.framesLeft = std::max(1, static_cast<int>(numArg(a, "frames").value_or(1)));
                     stampTouch();
-                    CCDirector::get()->getTouchDispatcher()->touchesBegan(g_touch.set, nullptr);
+                    CCDirector::get()->getTouchDispatcher()->touchesBegan(setOf(touch), nullptr);
                     out["touch"] = std::vector<double>{x, y};
                     if (action == "hold") {
                         out["held"] = true;
