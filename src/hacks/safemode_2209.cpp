@@ -33,6 +33,7 @@
 #include <Geode/binding/AchievementManager.hpp>
 #include <Geode/binding/CheckpointGameObject.hpp>
 #include <Geode/binding/CheckpointObject.hpp>
+#include <Geode/binding/GJAccountManager.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameStatsManager.hpp>
 #include <Geode/binding/PauseLayer.hpp>
@@ -171,13 +172,8 @@ namespace {
     // GD does that isn't the one GucciBot knows, on a PC where all of them pass.
     std::optional<Check::State> g_testChecks;
 
-    Checks const& checks() {
-        if (g_testChecks) {
-            static Checks s;
-            Check const c{*g_testChecks};
-            s = {c, c, c, c, c};
-            return s;
-        }
+    // What was really found, whatever a test wants the guards to believe.
+    Checks const& realChecks() {
         static Checks const c = [] {
             Checks c;
             c.flags = look(v2091::kCheckFlags);
@@ -196,6 +192,15 @@ namespace {
             return c;
         }();
         return c;
+    }
+
+    Checks const& checks() {
+        if (!g_testChecks)
+            return realChecks();
+        static Checks s;
+        Check const c{*g_testChecks};
+        s = {c, c, c, c, c};
+        return s;
     }
 
     // ---- which hooks are in, for Settings > Diagnostics (safetyReport below)
@@ -289,6 +294,15 @@ namespace {
     // leaves GD's no-progress flag alone, so a test can see what GD would have
     // written without it (the writers' own holds below still apply).
     bool g_testNoFlag = false;
+
+    // A test launch's attempts that count (safety2209_probe "counts_on"). Its
+    // forced safe mode holds every attempt, so without this no test can see
+    // what GD keeps of a clean one. It lives in the game's memory only: a test
+    // launch writes none of GD's saves (hooks/test_save_guard.cpp), the
+    // death-data upload stays held (holdUpload below asks forced() itself), no
+    // achievement is reported (it would go to Steam), and it is refused in a
+    // copy that's signed in to a GD account.
+    bool g_testCounts = false;
 
     // The level being played, or the last one that was: GD's records of it as
     // they were at its first tick and as they are now (safetyReport). Numbers
@@ -414,6 +428,10 @@ namespace gucci::safemode {
         if (checks().speed && std::abs(field<float>(pl, v2091::kGblSpeed) - 1.f) > 1e-6f)
             return true;
         return false;
+    }
+
+    bool testCounts() {
+        return g_testCounts && testLaunch();
     }
 
     std::string probeCounts() {
@@ -700,7 +718,9 @@ class $modify(GB2209SafeAchievements, AchievementManager) {
     }
 
     void reportAchievementWithID(char const* id, int percent, bool dontNotify) {
-        if (PlayLayer::get() && safemode::runShielded()) {
+        // (Never from a test launch: GD hands them to Steam in here, and a
+        // test copy runs beside the owner's own Steam.)
+        if (safemode::testLaunch() || (PlayLayer::get() && safemode::runShielded())) {
             ++g_counts.achievementsBlocked;
             return;
         }
@@ -1233,6 +1253,16 @@ std::string gucci::safemode::probeLevel() {
                                checks().saveCheckpoint && field<void*>(pl, v2091::kPlSaveCheckpoint) != nullptr,
                                save->saveCheckpointCheated(), pl->m_isPlatformer,
                                GucciEngine::get()->practiceFix.m_platformerCheckpoints.size(), pl->m_isPracticeMode);
+            // GD's own no-progress marks and its count of the level's steps as
+            // they are, whatever "checks:" has the guards believe.
+            auto const& real = realChecks();
+            out += fmt::format("markIgnore={} markSpeed={} markGdSpeed={} step={} stepStart={} startPos={} shielded={} "
+                               "counts={} verified={}; ",
+                               real.flags && field<bool>(pl, v2091::kPlIgnoreDamageUsed),
+                               real.flags && field<bool>(pl, v2091::kPlSpeedChanged),
+                               real.speed ? field<float>(pl, v2091::kGblSpeed) : -1.f, pl->m_gameState.m_commandIndex,
+                               pl->m_gameState.m_stepCommandIndex, pl->m_startPosObject != nullptr,
+                               safemode::runShielded(), safemode::testCounts(), l->m_isVerified.value());
         }
         if (l->m_levelType == GJLevelType::Main)
             out += fmt::format("completedMain={}; ",
@@ -1259,6 +1289,8 @@ std::string gucci::safemode::probeLevel() {
 //   noflag_on/_off     the control run's switch (g_testNoFlag above)
 //   checks:<state>     every byte check as if it were unknown or failed; real
 //                      puts the true ones back (g_testChecks above)
+//   counts_on/_off     attempts count as a player's do, in the game's memory
+//                      only (g_testCounts above)
 //   pause              PlayLayer::pauseGame, as GD's pause button
 //   resume             the pause menu's Resume
 //   complete           PlayLayer::levelComplete, as the end of the level calls it
@@ -1289,6 +1321,15 @@ std::string gucci::safemode::probeAction(std::string const& action) {
         return probeUpload() ? "" : "the upload guard isn't in (see the log)";
     if (action == "noflag_on" || action == "noflag_off") {
         g_testNoFlag = action == "noflag_on";
+        return "";
+    }
+    if (action == "counts_on" || action == "counts_off") {
+        bool const on = action == "counts_on";
+        if (on && GJAccountManager::sharedState()->m_accountID > 0)
+            return "this copy is signed in to a GD account: its attempts stay held";
+        if (on && !hookIn("AchievementManager::reportAchievementWithID"))
+            return "the achievements' hook isn't in, and what counts could reach Steam";
+        g_testCounts = on;
         return "";
     }
     if (auto state = arg("checks:")) {

@@ -343,7 +343,15 @@ namespace {
     // achievements and attempt counts it also keeps are at the end of this file.
     // A test run's forced safe mode (safemode.hpp) counts as the switch.
     bool shielded() {
-        if (GucciEngine::get()->protectedMode || safemode::forced() || safemode::queueHold())
+        if (GucciEngine::get()->protectedMode ||
+#if GB_SAFETY_2209
+            // (Tests can let attempts count, in the game's memory only, to see
+            // what GD keeps of them: testCounts in hacks/safemode_2209.cpp.)
+            (safemode::forced() && !safemode::testCounts()) ||
+#else
+            safemode::forced() ||
+#endif
+            safemode::queueHold())
             return true;
         return safemode::autoSafeMode() && (safemode::g_tainted || safemode::cheatingNow());
     }

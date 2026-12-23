@@ -96,6 +96,11 @@ namespace gucci::safemode {
     // PC); the rest are listed in safemode_2209.cpp.
     std::string probeAction(std::string const& action);
 
+    // Tests only (safety2209_probe "counts_on"): this launch's attempts count
+    // as a player's do, but for what would leave the game: nothing is saved,
+    // sent or reported. Always false outside a test launch.
+    bool testCounts();
+
 }  // namespace gucci::safemode
 
 #endif
