@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-22-az (Assistant Access can let go of a click again on GD 2.2091: its test clicks stayed held there)"
+    "2026-12-22-ba (GucciBot for GD 2.2091 runs on Mac and Android too, in the same file as Windows; its safe mode covers them, and Settings, Diagnostics shows what it checks)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
