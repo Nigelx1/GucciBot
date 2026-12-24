@@ -3,8 +3,11 @@
 
 #include "renderer.hpp"
 
+#include <Geode/modify/GameManager.hpp>
+
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace gucci {
 
@@ -303,3 +306,22 @@ namespace gucci {
     } // namespace AudioEngineRenderState
 
 } // namespace gucci
+
+// GucciBot (2026-12-22): the player's two volumes in a save GD makes while a
+// render has the sound. It takes them from its sound engine, where the
+// render's are then, and it saves before anyone hears that the game is
+// closing. So closing GD during a render left the music and effects sliders at
+// 100% at the next launch. Only the two numbers: what's heard doesn't change.
+class $modify(GBRenderVolumesSave, GameManager) {
+    void encodeDataTo(DS_Dictionary* dict) {
+        namespace render = gucci::AudioEngineRenderState;
+        if (!render::s_active)
+            return GameManager::encodeDataTo(dict);
+        auto* engine = FMODAudioEngine::get();
+        float const music = std::exchange(engine->m_musicVolume, render::s_previousMusicVolume);
+        float const effects = std::exchange(engine->m_sfxVolume, render::s_previousSFXVolume);
+        GameManager::encodeDataTo(dict);
+        engine->m_musicVolume = music;
+        engine->m_sfxVolume = effects;
+    }
+};
