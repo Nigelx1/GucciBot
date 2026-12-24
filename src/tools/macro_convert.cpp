@@ -2579,6 +2579,11 @@ namespace gucci::convert {
             for (auto& t : m.tpsChanges)
                 t.frame += shift;
         }
+        // GucciBot (2026-12-22): the other bots play a change from the tick
+        // after its own, GucciBot from its own (the header says more).
+        for (auto& t : m.tpsChanges)
+            if (t.frame > 1)
+                t.frame++;
         size_t const before = m.inputs.size();
         std::erase_if(m.inputs, [](Input const& in) { return in.frame < 0; });
         if (m.inputs.size() != before)
@@ -2608,6 +2613,12 @@ namespace gucci::convert {
             return res;
         }
         Macro m = src;
+        // GucciBot (2026-12-22): what read() does to a change, undone. One on
+        // frame 2 has no exact place in these formats, where only frame 1 is
+        // in time for its own tick: it goes there, one tick early.
+        for (auto& t : m.tpsChanges)
+            if (t.frame > 1)
+                t.frame--;
         if (f.frameShift != 0) {
             for (auto& in : m.inputs)
                 in.frame -= f.frameShift;

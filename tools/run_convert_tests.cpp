@@ -146,7 +146,8 @@ static void ybotFrames() {
         want.emplace(in.frame, Key{in.frame, in.button, in.down, in.player2});
     CHECK(keyed(r.macro, false) == want, "ybot2: frames not one up (first %lld)",
           r.macro.inputs.empty() ? -1LL : (long long)r.macro.inputs[0].frame);
-    CHECK(r.macro.tps == 240.0 && r.macro.tpsChanges.size() == 1 && r.macro.tpsChanges[0].frame == 11 &&
+    // One up like the inputs, and one more: see rateChanges().
+    CHECK(r.macro.tps == 240.0 && r.macro.tpsChanges.size() == 1 && r.macro.tpsChanges[0].frame == 12 &&
               r.macro.tpsChanges[0].tps == 360.0,
           "ybot2: TPS change not shifted with the inputs");
 
@@ -172,6 +173,83 @@ static void ybotFrames() {
     CHECK(r2.ok() && r2.macro.tps == 240.0 && r2.macro.tpsChanges.size() == 1 && r2.macro.tpsChanges[0].frame == 1 &&
               r2.macro.tpsChanges[0].tps == 120.0,
           "ybot2: a TPS change on frame 1 didn't come back on frame 1");
+}
+
+// The rate of the tick whose clicks are on this frame, as GucciBot plays it.
+static double rateAt(Macro const& m, int64_t frame) {
+    double tps = m.tps;
+    for (auto const& t : m.tpsChanges)
+        if (t.frame <= frame)
+            tps = t.tps;
+    return tps;
+}
+
+// TPS changes (2026-12-22). The other bots play one from the tick after its
+// own, GucciBot from its own: on read a change goes one frame further than the
+// inputs, on write it comes back. One on frame 1 is taken at the level's start,
+// in time for its own tick, and stays.
+static void rateChanges() {
+    std::printf("TPS changes\n");
+    // What GucciBot's own exporter wrote before then, when it played a change
+    // one tick late too: clicks on frames 449, 455, 600 and 610, 120 TPS on
+    // frame 451 (so from 452 on) and 360 on 526 (from 527 on).
+    struct Old {
+        char const *id, *hex;
+    };
+    static Old const olds[] = {
+        {"slc3",
+         "534c433352504c5940000000000000006e4000000000000000000200000051000000000000000000000000000000"
+         "00000000000000000000000000000000000000000000000000000000010000002c00000000000000060000000000"
+         "00000010051c008c020000000000005e40000044008c4700000000008076400010a5040000a4cc"},
+        {"scbf1",
+         "5343424601000000510000000000000000006e4000000000000000000600000000000000c0010000000000000101"
+         "0000000000000000c20100000000000007000000000000005e40c601000000000000010000000000000000000d02"
+         "00000000000007000000000000807640570200000000000001010000000000000000610200000000000001000000"
+         "000000000000997b0f9d63290ba9"},
+        {"ybot2",
+         "79626f74010000002400000000000000000000000000000004000000000000006202000000000000000070430400"
+         "0000000000008738200000f04245f0080000b443a709a501"},
+        {"tcm",
+         "9f8889849f3b1dd8cca1868a88998400020002000000704300000000000000000000000000000000000000000000"
+         "00000000000000000000000000000000000000000000000000000000000000000000c10345024c0000f042044147"
+         "4c0000b4434a450a01"},
+    };
+    for (auto const& o : olds) {
+        std::vector<uint8_t> bytes;
+        for (char const* h = o.hex; h[0] && h[1]; h += 2)
+            bytes.push_back((uint8_t)std::stoi(std::string(h, 2), nullptr, 16));
+        auto const* f = find(o.id);
+        auto const r = read(bytes, "old" + std::string(f->ext));
+        CHECK(r.ok() && r.format == f, "%s: the old export didn't read (%s)", o.id, r.error.c_str());
+        if (!r.ok())
+            continue;
+        std::vector<int64_t> frames;
+        for (auto const& in : r.macro.inputs)
+            frames.push_back(in.frame);
+        CHECK((frames == std::vector<int64_t>{449, 455, 600, 610}), "%s: the clicks moved", o.id);
+        auto const& c = r.macro.tpsChanges;
+        CHECK(r.macro.tps == 240.0 && c.size() == 2 && c[0].frame == 452 && c[0].tps == 120.0 && c[1].frame == 527 &&
+                  c[1].tps == 360.0,
+              "%s: the changes should be on 452 and 527 (%zu read, first on %lld)", o.id, c.size(),
+              c.empty() ? -1LL : (long long)c[0].frame);
+        CHECK(write(r.macro, *f).bytes == bytes, "%s: written again, it isn't the file it came from", o.id);
+
+        // The first frames, there and back: every tick at the rate it had.
+        Macro m;
+        m.tps = 240.0;
+        m.inputs = {Input{40, 1, true, false}, Input{50, 1, false, false}};
+        m.tpsChanges = {{1, 120.0}, {3, 480.0}, {4, 60.0}, {30, 360.0}};
+        auto const back = read(write(m, *f).bytes, "back" + std::string(f->ext));
+        for (int64_t k = 1; back.ok() && k <= 40; k++)
+            CHECK(rateAt(back.macro, k) == rateAt(m, k), "%s: tick %lld at %g TPS, not %g", o.id, (long long)k,
+                  rateAt(back.macro, k), rateAt(m, k));
+        CHECK(back.ok(), "%s: a macro with changes on its first frames didn't read back", o.id);
+        // Frame 2 has no exact place in these files: one tick early.
+        m.tpsChanges = {{2, 120.0}};
+        auto const two = read(write(m, *f).bytes, "two" + std::string(f->ext));
+        CHECK(two.ok() && rateAt(two.macro, 1) == 120.0 && rateAt(two.macro, 40) == 120.0,
+              "%s: a change on frame 2 got lost", o.id);
+    }
 }
 
 static std::vector<uint8_t> slurp(std::string const& path) {
@@ -232,6 +310,7 @@ static void realFile(std::string arg) {
 int main(int argc, char** argv) {
     roundTrips();
     ybotFrames();
+    rateChanges();
     if (argc > 1) {
         std::printf("Real macros\n");
         for (int k = 1; k < argc; k++)

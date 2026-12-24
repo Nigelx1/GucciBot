@@ -633,6 +633,8 @@ namespace gucci::ui {
             return disguised() ? macroExtension() : std::string(".brrr");
         }
 
+        void noteOldTpsImport(std::string const& name);
+
         // With an extension, that one file: one name may be saved under
         // several themes, and a Saved macros row names one of them.
         void loadMacroByName(std::string const& name, std::string const& only = "") {
@@ -645,6 +647,7 @@ namespace gucci::ui {
                 if (std::filesystem::exists(path, ec)) {
                     gb->replay.load(path);
                     gb->replayName = name;
+                    noteOldTpsImport(name);
                     return;
                 }
             }
@@ -1121,6 +1124,43 @@ namespace gucci::ui {
             return geode::sha256(std::span<uint8_t const>(bytes)).toString();
         }
 
+        // GucciBot (2026-12-24): a macro an older build made of another bot's
+        // file plays its TPS changes one frame early now (macro_convert.hpp).
+        // Said once, when it's loaded. The key of an import with a frame shift
+        // ("0+1") has "+tps" on it since; TcBot's has no shift. A GucciBot
+        // macro's key is "0", and its changes are right as they are.
+        void noteOldTpsImport(std::string const& name) {
+            auto const& acts = GucciEngine::get()->replay.m_actionAtom.m_actions;
+            if (std::none_of(acts.begin(), acts.end(),
+                             [](auto const& x) { return x.m_type == gb::ActionType::TPS && x.m_frame > 1; }))
+                return;
+            auto const indexFile = importedDir() / "index.json";
+            auto parsed = geode::utils::file::readJson(indexFile);
+            auto const hash = macroFileSha256(name);
+            if (!parsed || !parsed.unwrap().isObject() || hash.empty())
+                return;
+            auto index = std::move(parsed).unwrap();
+            for (auto& entry : index) {
+                auto const& seen = std::as_const(entry);
+                auto const file = textAt(seen, "file");
+                if (!seen["macroSha256"].isObject() || seen["toldTps"].asBool().unwrapOr(false))
+                    continue;
+                for (auto const& wrote : seen["macroSha256"]) {
+                    auto const key = wrote.getKey().value_or("");
+                    if (wrote.asString().unwrapOr("") != hash || key.ends_with("+tps") ||
+                        (key.find('+') == std::string::npos && !file.ends_with(".tcm")))
+                        continue;
+                    showNotice(fmt::format("\"{}\" was imported by an older GucciBot, so its TPS changes play one frame "
+                                           "early now. Import {} again to fix that.",
+                                           name, file),
+                               NotificationIcon::Warning, 8.f);
+                    entry.set("toldTps", true);
+                    (void)geode::utils::file::writeStringSafe(indexFile, index.dump());
+                    return;
+                }
+            }
+        }
+
         // `name` gone from an index entry's macros, and from their hashes.
         void forgetImportedName(matjson::Value& entry, std::string const& name) {
             if (!entry.isObject() || !std::as_const(entry)["macros"].isObject())
@@ -1343,9 +1383,16 @@ namespace gucci::ui {
             // one frame early. A Silicate file imported before converts once
             // more too; every other format keeps its key.
             std::string nudge = std::to_string(ours || shared ? 0 : g_convertShift);
-            if (!ours && !shared)
+            if (!ours && !shared) {
                 if (auto const* f = convert::detect(bytes, fname); f && f->frameShift != 0)
                     nudge += fmt::format("+{}", f->frameShift);
+                // GucciBot (2026-12-22): the same for a file with TPS changes,
+                // which go one frame further now (macro_convert.hpp says why):
+                // the macro an older build made of it would play them a tick
+                // early.
+                if (!convert::read(bytes, fname, g_convertShift).macro.tpsChanges.empty())
+                    nudge += "+tps";
+            }
 
             // Imported before, at this nudge, and that macro is still the one
             // the import wrote, byte for byte. An entry written before the

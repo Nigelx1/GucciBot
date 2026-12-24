@@ -2,8 +2,10 @@
 // run_tests.bat: the file round trip, Trim, Merge, TPS changes and Diff on
 // small macros, then a fuzz that trims and merges random well-formed macros
 // and checks every lane stays paired.
+#include "core/tick_plan.hpp"
 #include "tools/macro_ops.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <random>
 
@@ -212,6 +214,80 @@ int main() {
         b.header.gdVersion = "";
         auto o2 = merge(a, b, 10);
         CHECK(o2.ok && o2.message.find("GD versions") == std::string::npos);
+    }
+
+    // every tick at the rate it had (2026-12-22): playback starts a TPS change
+    // on its own tick (core/tick_plan.hpp), and that is how Trim, Merge and
+    // Join cut and place one
+    {
+        auto const played = [](Macro const& m, uint32_t last) {
+            std::vector<double> rates{0.0};
+            double tps = m.header.tps;
+            size_t index = 0;
+            for (uint32_t f = 1; f <= last; ++f) {
+                if (auto const c = tickplan::firstChange(f, f, f, [&](size_t i) -> gb::Action const* {
+                        return index + i < m.actions.size() ? &m.actions[index + i] : nullptr;
+                    }))
+                    tps = c->tps;
+                while (index < m.actions.size() && m.actions[index].m_frame == f)
+                    ++index;
+                rates.push_back(tps);
+            }
+            return rates;
+        };
+        std::mt19937 rng(20261222);
+        double const rates[] = {60, 120, 144, 240, 360, 480, 1000};
+        auto randomMacro = [&] {
+            Actions a;
+            bool down = false;
+            for (uint32_t f = 1; f <= 120; ++f) {
+                if (rng() % 6 == 0)
+                    a.push_back(ev(f, T::TPS, rates[rng() % 7]));
+                if (rng() % 5 == 0 || f == 120)
+                    a.push_back(in(f, f == 120 ? false : (down = !down)));
+            }
+            if (!down)
+                a.pop_back();  // nothing is held at 120
+            return mk(a, (float)rates[rng() % 7]);
+        };
+        int trims = 0, merges = 0, joins = 0, badTrim = 0, badMerge = 0, badJoin = 0;
+        for (int it = 0; it < 500; ++it) {
+            auto const a = randomMacro(), b = randomMacro();
+            auto const ra = played(a, 120), rb = played(b, 120);
+            uint32_t const s = 1 + rng() % 100, e = s + rng() % 60;
+            bool const rebase = it % 2 == 0;
+            if (auto const o = trim(a, s, e, rebase); o.ok) {
+                trims++;
+                auto const r = played(o.macro, 200);
+                for (uint32_t f = s; f <= std::min<uint32_t>(e, 120); ++f)
+                    badTrim += r[rebase ? f - s + 1 : f] != ra[f];
+            }
+            uint32_t const gap = rng() % 5;
+            if (auto const o = merge(a, b, gap); o.ok) {
+                merges++;
+                uint32_t const base = a.actions.back().m_frame + gap;
+                auto const r = played(o.macro, base + 120);
+                for (uint32_t f = 1; f <= base; ++f)
+                    badMerge += r[f] != ra[std::min<uint32_t>(f, 120)];
+                for (uint32_t f = 1; f <= 120; ++f)
+                    badMerge += r[base + f] != rb[f];
+            }
+            // Joined at one moment of both: the same start, another end.
+            uint32_t const at = 2 + rng() % 100;
+            auto c = b;
+            std::erase_if(c.actions, [at](gb::Action const& x) { return x.m_frame < at; });
+            c.header.tps = (float)rb[at - 1];
+            if (auto const o = join(a, c, at); o.ok) {
+                joins++;
+                auto const r = played(o.macro, 120);
+                for (uint32_t f = 1; f <= 120; ++f)
+                    badJoin += r[f] != (f < at ? ra[f] : rb[f]);
+            }
+        }
+        CHECK(trims > 300 && merges > 300 && joins > 200);
+        CHECK(badTrim == 0);
+        CHECK(badMerge == 0);
+        CHECK(badJoin == 0);
     }
 
     // diff

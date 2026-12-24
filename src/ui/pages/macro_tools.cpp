@@ -407,10 +407,12 @@ namespace gucci::ui::pages {
             double secs = 0.0;
             uint32_t from = 0;
             for (auto const& c : mo::tpsChanges(m)) {
-                if (c.frame >= last)
+                if (c.frame > last)
                     break;
-                secs += static_cast<double>(c.frame - from) / rate;
-                from = c.frame;
+                // The change's own frame is the first at its rate.
+                uint32_t const before = c.frame > from ? c.frame - 1 : from;
+                secs += static_cast<double>(before - from) / rate;
+                from = before;
                 rate = c.tps;
             }
             return secs + static_cast<double>(last - from) / rate;
