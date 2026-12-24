@@ -15,6 +15,7 @@
 #include "core/GucciBot.hpp"
 #include "core/gbr6_format.hpp"
 #include "tools/share_bundle.hpp"
+#include "tools/side_files.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/utils/file.hpp>
@@ -462,17 +463,10 @@ namespace gucci::ui::share {
                 // Its sidecars are named after the whole file name
                 // (replays/sidecars/<file>.fwac); one more dot is another
                 // file's (<file>.bak.fwac, a backup's), left out.
-                std::string const prefix = file + ".";
-                for (auto const& e : fs::directory_iterator(macroPath.parent_path() / "sidecars", fec)) {
-                    std::error_code typeEc;
-                    if (!e.is_regular_file(typeEc))
-                        continue;
-                    std::string const n = gucci::pathToString(e.path().filename());
-                    if (n.size() <= prefix.size() || n.compare(0, prefix.size(), prefix) != 0)
-                        continue;
-                    std::string const ext = n.substr(file.size());
+                for (auto const& side : sidefiles::of(macroPath, ui::knownMacroExtensions())) {
+                    std::string const ext = gucci::pathToString(fs::path(side.rest));
                     if (bundle::sidecarExtOk(ext))
-                        job.sidecars.emplace_back(ext, e.path());
+                        job.sidecars.emplace_back(ext, side.path);
                 }
                 job.macroName = bundle::fileNameOk(file)
                                     ? file

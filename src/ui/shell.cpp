@@ -8,6 +8,7 @@
 #include "tools/macro_names.hpp"
 #include "tools/preset_files.hpp"
 #include "tools/share_bundle.hpp"
+#include "tools/side_files.hpp"
 #include "tools/band_path.hpp"
 #include "tools/utf8.hpp"
 #include "core/platform.hpp"
@@ -892,13 +893,8 @@ namespace gucci::ui {
             ec.clear();
             if (file.empty() || !std::filesystem::remove(file, ec))
                 return fmt::format("Couldn't delete \"{}\"{}", name, ec ? ": " + ec.message() : ".");
-            auto const prefix = gucci::pathToString(file.filename()) + ".";
-            std::vector<std::filesystem::path> sidecars;
-            for (auto const& e : std::filesystem::directory_iterator(file.parent_path() / "sidecars", ec))
-                if (gucci::pathToString(e.path().filename()).rfind(prefix, 0) == 0)
-                    sidecars.push_back(e.path());
-            for (auto const& p : sidecars)
-                std::filesystem::remove(p, ec);
+            for (auto const& side : sidefiles::of(file, knownMacroExtensions()))
+                std::filesystem::remove(side.path, ec);
             if (wasSource)
                 gb->replay.m_savedFrom.clear();
             gb->reloadMacroList();
@@ -1267,13 +1263,7 @@ namespace gucci::ui {
                 // this share: one left behind by a macro deleted by hand (its
                 // .fw marks, its .path) would be loaded with the shared macro
                 // and drawn over its windows (the ui2 review, 11-16).
-                std::string const prefix = name + ext + ".";
-                for (auto const& e : std::filesystem::directory_iterator(sidecars, ec)) {
-                    std::string const n = gucci::pathToString(e.path().filename());
-                    if (n.size() > prefix.size() && n.compare(0, prefix.size(), prefix) == 0)
-                        return true;
-                }
-                return false;
+                return !sidefiles::of(dir / pathFromUtf8(name + ext), known).empty();
             };
             std::string name = base;
             for (int n = 2; taken(name); n++) {

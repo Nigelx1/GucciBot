@@ -22,6 +22,7 @@
 #include "tools/macro_names.hpp"
 #include "tools/preset_files.hpp"
 #include "tools/save_target.hpp"
+#include "tools/side_files.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/selfcheck.hpp"
 
@@ -2427,17 +2428,9 @@ namespace gucci {
         fs::rename(src, dst, ec);
         if (ec)
             return fmt::format("Couldn't rename it: {}", ec.message());
-        auto const oldPrefix = pathToString(src.filename()) + ".";
-        auto const newPrefix = pathToString(dst.filename()) + ".";
-        auto const sidecars = src.parent_path() / "sidecars";
-        std::vector<fs::path> moving;
-        for (auto const& e : fs::directory_iterator(sidecars, ec))
-            if (pathToString(e.path().filename()).rfind(oldPrefix, 0) == 0)
-                moving.push_back(e.path());
-        for (auto const& p : moving) {
+        for (auto const& side : sidefiles::of(src, ui::knownMacroExtensions())) {
             std::error_code ec2;
-            auto const rest = pathToString(p.filename()).substr(oldPrefix.size());
-            fs::rename(p, sidecars / pathFromUtf8(newPrefix + rest), ec2);
+            fs::rename(side.path, side.path.parent_path() / (dst.filename().native() + side.rest), ec2);
         }
         if (wasCurrent)
             replayName = name;
