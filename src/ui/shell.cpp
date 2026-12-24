@@ -25,6 +25,7 @@
 #include "ui/kit.hpp"
 #include "ui/layout.hpp"
 #include "ui/look.hpp"
+#include "ui/menu_fit.hpp"
 #include "ui/pages.hpp"
 #include "ui/press.hpp"
 #include "ui/probe.hpp"
@@ -3452,10 +3453,13 @@ namespace gucci::ui {
 
         // The gap the menu keeps from the game window's edges (drawMain, and
         // the Windows layout's bar, which every platform compiles).
-        constexpr float kMenuMargin = 8.f;
+        constexpr float kMenuMargin = menufit::kMargin;
 #if !defined(GEODE_IS_MOBILE)
         // The window size the menu (drawMain) last made sure it fits.
         ImVec2 g_menuFitFor{0.f, 0.f};
+        // GucciBot (2026-12-22): its size and place past 1.40x Text size, and
+        // the ones it goes back to at 1.40x and under (ui/menu_fit.hpp).
+        menufit::Fit g_menuFit;
         // Settings > Look's Center the menu (Nigel, 2026-11-23): the menu goes
         // back to the middle of the game's window at its next draw, once. On
         // its own it's centered only the first time it opens in a launch, and
@@ -4300,10 +4304,28 @@ namespace gucci::ui {
             // 2026-11-02) it hung 35 px off the top and the bottom. Nor can
             // it be resized past the game's window, and it moves back inside
             // if that shrinks under it (after Begin, below).
+            // GucciBot (2026-12-22): past 1.40x Text size the first and the
+            // least size grow with the text (`grow`), still never past the
+            // game's window.
             ImVec2 const room(std::max(1.f, io.DisplaySize.x - 2.f * kMenuMargin),
                               std::max(1.f, io.DisplaySize.y - 2.f * kMenuMargin));
-            ImVec2 const least(std::min(520.f, room.x), std::min(360.f, room.y));
-            ImGui::SetNextWindowSize(ImVec2(std::min(720.f, room.x), std::min(500.f, room.y)), ImGuiCond_FirstUseEver);
+            ImVec2 const least(std::min(menufit::kLeastW * grow, room.x), std::min(menufit::kLeastH * grow, room.y));
+            ImGui::SetNextWindowSize(
+                ImVec2(std::min(menufit::kFirstW * grow, room.x), std::min(menufit::kFirstH * grow, room.y)),
+                ImGuiCond_FirstUseEver);
+            // That's for a launch's first open. When Text size changes after
+            // it, across or past 1.40x, the window grows or shrinks with the
+            // text and stays inside the game's window; at 1.40x and under
+            // it's exactly as it was before (ui/menu_fit.hpp). `grow` changes
+            // once the slider is let go (Look::settledTextScale), so the
+            // window never moves under the held slider.
+            std::optional<menufit::Place> menuNow;
+            if (ImGuiWindow const* was = ImGui::FindWindowByName("GucciBot##menu"))
+                menuNow = menufit::Place{{was->Pos.x - g_brrrOffset.x, was->SizeFull.x},
+                                         {was->Pos.y - g_brrrOffset.y, was->SizeFull.y}};
+            auto const menuTo = g_menuFit.step(menuNow, io.DisplaySize.x, io.DisplaySize.y, grow);
+            if (menuTo)
+                ImGui::SetNextWindowSize(ImVec2(menuTo->x.size, menuTo->y.size), ImGuiCond_Always);
             // In the middle the first time, and again once after Center the
             // menu (Settings > Look); a test's move puts it where it's told.
             // BIG BRRRR's shake rides on top of either, as on a drag.
@@ -4315,6 +4337,9 @@ namespace gucci::ui {
                 ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f + g_brrrOffset.x,
                                                io.DisplaySize.y * 0.5f + g_brrrOffset.y),
                                         ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+            } else if (menuTo) {
+                ImGui::SetNextWindowPos(ImVec2(menuTo->x.at + g_brrrOffset.x, menuTo->y.at + g_brrrOffset.y),
+                                        ImGuiCond_Always);
             } else {
                 ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver,
                                         ImVec2(0.5f, 0.5f));
