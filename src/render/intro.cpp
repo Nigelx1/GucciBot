@@ -412,15 +412,25 @@ namespace gucci {
         keep(left, add(fill(settings.m_greyLine, subs), LEFT_X, Y_GREY, LEFT_SMALL_H, 0.f, grey, 255));
         keep(left, add(fill(settings.m_footerLine, subs), LEFT_X, Y_FOOTER, LEFT_SMALL_H, 0.f, white, 255));
 
-        int row = 0;
-        keep(right, add(fill(settings.m_bandHeader, subs), RIGHT_X, RIGHT_TOP, RIGHT_H, 1.f, white, 255));
-        row++;
+        // The header and seven window sizes, two rows each, have room on the
+        // card. With eight the last row touched its bottom edge, and with more
+        // they ran off it (reported 2026-12-23): they all get smaller by the
+        // same amount, so there's as much room under the last as over the first.
+        auto const bands = collectBands(settings, tps);
+        float const full = RIGHT_STEP * 2.f * static_cast<float>(bands.size()) + RIGHT_H;
+        float const fit = std::min(1.f, (1.f - 2.f * (RIGHT_TOP - RIGHT_H * 0.5f)) / full);
+        float const rowH = RIGHT_H * fit;
+        float const rowTop = RIGHT_TOP - (RIGHT_H - rowH) * 0.5f;
 
-        for (auto const& band : collectBands(settings, tps)) {
-            keep(right, add(band.m_line, RIGHT_X, RIGHT_TOP + RIGHT_STEP * row, RIGHT_H, 1.f, band.m_color, band.m_opacity));
+        int row = 0;
+        auto addRow = [&](std::string const& text, ccColor3B color, GLubyte opacity) {
+            keep(right, add(text, RIGHT_X, rowTop + RIGHT_STEP * fit * row, rowH, 1.f, color, opacity));
             row++;
-            keep(right, add(band.m_time, RIGHT_X, RIGHT_TOP + RIGHT_STEP * row, RIGHT_H, 1.f, band.m_color, band.m_opacity));
-            row++;
+        };
+        addRow(fill(settings.m_bandHeader, subs), white, 255);
+        for (auto const& band : bands) {
+            addRow(band.m_line, band.m_color, band.m_opacity);
+            addRow(band.m_time, band.m_color, band.m_opacity);
         }
 
         if (auto* credit = makeLabel(CREDIT_TEXT, CREDIT_H)) {
