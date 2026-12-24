@@ -4416,6 +4416,31 @@ namespace gucci::ui {
             // Sidebar
             ImGui::BeginChild("##side", ImVec2(pages::sidebarWidth(), 0.f), ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoScrollbar);
+            // GucciBot (2026-12-22): past 1.40x Text size everything in it but
+            // Close scrolls as one (the wheel, its scrollbar, a finger). At
+            // 2.00x the theme's name, its line and the pages are taller than a
+            // 720-pixel game window, and on a phone the names above the list
+            // left it two rows. At 1.40x and under it's as it was.
+            bool const roomy = grow > 1.f;
+#if defined(GEODE_IS_MOBILE)
+            constexpr ImGuiWindowFlags kListFlags = ImGuiWindowFlags_NoScrollbar;  // dragged, as the page list is
+#else
+            constexpr ImGuiWindowFlags kListFlags = ImGuiWindowFlags_None;
+#endif
+            if (roomy)
+                ImGui::BeginChild("##sidelist", ImVec2(0.f, -(ImGui::GetFrameHeightWithSpacing() + 6.f)),
+                                  ImGuiChildFlags_None, kListFlags);
+            // The page you're on is brought into its view when it changes, or
+            // the list's size does.
+            bool showPage = false;
+            if (roomy) {
+                static int s_page = -1;
+                static float s_height = 0.f;
+                float const height = ImGui::GetWindowHeight();
+                showPage = s_page != g_page || s_height != height || ImGui::IsWindowAppearing();
+                s_page = g_page;
+                s_height = height;
+            }
             // The JMF page is JMF's own: the theme's name, subtitle, brand tag
             // and page quote stay off it (Nigel, 2026-10-30; polish item 45).
             // Keyed on the page, not on its look: JupiterBot wears that look on
@@ -4447,8 +4472,9 @@ namespace gucci::ui {
             // (by dragging, ui/touch.cpp) above a Close button that stays in
             // sight, and its rows are taller for a finger.
             float const rowH = std::round(34.f * grow);
-            ImGui::BeginChild("##pages", ImVec2(0.f, -(ImGui::GetFrameHeightWithSpacing() + 6.f)), ImGuiChildFlags_None,
-                              ImGuiWindowFlags_NoScrollbar);
+            if (!roomy)
+                ImGui::BeginChild("##pages", ImVec2(0.f, -(ImGui::GetFrameHeightWithSpacing() + 6.f)),
+                                  ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
 #else
             float const rowH = std::round(26.f * grow);
 #endif
@@ -4515,6 +4541,8 @@ namespace gucci::ui {
                 }
                 if (ImGui::Selectable(kPages[i].title, selected, ImGuiSelectableFlags_None, ImVec2(0.f, rowH)))
                     g_page = i;
+                if (selected && showPage)
+                    ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY | ImGuiScrollFlags_NoScrollParent);
                 if (lit || framed)
                     ImGui::PopStyleColor(4);
                 if (selected && !lit && !framed) {
@@ -4524,18 +4552,23 @@ namespace gucci::ui {
                 }
             }
 #if defined(GEODE_IS_MOBILE)
-            ImGui::EndChild();
+            if (!roomy)
+                ImGui::EndChild();
 #endif
             float const closeY = ImGui::GetWindowHeight() - ImGui::GetFrameHeight() - 6.f;
             if (auto const& brand = themes::active().brand; themeWords && !brand.empty()) {
                 UseFont f(Font::Strong);
-                float const brandY = closeY - ImGui::GetTextLineHeightWithSpacing() - 2.f;
+                // Under the pages: above Close, or (roomy) at the end of what scrolls.
+                float const brandY =
+                    (roomy ? ImGui::GetWindowHeight() : closeY) - ImGui::GetTextLineHeightWithSpacing() - 2.f;
                 if (brandY > ImGui::GetCursorPosY())
                     ImGui::SetCursorPosY(brandY);
                 ImGui::PushStyleColor(ImGuiCol_Text, pal.accent);
                 ImGui::TextUnformatted(brand.c_str());
                 ImGui::PopStyleColor();
             }
+            if (roomy)
+                ImGui::EndChild();
             if (closeY > ImGui::GetCursorPosY())
                 ImGui::SetCursorPosY(closeY);
             if (kit::Button("Close", Tone::Muted, -1.f))
