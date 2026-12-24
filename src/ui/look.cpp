@@ -1,6 +1,9 @@
 #include "ui/look.hpp"
 #include "core/geode_compat.hpp" // gucci::pathToString
+#include "render/gl_compat.hpp"  // GB_DESKTOP_GL (core/platform.hpp) and GL names OpenGL ES lacks
 #include "ui/themes.hpp"
+
+#include <imgui_internal.h>  // the frame hook (AddContextHook) and the held control (ActiveId)
 
 #include <Geode/Geode.hpp>
 
@@ -10,6 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <iterator>
 
 using namespace geode::prelude;
 
@@ -154,8 +159,199 @@ namespace gucci::ui {
             ImGui::PopFont();
     }
 
-    void Look::loadFonts() {
+    namespace {
+        // ImGui calls it at the start of every frame, before it locks the
+        // font atlas for the frame (NewFrame's NewFramePre hook).
+        void beforeImGuiFrame(ImGuiContext*, ImGuiContextHook*) {
+            look().beforeFrame();
+        }
+
+        // The atlas fits in one texture on this GPU.
+        bool gpuTakes(unsigned char const* pixels, int w, int h) {
+            if (!pixels || w <= 0 || h <= 0)
+                return false;
+            GLint most = 0;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most);
+            return most <= 0 || (w <= most && h <= most);
+        }
+
+        // The GL state an upload depends on, set for it and put back after,
+        // as Video Mode's upload does (trainers/videomode.cpp SavedGl): unit
+        // 0 and the texture bound before (so cocos's record of what's bound
+        // stays true), rows 4-byte aligned and, on desktop GL, no pixel-unpack
+        // buffer (the upload would read from it) and no row length.
+        struct UploadState {
+            GLint activeTexture = GL_TEXTURE0;
+            GLint texture = 0;
+            GLint alignment = 4;
+#if GB_DESKTOP_GL
+            GLint unpackBuffer = 0;
+            GLint rowLength = 0;
+#endif
+            UploadState() {
+                glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+                glActiveTexture(GL_TEXTURE0);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+                glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+#if GB_DESKTOP_GL
+                glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
+                glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+                if (unpackBuffer)
+                    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+                glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+#endif
+            }
+            ~UploadState() {
+#if GB_DESKTOP_GL
+                glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+                if (unpackBuffer)
+                    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
+#endif
+                glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+                glActiveTexture(static_cast<GLenum>(activeTexture));
+            }
+            UploadState(UploadState const&) = delete;
+            UploadState& operator=(UploadState const&) = delete;
+        };
+
+        // The atlas's pixels into the GL texture imgui-cocos made for it at
+        // launch (the atlas's TexID), in place: imgui-cocos keeps that
+        // texture, and deletes it, as before. False when the GPU can't take
+        // that size or GL refused it.
+        bool upload(ImTextureID tex, unsigned char const* pixels, int w, int h) {
+            if (!gpuTakes(pixels, w, h))
+                return false;
+#if IMGUI_VERSION_NUM >= 19140
+            auto const name = static_cast<GLuint>(tex);
+#else
+            auto const name = static_cast<GLuint>(reinterpret_cast<std::uintptr_t>(tex));
+#endif
+            UploadState const state;
+            // Errors from before (anyone's) aren't this upload's.
+            for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {
+            }
+            glBindTexture(GL_TEXTURE_2D, name);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+            return glGetError() == GL_NO_ERROR;
+        }
+    } // namespace
+
+    float Look::roomScale() const {
+        return std::max(1.f, std::min(m_settledText, kMaxTextScale) / kRoomyTextScale);
+    }
+
+    float Look::rasterFor(float scale) const {
+        if (!(scale > kRoomyTextScale))
+            return m_baseRaster;
+#if defined(GEODE_IS_MOBILE)
+        // Twice the screen's, as far as 4, which is as big as a tablet's are
+        // baked at any Text size: so never a bigger atlas than a tablet's.
+        return std::max(m_baseRaster, std::min(4.f, m_baseRaster * 2.f));
+#else
+        // 2.00x drawn from glyphs baked that big; 1.41x from them a little
+        // shrunk, which stays sharp.
+        return 2.f;
+#endif
+    }
+
+    void Look::loadFonts(float savedScale) {
+#if defined(GEODE_IS_MOBILE)
+        // The glyphs are made as big as the screen shows them and shrunk back
+        // by FontGlobalScale (refresh), so text is drawn from glyphs at the
+        // screen's size rather than 15-pixel ones stretched. Set once: a later
+        // Menu size change resamples them.
+        m_baseRaster = std::clamp(screenScale(), 1.f, 4.f);
+#endif
+        float const raster = rasterFor(savedScale);
+        addFonts(raster);
+        if (raster != m_baseRaster) {
+            // Baked bigger for a saved Text size past 1.40x: built here to
+            // check the GPU takes a texture that big (imgui-cocos makes its
+            // texture from this build, right after); if not, baked as at
+            // 1.40x and under.
+            ImGuiIO& io = ImGui::GetIO();
+            unsigned char* pixels = nullptr;
+            int w = 0, h = 0;
+            io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+            if (!gpuTakes(pixels, w, h)) {
+                geode::log::warn("Text size {:.2f}x: fonts baked at {}x make a {} x {} atlas, too big for this GPU; "
+                                 "baked at {}x",
+                                 savedScale, raster, w, h, m_baseRaster);
+                m_rasterRefused = raster;
+                io.Fonts->Clear();
+                addFonts(m_baseRaster);
+            } else {
+                geode::log::info("Text size {:.2f}x: fonts baked at {}x ({} x {} atlas)", savedScale, raster, w, h);
+                // The first frame's font is set up before refresh() has run.
+                io.FontGlobalScale = std::clamp(savedScale, 0.7f, kMaxTextScale) / m_fontRaster;
+            }
+        }
+        ImGuiContextHook hook;
+        hook.Type = ImGuiContextHookType_NewFramePre;
+        hook.Callback = beforeImGuiFrame;
+        ImGui::AddContextHook(ImGui::GetCurrentContext(), &hook);
+    }
+
+    void Look::beforeFrame() {
+        // Not while a control is held (the Text size slider mid-drag): once
+        // it's let go. The menu's sizes then move once, not under the held
+        // slider, and a drag across 1.40x bakes the fonts once.
+        ImGuiContext const* g = ImGui::GetCurrentContext();
+        if (!g || g->ActiveId != 0)
+            return;
+        m_settledText = textScale;
+        float const want = rasterFor(textScale);
+        if (want == m_fontRaster || want == m_rasterRefused)
+            return;
+        rebuildFonts(want);
+        // This frame's first font is set up right after this hook, from
+        // FontGlobalScale: as refresh() puts it, for the fonts as baked now.
+        ImGui::GetIO().FontGlobalScale = std::clamp(textScale, 0.7f, kMaxTextScale) / m_fontRaster;
+    }
+
+    bool Look::rebuildFonts(float raster) {
+        ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+        if (!atlas || atlas->Locked)
+            return false;
+        ImTextureID const tex = atlas->TexID;
+        if (!tex)
+            return false;  // not on the GPU yet: imgui-cocos makes its texture after the setup call
+        float const was = m_fontRaster;
+        unsigned char* pixels = nullptr;
+        int w = 0, h = 0;
+        // Every ImFont goes: this Look holds the only pointers to them kept
+        // between frames (addFonts sets them again), and ImGui sets its
+        // current font up again as each frame starts.
+        atlas->Clear();
+        addFonts(raster);
+        atlas->GetTexDataAsRGBA32(&pixels, &w, &h);
+        bool const ok = upload(tex, pixels, w, h);
+        if (ok) {
+            geode::log::info("Text size {:.2f}x: fonts baked again at {}x ({} x {} atlas)", textScale, raster, w, h);
+        } else {
+            // As they were, in the same texture.
+            geode::log::warn("Text size {:.2f}x: fonts baked at {}x ({} x {} atlas) didn't fit this GPU; kept at {}x",
+                             textScale, raster, w, h, was);
+            m_rasterRefused = raster;
+            atlas->Clear();
+            addFonts(was);
+            atlas->GetTexDataAsRGBA32(&pixels, &w, &h);
+            if (!upload(tex, pixels, w, h))
+                geode::log::error("The menu's fonts couldn't be put back in their texture ({} x {})", w, h);
+        }
+        atlas->SetTexID(tex);
+        return ok;
+    }
+
+    void Look::addFonts(float raster) {
         ImGuiIO& io = ImGui::GetIO();
+        // After a rebuild's Clear none of these is in the atlas any more.
+        std::fill(std::begin(m_fonts), std::end(m_fonts), nullptr);
+        std::fill(std::begin(m_big), std::end(m_big), nullptr);
+        std::fill(std::begin(m_bigPx), std::end(m_bigPx), 0.f);
+        m_fontRaster = raster;
         auto dir = gucci::stdPath(Mod::get()->getResourcesDir());
         auto const regularFile = dir / "Roboto-Regular.ttf";
         auto const boldFile = dir / "Roboto-Bold.ttf";
@@ -180,25 +376,26 @@ namespace gucci::ui {
             {Font::Title, true, 19.f},
             {Font::Display, true, 27.f},
         };
-#if defined(GEODE_IS_MOBILE)
-        // The glyphs are made as big as the screen shows them and shrunk back
-        // by FontGlobalScale (refresh), so text is drawn from glyphs at the
-        // screen's size rather than 15-pixel ones stretched. Set once: a later
-        // Menu size change resamples them. Glyphs this big need no sideways
-        // oversampling, and leaving it out halves the atlas.
-        m_fontRaster = std::clamp(screenScale(), 1.f, 4.f);
+        // Baked `raster` times their size (a phone's screen, loadFonts) and
+        // shrunk back by FontGlobalScale (refresh). Glyphs this big need no
+        // sideways oversampling, and leaving it out halves the atlas.
         ImFontConfig cfg;
         cfg.OversampleH = 1;
+#if defined(GEODE_IS_MOBILE)
+        bool const baked = true;
+#else
+        // Windows and macOS: ImGui's own font settings at 1x, as always;
+        // baked twice as big past 1.40x Text size, as a phone's are (the
+        // atlas stays 512 x 1024, as at 1x).
+        bool const baked = m_fontRaster != 1.f;
 #endif
         for (auto const& w : wants) {
             std::string const& path = (w.boldFace && haveBold) ? bold : regular;
             if (!haveRegular && !(w.boldFace && haveBold))
                 continue;
-#if defined(GEODE_IS_MOBILE)
-            m_fonts[static_cast<int>(w.slot)] = io.Fonts->AddFontFromFileTTF(path.c_str(), w.px * m_fontRaster, &cfg);
-#else
-            m_fonts[static_cast<int>(w.slot)] = io.Fonts->AddFontFromFileTTF(path.c_str(), w.px);
-#endif
+            m_fonts[static_cast<int>(w.slot)] = baked
+                                                    ? io.Fonts->AddFontFromFileTTF(path.c_str(), w.px * m_fontRaster, &cfg)
+                                                    : io.Fonts->AddFontFromFileTTF(path.c_str(), w.px);
         }
         // The big words (bigFont): a few sizes of the bold face, only the
         // glyphs those words use, so the atlas stays small.
@@ -217,15 +414,15 @@ namespace gucci::ui {
             }
         }
         if (!m_fonts[static_cast<int>(Font::Body)]) {
-#if defined(GEODE_IS_MOBILE)
-            ImFontConfig fallback;  // ImGui's own settings for its pixel font, made as big
-            fallback.SizePixels = 13.f * m_fontRaster;
-            fallback.OversampleH = fallback.OversampleV = 1;
-            fallback.PixelSnapH = true;
-            m_fonts[static_cast<int>(Font::Body)] = io.Fonts->AddFontDefault(&fallback);
-#else
-            m_fonts[static_cast<int>(Font::Body)] = io.Fonts->AddFontDefault();
-#endif
+            if (baked) {
+                ImFontConfig fallback;  // ImGui's own settings for its pixel font, made as big
+                fallback.SizePixels = 13.f * m_fontRaster;
+                fallback.OversampleH = fallback.OversampleV = 1;
+                fallback.PixelSnapH = true;
+                m_fonts[static_cast<int>(Font::Body)] = io.Fonts->AddFontDefault(&fallback);
+            } else {
+                m_fonts[static_cast<int>(Font::Body)] = io.Fonts->AddFontDefault();
+            }
         }
     }
 
@@ -452,10 +649,10 @@ namespace gucci::ui {
         // imgui-cocos sized this frame's display before it started, so a
         // change shows in full from the next frame.
         ImGuiCocos::setFrameScale(deviceScale());
-        ImGui::GetIO().FontGlobalScale = std::clamp(textScale, 0.7f, 1.6f) / m_fontRaster;
-#else
-        ImGui::GetIO().FontGlobalScale = std::clamp(textScale, 0.7f, 1.6f);
 #endif
+        // Text size, over how big the fonts were baked (1 on Windows and
+        // macOS up to 1.40x).
+        ImGui::GetIO().FontGlobalScale = std::clamp(textScale, 0.7f, kMaxTextScale) / m_fontRaster;
     }
 
 } // namespace gucci::ui

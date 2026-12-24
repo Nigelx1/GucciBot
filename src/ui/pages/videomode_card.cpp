@@ -382,7 +382,7 @@ namespace gucci::ui::pages {
         if (jmf)
             jupiterLookPush();
         ImGuiIO const& io = ImGui::GetIO();
-        float const w = std::min(io.DisplaySize.x - 40.f, 560.f);
+        float const w = std::min(io.DisplaySize.x - 40.f, 560.f * look().roomScale());  // grows past 1.40x Text size
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, 20.f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
         ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0.f), ImVec2(w, FLT_MAX));
         ImGui::SetNextWindowCollapsed(true, ImGuiCond_Appearing);

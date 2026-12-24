@@ -672,7 +672,7 @@ namespace gucci::ui::pages {
             dl->AddRect(a, b, u32(inUse ? pal.accent : pal.line), pal.radius, 0, inUse ? 1.5f : 1.f);
 
             ImVec2 const sa(a.x + pad, a.y + pad);
-            ImVec2 const sb(sa.x + 54.f, b.y - pad);
+            ImVec2 const sb(sa.x + 54.f * look().roomScale(), b.y - pad);  // grows as the tile does
             swatch(dl, sa, sb, t);
 
             float const textX = sb.x + 9.f;
@@ -719,7 +719,9 @@ namespace gucci::ui::pages {
             {
                 float const spacing = ImGui::GetStyle().ItemSpacing.x;
                 float const avail = kit::Avail();
-                int const columns = std::max(1, static_cast<int>((avail + spacing) / (kTileMinWidth + spacing)));
+                // As wide as the names need past 1.40x Text size (Look::roomScale).
+                float const tileMin = kTileMinWidth * look().roomScale();
+                int const columns = std::max(1, static_cast<int>((avail + spacing) / (tileMin + spacing)));
                 float const width = std::max(1.f, std::floor((avail - spacing * static_cast<float>(columns - 1)) /
                                                              static_cast<float>(columns)));
                 for (size_t i = 0; i < builtins.size(); ++i) {
@@ -745,8 +747,9 @@ namespace gucci::ui::pages {
                 float const deleteWidth = ImGui::CalcTextSize("Delete").x + style.FramePadding.x * 2.f;
                 for (Theme const& t : customs) {
                     ImGui::PushID(t.name.c_str());
-                    float const width = std::max(
-                        120.f, kit::Avail() - editWidth - copyWidth - deleteWidth - style.ItemSpacing.x * 3.f);
+                    float const width =
+                        std::max(120.f * look().roomScale(),
+                                 kit::Avail() - editWidth - copyWidth - deleteWidth - style.ItemSpacing.x * 3.f);
                     float const top = ImGui::GetCursorPosY();
                     if (tile(t, activeId == kCustomThemeId && t.name == activeCustom, width))
                         useCustom = t.name;

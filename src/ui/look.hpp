@@ -62,8 +62,16 @@ namespace gucci::ui {
     public:
         Palette pal;
 
-        // Load the fonts into ImGui's atlas. Once, from the ImGui setup call.
-        void loadFonts();
+        // Load the fonts into ImGui's atlas. Once, from the ImGui setup call,
+        // baked for `savedScale`, the saved Text size (rasterFor). It also
+        // hooks the start of every ImGui frame to beforeFrame().
+        void loadFonts(float savedScale);
+        // Between frames (ImGui's NewFramePre hook, before it locks the
+        // atlas), once no control is held (the Text size slider let go): the
+        // sizes that follow Text size settle on it (settledTextScale), and
+        // the fonts are baked again when it has crossed 1.40x, so 2.00x is
+        // drawn from glyphs that big, not from 1.00x ones stretched.
+        void beforeFrame();
         // Recompute the palette from the active theme and push it into
         // ImGui's style. Once per frame, before anything is drawn.
         void refresh();
@@ -85,6 +93,21 @@ namespace gucci::ui {
 
         // Look options (saved settings, see Settings page).
         float textScale = 1.f;
+        // Settings > Look > Text size goes 0.80x to 2.00x (since 2.1; it
+        // stopped at 1.40x before). The menu's fixed sizes (the sidebar and
+        // its rows, the windows' widths, the popups, the Frame Editor's lanes)
+        // were made for text up to 1.40x: past it they grow with the text by
+        // roomScale(), so whatever fit at 1.40x still fits. It is exactly 1 at
+        // 1.40x and under, where nothing changes, and 2.00 / 1.40 at 2.00x.
+        static constexpr float kMaxTextScale = 2.f;
+        static constexpr float kRoomyTextScale = 1.4f;
+        float roomScale() const;
+        // textScale as it was the last time no control was held (beforeFrame).
+        // The sizes that follow Text size (roomScale, the Windows layout's
+        // cards) use it, so they move once the slider is let go: moved under
+        // the held slider, they moved the slider itself, and so its value,
+        // with the mouse held still.
+        float settledTextScale() const { return m_settledText; }
         bool accentCycle = false;   // slowly cycle the accent's hue
         float accentCycleRate = 0.5f;
         bool effects = true;        // small animations, a theme's pulsing accent (Red Kingdom's, SolarBot's)
@@ -101,11 +124,23 @@ namespace gucci::ui {
         float menuSeeThrough = 1.f;
 
     private:
+        // How many times their size the fonts are baked for a Text size:
+        // m_baseRaster up to 1.40x, bigger past it (look.cpp).
+        float rasterFor(float scale) const;
+        // Adds every font to ImGui's atlas, baked `raster` times its size.
+        void addFonts(float raster);
+        // The atlas made again at `raster` and put in the texture imgui-cocos
+        // made for it; back to what it was if the GPU can't take that size.
+        bool rebuildFonts(float raster);
+
         ImFont* m_fonts[5] = {};
         static constexpr int kBigSizes = 4;
         ImFont* m_big[kBigSizes] = {};
         float m_bigPx[kBigSizes] = {};
-        float m_fontRaster = 1.f;   // the fonts were loaded this many times their size (loadFonts)
+        float m_fontRaster = 1.f;   // the fonts were loaded this many times their size (addFonts)
+        float m_baseRaster = 1.f;   // ... up to 1.40x Text size: 1, or a phone's screen (loadFonts)
+        float m_rasterRefused = 0.f;  // a raster the GPU couldn't take this launch (rebuildFonts)
+        float m_settledText = 1.f;    // settledTextScale(), set by beforeFrame
     };
 
     Look& look();

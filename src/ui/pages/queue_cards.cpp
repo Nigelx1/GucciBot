@@ -95,7 +95,8 @@ namespace gucci::ui::pages {
             ImGuiTableFlags const flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
                                           ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
             float const rowH = ImGui::GetFrameHeightWithSpacing();
-            float const height = std::min(300.f, rowH * ((float)st.items.size() + 1.5f));
+            float const grow = look().roomScale();
+            float const height = std::min(300.f * grow, rowH * ((float)st.items.size() + 1.5f));
             int removeAt = -1;
             if (ImGui::BeginTable(k == Kind::Pathfinder ? "##pfqueue" : "##fwqueue", 6, flags, ImVec2(0.f, height))) {
                 ImGui::TableSetupScrollFreeze(0, 1);
@@ -119,12 +120,12 @@ namespace gucci::ui::pages {
                         first = it.macro;
                     ImGui::TextUnformatted(first.c_str());
                     if (!it.note.empty() && ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s", it.note.c_str());
+                        kit::Tooltip("%s", it.note.c_str());
                     ImGui::TableNextColumn();
                     std::string buf;
                     colored(resultText(it, k, i == now, buf), i == now ? Tone::Accent : toneOf(it.status));
                     if (!it.note.empty() && ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s", it.note.c_str());
+                        kit::Tooltip("%s", it.note.c_str());
                     ImGui::TableNextColumn();
                     double const secs = i == now ? queue::currentSeconds(k) : it.seconds;
                     ImGui::TextUnformatted(secs > 0 ? queue::formatSeconds(secs).c_str() : "-");
@@ -139,7 +140,7 @@ namespace gucci::ui::pages {
                         if (ImGui::SmallButton("x"))
                             removeAt = i;
                         if (ImGui::IsItemHovered())
-                            ImGui::SetTooltip("Take it out of the queue");
+                            kit::Tooltip("Take it out of the queue");
                     }
                     ImGui::PopID();
                 }
@@ -301,7 +302,8 @@ namespace gucci::ui::pages {
             g_listLoaded = true;
         }
         kit::RowBegin("Saved macros", "Tick the ones to count");
-        kit::InputText("queue_filter", &g_filter, "Search", 0, kit::Avail() - 90.f);
+        // Room for Refresh, grown with the text past 1.40x Text size.
+        kit::InputText("queue_filter", &g_filter, "Search", 0, kit::Avail() - 90.f * look().roomScale());
         ImGui::SameLine();
         if (kit::Button("Refresh", Tone::Muted, -1.f))
             gb->reloadMacroList();
@@ -316,7 +318,8 @@ namespace gucci::ui::pages {
         };
         std::string const f = lower(g_filter);
         float const rowH = ImGui::GetFrameHeightWithSpacing();
-        if (ImGui::BeginChild("##fwqueue_pick", ImVec2(0.f, std::min(220.f, rowH * ((float)names.size() + 0.5f))), true)) {
+        if (ImGui::BeginChild("##fwqueue_pick",
+                              ImVec2(0.f, std::min(220.f * look().roomScale(), rowH * ((float)names.size() + 0.5f))), true)) {
             int shown = 0;
             for (auto const& n : names) {
                 if (!f.empty() && lower(n).find(f) == std::string::npos)

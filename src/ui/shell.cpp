@@ -202,6 +202,12 @@ namespace gucci::ui {
             g_test.theme = false;
         }
 
+        // Settings > Look > Text size as saved. The fonts are loaded for it
+        // (the ImGui setup, below) before loadSettings reads the rest.
+        float savedTextScale() {
+            return static_cast<float>(Mod::get()->getSavedValue<double>("ui_text_scale", 1.0));
+        }
+
         void loadSettings() {
             auto* mod = Mod::get();
             for (auto const& slot : kKeySlots)
@@ -209,7 +215,7 @@ namespace gucci::ui {
             applySavedTheme();
             g_compact = mod->getSavedValue<bool>("ui_compact_mode", false);
             g_compactTab = compactTabNamed(mod->getSavedValue<std::string>("ui_compact_tab", "Macro"));
-            look().textScale = static_cast<float>(mod->getSavedValue<double>("ui_text_scale", 1.0));
+            look().textScale = savedTextScale();
             look().effects = mod->getSavedValue<bool>("ui_effects", true);
             look().accentCycle = mod->getSavedValue<bool>("theme_glow_cycle", false);
             look().menuOpacity = std::clamp(static_cast<float>(mod->getSavedValue<double>("ui_menu_opacity", 1.0)),
@@ -730,7 +736,8 @@ namespace gucci::ui {
                 ImGui::OpenPopup(kId);
                 g_askOpen = false;
             }
-            float const width = std::min(380.f, ImGui::GetIO().DisplaySize.x - 32.f);
+            // Grown with the text past 1.40x Text size (Look::roomScale).
+            float const width = std::min(380.f * look().roomScale(), ImGui::GetIO().DisplaySize.x - 32.f);
             ImGui::SetNextWindowSize(ImVec2(width, 0.f), ImGuiCond_Always);
             if (!ImGui::BeginPopupModal(kId, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize))
                 return;
@@ -1753,7 +1760,7 @@ namespace gucci::ui {
             if (ImGui::MenuItem("Load", nullptr, false, !loadLock))
                 act = [who, ext] { loadMacroByName(who, ext); };
             if (loadLock && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", loadLock);
+                kit::Tooltip("%s", loadLock);
             // Calculate can't run under Legit only (hacks/legit.hpp), as the
             // card's and Compact Mode's Calculate buttons are greyed out.
             char const* const calcLock = !PlayLayer::get() ? "Open a level first"
@@ -1765,7 +1772,7 @@ namespace gucci::ui {
                     GucciEngine::get()->analyzeFrameWindows();
                 };
             if (calcLock && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", calcLock);
+                kit::Tooltip("%s", calcLock);
             // To the plain extension: .brrr, or GBot's own while disguised.
             std::string const plainExt = plainMacroExtension();
             if (!ext.empty() && ext != plainExt && ImGui::MenuItem(fmt::format("Convert to {}", plainExt).c_str()))
@@ -1831,16 +1838,16 @@ namespace gucci::ui {
                 (void)upd.userStepBack();
             ImGui::EndDisabled();
             if (compact && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip(upd.m_backwardsStepping
-                                      ? "Step back one tick"
-                                      : "Step back one tick: needs Backwards stepping (Macro > Frame stepper)");
+                kit::Tooltip(upd.m_backwardsStepping
+                                 ? "Step back one tick"
+                                 : "Step back one tick: needs Backwards stepping (Macro > Frame stepper)");
             ImGui::SameLine();
             ImGui::BeginDisabled(!upd.m_paused);
             if (kit::Button(compact ? ">" : "Step forward", Tone::Plain, arrow))
                 upd.userStepForward();
             ImGui::EndDisabled();
             if (compact && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Step forward one tick");
+                kit::Tooltip("Step forward one tick");
         }
 
         // Pause, step and step back from the menu as well as by key, with
@@ -2184,7 +2191,8 @@ namespace gucci::ui {
             // A row's menu renames, converts or deletes, and each of those
             // reloads the list: that waits until the list has been drawn.
             std::function<void()> afterList;
-            ImGui::BeginChild("##macros", ImVec2(0.f, 200.f), ImGuiChildFlags_FrameStyle);
+            // As many rows past 1.40x Text size as at it (Look::roomScale).
+            ImGui::BeginChild("##macros", ImVec2(0.f, 200.f * look().roomScale()), ImGuiChildFlags_FrameStyle);
             // One row per file, keyed by the whole file name (test pass
             // 2026-11-10, bug 2): one name saved under .juice and .solar is
             // two rows, each with its own id, theme tag and menu, so a click
@@ -3559,7 +3567,7 @@ namespace gucci::ui {
                     saveSettings();
                 }
             }
-            if (kit::SliderRow("Text size", nullptr, &look().textScale, 0.8f, 1.4f, "%.2fx"))
+            if (kit::SliderRow("Text size", nullptr, &look().textScale, 0.8f, Look::kMaxTextScale, "%.2fx"))
                 saveSettings();
             {
                 // In percent; saved as 0.4 to 1.
@@ -3837,9 +3845,9 @@ namespace gucci::ui {
             if (ImGui::IsItemHovered()) {
                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 #if defined(GEODE_IS_MOBILE)
-                ImGui::SetTooltip("%s", juicesong::playing() ? "Tap to stop Juice's song" : "Juice made a song: tap to play");
+                kit::Tooltip("%s", juicesong::playing() ? "Tap to stop Juice's song" : "Juice made a song: tap to play");
 #else
-                ImGui::SetTooltip("%s", juicesong::playing() ? "Click to stop Juice's song" : "Juice made a song: click to play");
+                kit::Tooltip("%s", juicesong::playing() ? "Click to stop Juice's song" : "Juice made a song: click to play");
 #endif
             }
             if (clicked)
@@ -4266,6 +4274,9 @@ namespace gucci::ui {
             PageLook const pageLook(kPages[g_page].draw == pages::jupiterTrainer);
             auto const& pal = look().pal;
             ImGuiIO const& io = ImGui::GetIO();
+            // Past 1.40x Text size the window's first and least size and the
+            // search box grow with the text (Look::roomScale; 1 under it).
+            float const grow = look().roomScale();
             // While BIG BRRRR plays, the window flickers and shakes with the
             // drop's bass (BigBrrrManager's level, 0 to 1).
             auto* brrr = BigBrrrManager::get();
@@ -4378,7 +4389,7 @@ namespace gucci::ui {
             }
 
             // Sidebar
-            ImGui::BeginChild("##side", ImVec2(pages::kSidebarWidth, 0.f), ImGuiChildFlags_None,
+            ImGui::BeginChild("##side", ImVec2(pages::sidebarWidth(), 0.f), ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoScrollbar);
             // The JMF page is JMF's own: the theme's name, subtitle, brand tag
             // and page quote stay off it (Nigel, 2026-10-30; polish item 45).
@@ -4410,11 +4421,11 @@ namespace gucci::ui {
             // On a phone the page list is taller than the screen: it scrolls
             // (by dragging, ui/touch.cpp) above a Close button that stays in
             // sight, and its rows are taller for a finger.
-            constexpr float kRowH = 34.f;
+            float const rowH = std::round(34.f * grow);
             ImGui::BeginChild("##pages", ImVec2(0.f, -(ImGui::GetFrameHeightWithSpacing() + 6.f)), ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoScrollbar);
 #else
-            constexpr float kRowH = 26.f;
+            float const rowH = std::round(26.f * grow);
 #endif
             for (int i = 0; i < kPageCount; ++i) {
                 if (kPages[i].hidden && kPages[i].hidden())
@@ -4436,7 +4447,7 @@ namespace gucci::ui {
                     auto* dl = ImGui::GetWindowDrawList();
                     float const gap = ImGui::GetStyle().ItemSpacing.y;
                     ImVec2 const f0(a.x, a.y - std::floor(gap * 0.5f));
-                    ImVec2 const f1(a.x + ImGui::GetContentRegionAvail().x, a.y + kRowH + (gap - std::floor(gap * 0.5f)));
+                    ImVec2 const f1(a.x + ImGui::GetContentRegionAvail().x, a.y + rowH + (gap - std::floor(gap * 0.5f)));
                     if (pal.surface.w >= 1.f) {
                         dl->AddRectFilled(f0, f1, u32(frame.outer), pal.radius);
                         dl->AddRectFilled(ImVec2(f0.x + 1.f, f0.y + 1.f), ImVec2(f1.x - 1.f, f1.y - 1.f), u32(frame.inner), pal.radius);
@@ -4456,7 +4467,7 @@ namespace gucci::ui {
                     };
                     diamond(6.f, 4.4f, u32(frame.inner));
                     diamond(4.2f, 2.9f, u32(frame.gem));
-                    dl->AddText(ImVec2(a.x + 8.f, a.y + (kRowH - ImGui::GetTextLineHeight()) * 0.5f), u32(frame.ink),
+                    dl->AddText(ImVec2(a.x + 8.f, a.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f), u32(frame.ink),
                                 kPages[i].title);
                     // The Selectable keeps its name (what reads the menu reads
                     // it), unseen; and no highlight of its own.
@@ -4465,7 +4476,7 @@ namespace gucci::ui {
                         ImGui::PushStyleColor(slot, ImVec4(0.f, 0.f, 0.f, 0.f));
                 }
                 if (lit) {
-                    ImVec2 const b(a.x + ImGui::GetContentRegionAvail().x, a.y + kRowH);
+                    ImVec2 const b(a.x + ImGui::GetContentRegionAvail().x, a.y + rowH);
                     auto* dl = ImGui::GetWindowDrawList();
                     for (int k = 3; k >= 1; --k) {
                         float const spread = 1.5f * static_cast<float>(k);
@@ -4477,14 +4488,14 @@ namespace gucci::ui {
                     for (ImGuiCol slot : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive})
                         ImGui::PushStyleColor(slot, ImVec4(0.f, 0.f, 0.f, 0.f));
                 }
-                if (ImGui::Selectable(kPages[i].title, selected, ImGuiSelectableFlags_None, ImVec2(0.f, kRowH)))
+                if (ImGui::Selectable(kPages[i].title, selected, ImGuiSelectableFlags_None, ImVec2(0.f, rowH)))
                     g_page = i;
                 if (lit || framed)
                     ImGui::PopStyleColor(4);
                 if (selected && !lit && !framed) {
-                    float const inset = (kRowH - 18.f) * 0.5f;  // an 18-unit bar, centred on the row
+                    float const inset = (rowH - std::round(18.f * grow)) * 0.5f;  // an 18-unit bar, centred on the row
                     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(a.x - 4.f, a.y + inset),
-                                                              ImVec2(a.x - 1.f, a.y + (kRowH - inset)), u32(pal.accent), 1.5f);
+                                                              ImVec2(a.x - 1.f, a.y + (rowH - inset)), u32(pal.accent), 1.5f);
                 }
             }
 #if defined(GEODE_IS_MOBILE)
@@ -4522,7 +4533,8 @@ namespace gucci::ui {
                     titleH = ImGui::GetItemRectSize().y;
                 }
                 float const after = ImGui::GetCursorPosY();
-                float const boxW = std::round(std::clamp(ImGui::GetContentRegionAvail().x * 0.42f, 120.f, 240.f));
+                float const boxW =
+                    std::round(std::clamp(ImGui::GetContentRegionAvail().x * 0.42f, 120.f * grow, 240.f * grow));
                 ImGui::SameLine();
                 float const room = ImGui::GetContentRegionAvail().x;
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, room - boxW));
@@ -4607,7 +4619,10 @@ namespace gucci::ui {
             bool open = true;
 
             // The bar
-            float const barW = std::round(std::max(200.f, std::min(io.DisplaySize.x - 2.f * kMenuMargin, 1040.f)));
+            // Past 1.40x Text size the bar, its search box and the results
+            // grow with the text (Look::roomScale).
+            float const grow = look().roomScale();
+            float const barW = std::round(std::max(200.f, std::min(io.DisplaySize.x - 2.f * kMenuMargin, 1040.f * grow)));
             ImGui::SetNextWindowPos(ImVec2(std::round(io.DisplaySize.x * 0.5f), kMenuMargin), ImGuiCond_Always,
                                     ImVec2(0.5f, 0.f));
             ImGui::SetNextWindowSize(ImVec2(barW, 0.f), ImGuiCond_Always);
@@ -4634,7 +4649,7 @@ namespace gucci::ui {
                 auto const buttonW = [&](const char* label) {
                     return ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.f;
                 };
-                float const boxW = std::round(std::clamp(ImGui::GetContentRegionAvail().x * 0.3f, 130.f, 240.f));
+                float const boxW = std::round(std::clamp(ImGui::GetContentRegionAvail().x * 0.3f, 130.f * grow, 240.f * grow));
                 float const tail = boxW + buttonW("Pages") + buttonW("Close") + style.ItemSpacing.x * 2.f;
                 ImGui::SameLine();
                 float const room = ImGui::GetContentRegionAvail().x;
@@ -4677,7 +4692,7 @@ namespace gucci::ui {
 
             // What the search box finds, under the bar at its right end.
             if (search::showing()) {
-                float const w = std::round(std::min(380.f, io.DisplaySize.x - 2.f * kMenuMargin));
+                float const w = std::round(std::min(380.f * grow, io.DisplaySize.x - 2.f * kMenuMargin));
                 ImGui::SetNextWindowPos(ImVec2(std::max(kMenuMargin, barRight - w), barBottom + 6.f), ImGuiCond_Always);
                 ImGui::SetNextWindowSize(ImVec2(w, 0.f), ImGuiCond_Always);
                 ImGui::SetNextWindowSizeConstraints(
@@ -4873,7 +4888,7 @@ namespace gucci::ui {
 #else
             auto const tip = [](const char* what, int hotkey) {
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s", hotkey ? fmt::format("{} ({})", what, keyName(hotkey)).c_str() : what);
+                    kit::Tooltip("%s", hotkey ? fmt::format("{} ({})", what, keyName(hotkey)).c_str() : what);
             };
 #endif
             int by = 0;
@@ -4908,13 +4923,39 @@ namespace gucci::ui {
 #if defined(GEODE_IS_MOBILE)
             touch::screenArea(&areaMin, &areaMax);  // inside the notch
 #endif
-            bool const shortScreen = areaMax.y - areaMin.y < 560.f;
+            // Past 1.40x Text size the tabs are taller with the text (Look::
+            // roomScale), so a screen counts as short sooner: at 2.00x the
+            // tallest tab fits a 720 tall window from the top, not from 60.
+            bool const shortScreen = areaMax.y - areaMin.y < 560.f * look().roomScale();
             ImVec2 const place(areaMin.x, shortScreen ? areaMin.y : 60.f);
             ImGui::SetNextWindowPos(place, ImGuiCond_FirstUseEver);
             ImGuiWindow const* const drawn = ImGui::FindWindowByName("###compact");
             float const room = areaMax.y - (drawn ? drawn->Pos.y : place.y);
-            ImGui::SetNextWindowSizeConstraints(ImVec2(260.f, 0.f), ImVec2(260.f, std::max(160.f, room)));
-            ImGui::SetNextWindowSize(ImVec2(260.f, 0.f), ImGuiCond_Always);
+            // Past 1.40x Text size it's wider, as the text is, but never wider
+            // than the screen. When that changes while it's open, it's moved in
+            // from the screen's right edge as much as it grew (and to the top,
+            // from its own place on a screen short for it now), and back to
+            // where it was once it's narrow again, unless it was dragged since.
+            float const width = std::min(260.f * look().roomScale(), std::max(260.f, areaMax.x - areaMin.x));
+            if (drawn && std::fabs(drawn->SizeFull.x - std::floor(width)) >= 1.f) {
+                static std::optional<ImVec2> s_from;  // where it was before it was moved ...
+                static ImVec2 s_to;                   // ... to here
+                ImVec2 at = drawn->Pos;
+                if (s_from && std::fabs(at.x - s_to.x) < 1.f && std::fabs(at.y - s_to.y) < 1.f)
+                    at = *s_from;
+                s_from.reset();
+                if (width > 260.f) {
+                    ImVec2 const in(std::min(at.x, std::floor(std::max(areaMin.x, areaMax.x - width))),
+                                    shortScreen && std::fabs(at.y - 60.f) < 1.f ? areaMin.y : at.y);
+                    if (in.x != at.x || in.y != at.y) {
+                        s_from = at;
+                        s_to = at = in;
+                    }
+                }
+                ImGui::SetNextWindowPos(at, ImGuiCond_Always);
+            }
+            ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.f), ImVec2(width, std::max(160.f, room)));
+            ImGui::SetNextWindowSize(ImVec2(width, 0.f), ImGuiCond_Always);
             bool open = true;
             // The title bar shows the name (GBot's while disguised); after
             // "###" the id stays the same, so a new name isn't a new window.
@@ -4970,7 +5011,10 @@ namespace gucci::ui {
             ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.f, 0.f), io.DisplaySize, IM_COL32(6, 6, 10, 238));
             ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
                                     ImVec2(0.5f, 0.5f));
-            ImGui::SetNextWindowSizeConstraints(ImVec2(320.f, 0.f), ImVec2(520.f, FLT_MAX));
+            // Wider with the text past 1.40x Text size, as far as the screen.
+            float const grow = look().roomScale();
+            float const widest = grow > 1.f ? std::max(320.f, std::min(520.f * grow, io.DisplaySize.x - 16.f)) : 520.f;
+            ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(320.f * grow, widest), 0.f), ImVec2(widest, FLT_MAX));
             if (ImGui::Begin("##classicPathfinderCover", nullptr, boxFlags)) {
                 {
                     UseFont f(Font::Strong);
@@ -5017,7 +5061,8 @@ namespace gucci::ui {
                                                ImGuiWindowFlags_NoNav;
                 if (ImGui::Begin("##calculateBox", nullptr, flags)) {
                     UseFont f(Font::Small);
-                    ImGui::ProgressBar(fw.progress(), ImVec2(260.f, 0.f),
+                    float const boxW = 260.f * look().roomScale();  // grown past 1.40x Text size
+                    ImGui::ProgressBar(fw.progress(), ImVec2(boxW, 0.f),
                                        fmt::format("Calculate {:.0f}%", fw.progress() * 100.f).c_str());
                     // How long it has run, and a rough guess at the rest: of the
                     // capture while it plays, then of the probing at its own pace
@@ -5044,7 +5089,7 @@ namespace gucci::ui {
                                          : ", about " + clock(left) + " to go";
                     }
                     ImGui::TextDisabled("%s", timing.c_str());
-                    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 260.f);
+                    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + boxW);
                     ImGui::TextUnformatted(fw.status().c_str());
                     // GD 2.2091's own Ignore Damage, seen during this run or
                     // kept from the windows before it (a Continue's, a range
@@ -5093,7 +5138,9 @@ namespace gucci::ui {
             auto const& io = ImGui::GetIO();
             ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
                                     ImVec2(0.5f, 0.5f));
-            ImGui::SetNextWindowSize(ImVec2(360.f, 0.f), ImGuiCond_Always);
+            // Past 1.40x Text size it grows with the text, as far as the screen.
+            float const width = std::max(360.f, std::min(360.f * look().roomScale(), io.DisplaySize.x - 2.f * kMenuMargin));
+            ImGui::SetNextWindowSize(ImVec2(width, 0.f), ImGuiCond_Always);
             bool open = true;  // closed through setOpen, as the main window is
             if (ImGui::Begin(fmt::format("{}###switchedoff", brandName()).c_str(), &open,
                              ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
@@ -5411,6 +5458,10 @@ namespace gucci::ui {
             std::string const tag = macroTag(ext);
             return tag.empty() ? name : fmt::format("{} ({})", name, tag);
         }
+
+        float sidebarWidth() {
+            return kSidebarWidth * look().roomScale();
+        }
     } // namespace pages
 
     bool hasTheme(const std::string& name) {
@@ -5582,7 +5633,7 @@ $on_mod(Loaded) {
             // Dear ImGui's own "Programmer error" box over two controls with
             // one ID: for us, in a test launch, never for a player.
             ImGui::GetIO().ConfigDebugHighlightIdConflicts = gucci::safemode::testLaunch();
-            gucci::ui::look().loadFonts();
+            gucci::ui::look().loadFonts(gucci::ui::savedTextScale());
             gucci::ui::themes::loadCustoms();
             gucci::ui::loadSettings();
             // The macro list was first read at launch (GucciEngine::initialize),

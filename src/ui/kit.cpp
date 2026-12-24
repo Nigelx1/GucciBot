@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -308,7 +309,29 @@ namespace gucci::ui::kit {
             return;
         if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
             ImGui::IsMouseHoveringRect(g_lastRowMin, g_lastRowMax))
-            ImGui::SetTooltip("%s", tip);
+            Tooltip("%s", tip);
+    }
+
+    void Tooltip(const char* fmt, ...) {
+        va_list args;
+        va_start(args, fmt);
+        if (look().roomScale() > 1.f) {
+            // Past 1.40x Text size a long one (Calculate's suggestion, 190
+            // letters) ran far off a 1280-pixel screen: wrapped, as wide as
+            // 35 letters' height or 90% of the screen. ImGui's own SetTooltip
+            // with its own wrap, as BeginTooltipEx below is what it calls.
+            if (ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_None)) {
+                float const fontPx = ImGui::GetFontSize();
+                ImGui::PushTextWrapPos(
+                    std::max(fontPx * 10.f, std::min(fontPx * 35.f, ImGui::GetIO().DisplaySize.x * 0.9f)));
+                ImGui::TextV(fmt, args);
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+        } else {
+            ImGui::SetTooltipV(fmt, args);
+        }
+        va_end(args);
     }
 
     void RowEnd() {
@@ -662,7 +685,7 @@ namespace gucci::ui::kit {
             }
         }
         if (ImGui::IsItemHovered() && !waiting)
-            ImGui::SetTooltip("Click, then press a key. Right-click to unbind.");
+            Tooltip("Click, then press a key. Right-click to unbind.");
         if (probe::on())
             probe::key(waiting ? std::string("Press a key...") : keyName(*keyCode), waiting);
         ImGui::PopID();
@@ -783,7 +806,9 @@ namespace gucci::ui::kit {
     int Confirm(const char* id, const char* title, const char* message, const char* confirmLabel, Tone tone,
                 const char* cancelLabel) {
         int result = 0;
-        ImGui::SetNextWindowSize(ImVec2(360.f, 0.f), ImGuiCond_Always);
+        // Past 1.40x Text size it grows with the text, as far as the screen.
+        float const width = std::max(360.f, std::min(360.f * look().roomScale(), ImGui::GetIO().DisplaySize.x - 32.f));
+        ImGui::SetNextWindowSize(ImVec2(width, 0.f), ImGuiCond_Always);
         if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) {
             {
                 UseFont f(Font::Strong);

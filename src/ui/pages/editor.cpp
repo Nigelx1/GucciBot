@@ -51,11 +51,12 @@ namespace gucci::ui::pages {
         namespace ed = gucci::edit;
         using ed::Actions;
 
-        // Layout, in pixels.
-        constexpr float kLabelW = 72.f;    // lane names, left of the track
-        constexpr float kOverviewH = 30.f;
-        constexpr float kRulerH = 18.f;
-        constexpr float kLaneH = 26.f;
+        // Layout, in pixels up to 1.40x Text size; past it each grows with
+        // the text drawn in it (Look::roomScale), so lane names still fit.
+        float labelW() { return 72.f * look().roomScale(); }  // lane names, left of the track
+        float overviewH() { return 30.f * look().roomScale(); }
+        float rulerH() { return 18.f * look().roomScale(); }
+        float laneH() { return 26.f * look().roomScale(); }
         constexpr float kEdgeGrab = 5.f;   // how close to a bar's end counts as grabbing that end
         constexpr float kMinEdgeBar = 14.f;  // narrower bars are moved whole; zoom in for their ends
         // Zoom limits: 40 pixels a frame at the closest.
@@ -530,8 +531,8 @@ namespace gucci::ui::pages {
             float const ya = std::min(p0.y, p1.y), yb = std::max(p0.y, p1.y);
             double const fa = v.frame(std::min(p0.x, p1.x)), fb = v.frame(std::max(p0.x, p1.x));
             for (size_t r = 0; r < lanes.size(); ++r) {
-                float const top = lanesTop + static_cast<float>(r) * kLaneH;
-                if (yb < top || ya > top + kLaneH)
+                float const top = lanesTop + static_cast<float>(r) * laneH();
+                if (yb < top || ya > top + laneH())
                     continue;
                 auto [lo, hi] = visibleItems(s, a, lanes[r], fa, fb);
                 auto const& L = s.model.lanes[static_cast<size_t>(lanes[r])];
@@ -562,7 +563,7 @@ namespace gucci::ui::pages {
             auto const& pal = look().pal;
             auto* dl = ImGui::GetWindowDrawList();
             ImVec2 const o = ImGui::GetCursorScreenPos();
-            ImGui::InvisibleButton("##overview", ImVec2(kLabelW + v.w, kOverviewH));
+            ImGui::InvisibleButton("##overview", ImVec2(labelW() + v.w, overviewH()));
             ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
             bool const hovered = ImGui::IsItemHovered();
 
@@ -575,11 +576,11 @@ namespace gucci::ui::pages {
 
             {
                 UseFont f(Font::Small);
-                dl->AddText(ImVec2(o.x, o.y + (kOverviewH - ImGui::GetFontSize()) * 0.5f), u32(pal.muted), "Overview");
+                dl->AddText(ImVec2(o.x, o.y + (overviewH() - ImGui::GetFontSize()) * 0.5f), u32(pal.muted), "Overview");
             }
-            ImVec2 const t0(v.x0, o.y), t1(v.x0 + v.w, o.y + kOverviewH);
+            ImVec2 const t0(v.x0, o.y), t1(v.x0 + v.w, o.y + overviewH());
             dl->AddRectFilled(t0, t1, u32(pal.raised, 0.6f), pal.radius);
-            float const rowH = (kOverviewH - 6.f) / static_cast<float>(std::max<size_t>(1, lanes.size()));
+            float const rowH = (overviewH() - 6.f) / static_cast<float>(std::max<size_t>(1, lanes.size()));
             for (size_t r = 0; r < lanes.size(); ++r) {
                 Runs runs;
                 runs.dl = dl;
@@ -620,12 +621,12 @@ namespace gucci::ui::pages {
             ImGuiIO const& io = ImGui::GetIO();
             auto* dl = ImGui::GetWindowDrawList();
             ImVec2 const c = ImGui::GetCursorScreenPos();
-            float const height = kRulerH + kLaneH * static_cast<float>(lanes.size());
-            ImGui::InvisibleButton("##lanes", ImVec2(kLabelW + v.w, height),
+            float const height = rulerH() + laneH() * static_cast<float>(lanes.size());
+            ImGui::InvisibleButton("##lanes", ImVec2(labelW() + v.w, height),
                                    ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
             ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
             bool const hovered = ImGui::IsItemHovered();
-            float const lanesTop = c.y + kRulerH;
+            float const lanesTop = c.y + rulerH();
             float const right = v.x0 + v.w;
             // An edit this frame rebuilds the model; `hit` then names an old key.
             uint64_t const seenAtStart = s.seen;
@@ -634,7 +635,7 @@ namespace gucci::ui::pages {
             auto laneAt = [&](float y) -> int {
                 if (y < lanesTop)
                     return -1;
-                int const r = static_cast<int>((y - lanesTop) / kLaneH);
+                int const r = static_cast<int>((y - lanesTop) / laneH());
                 return r >= 0 && r < static_cast<int>(lanes.size()) ? lanes[static_cast<size_t>(r)] : -1;
             };
 
@@ -774,11 +775,11 @@ namespace gucci::ui::pages {
 
             dl->PushClipRect(c, ImVec2(right, c.y + height), true);
             for (size_t r = 0; r < lanes.size(); ++r) {
-                float const top = lanesTop + static_cast<float>(r) * kLaneH;
-                dl->AddRectFilled(ImVec2(v.x0, top), ImVec2(right, top + kLaneH),
+                float const top = lanesTop + static_cast<float>(r) * laneH();
+                dl->AddRectFilled(ImVec2(v.x0, top), ImVec2(right, top + laneH()),
                                   u32(r % 2 ? pal.raised : pal.backdrop, r % 2 ? 0.35f : 0.25f));
                 ImVec4 const labelCol = lanes[r] >= 3 ? mix(pal.ink, pal.accent, 0.45f) : pal.ink;
-                dl->AddText(ImVec2(c.x + 2.f, top + (kLaneH - ImGui::GetFontSize()) * 0.5f), u32(labelCol),
+                dl->AddText(ImVec2(c.x + 2.f, top + (laneH() - ImGui::GetFontSize()) * 0.5f), u32(labelCol),
                             ed::laneName(lanes[r]));
             }
             dl->AddLine(ImVec2(c.x, lanesTop), ImVec2(right, lanesTop), u32(pal.line));
@@ -787,10 +788,10 @@ namespace gucci::ui::pages {
             dl->PushClipRect(ImVec2(v.x0, c.y), ImVec2(right, c.y + height), true);
             {
                 UseFont f(Font::Small);
-                double const step = rulerStep(s.fpp, 70.f);
+                double const step = rulerStep(s.fpp, 70.f * look().roomScale());
                 for (double fr = std::ceil(f0 / step) * step; fr <= f1; fr += step) {
                     float const x = v.x(fr);
-                    dl->AddLine(ImVec2(x, c.y + kRulerH - 5.f), ImVec2(x, c.y + height), u32(pal.line, 0.45f));
+                    dl->AddLine(ImVec2(x, c.y + rulerH() - 5.f), ImVec2(x, c.y + height), u32(pal.line, 0.45f));
                     dl->AddText(ImVec2(x + 3.f, c.y + 1.f), u32(pal.muted),
                                 fmt::format("{}", static_cast<int64_t>(fr)).c_str());
                 }
@@ -844,11 +845,11 @@ namespace gucci::ui::pages {
                                    s.dragValue != s.dragOrigin);
             for (size_t r = 0; r < lanes.size(); ++r) {
                 int const lane = lanes[r];
-                float const top = lanesTop + static_cast<float>(r) * kLaneH;
+                float const top = lanesTop + static_cast<float>(r) * laneH();
                 Runs runs;
                 runs.dl = dl;
                 runs.y0 = top + 5.f;
-                runs.y1 = top + kLaneH - 5.f;
+                runs.y1 = top + laneH() - 5.f;
                 auto [lo, hi] = visibleItems(s, a, lane, f0, f1);
                 auto const& L = s.model.lanes[static_cast<size_t>(lane)];
                 for (size_t j = lo; j < hi && j < L.size(); ++j) {
@@ -895,7 +896,7 @@ namespace gucci::ui::pages {
             if (ghosting) {
                 for (size_t r = 0; r < lanes.size(); ++r) {
                     int const lane = lanes[r];
-                    float const top = lanesTop + static_cast<float>(r) * kLaneH;
+                    float const top = lanesTop + static_cast<float>(r) * laneH();
                     for (uint32_t key : s.sel) {
                         uint32_t const idx = ed::itemOfKey(s.model, key);
                         if (idx == ed::kNone || s.model.items[idx].lane != lane)
@@ -913,9 +914,9 @@ namespace gucci::ui::pages {
                         if (g1 < f0 || g0 > f1)
                             continue;
                         float const x0 = v.x(g0), x1 = std::max(v.x(g1), v.x(g0) + 3.f);
-                        dl->AddRectFilled(ImVec2(x0, top + 5.f), ImVec2(x1, top + kLaneH - 5.f), u32(pal.accent, 0.8f),
+                        dl->AddRectFilled(ImVec2(x0, top + 5.f), ImVec2(x1, top + laneH() - 5.f), u32(pal.accent, 0.8f),
                                           3.f);
-                        dl->AddRect(ImVec2(x0, top + 5.f), ImVec2(x1, top + kLaneH - 5.f), u32(pal.ink), 3.f, 0, 1.5f);
+                        dl->AddRect(ImVec2(x0, top + 5.f), ImVec2(x1, top + laneH() - 5.f), u32(pal.ink), 3.f, 0, 1.5f);
                     }
                 }
             }
@@ -943,21 +944,21 @@ namespace gucci::ui::pages {
                 std::string t = fmt::format("Move {}{}", s.dragValue > 0 ? "+" : "", s.dragValue);
                 if (s.dragWanted != s.dragValue)
                     t += "\nStopped: " + (s.dragWanted < s.dragValue ? s.range.loWhy : s.range.hiWhy);
-                ImGui::SetTooltip("%s", t.c_str());
+                kit::Tooltip("%s", t.c_str());
             } else if ((s.drag == Drag::PressEdge || s.drag == Drag::ReleaseEdge) && s.dragKey != ed::kNone) {
                 std::string t = fmt::format("{} {}", s.drag == Drag::PressEdge ? "Press" : "Release", s.dragValue);
                 if (s.dragWanted != s.dragValue)
                     t += "\nStopped: " + (s.dragWanted < s.dragValue ? s.range.loWhy : s.range.hiWhy);
-                ImGui::SetTooltip("%s", t.c_str());
+                kit::Tooltip("%s", t.c_str());
             } else if (hovered && s.drag == Drag::None && s.seen == seenAtStart) {
                 if (hit.key != ed::kNone) {
                     if (hit.zone != Drag::Move)
                         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
                     uint32_t const idx = ed::itemOfKey(s.model, hit.key);
                     if (idx != ed::kNone)
-                        ImGui::SetTooltip("%s", describeItem(s, a, s.model.items[idx]).c_str());
+                        kit::Tooltip("%s", describeItem(s, a, s.model.items[idx]).c_str());
                 } else if (inTrack && laneHere >= 0) {
-                    ImGui::SetTooltip("Frame %lld", static_cast<long long>(std::floor(v.frame(io.MousePos.x))));
+                    kit::Tooltip("Frame %lld", static_cast<long long>(std::floor(v.frame(io.MousePos.x))));
                 }
             }
 
@@ -1015,7 +1016,7 @@ namespace gucci::ui::pages {
                     ImGui::SameLine();
                     kit::Chip(("GD " + gb->replay.m_madeOnGd).c_str(), gdWarn.empty() ? Tone::Muted : Tone::Warn);
                     if (!gdWarn.empty() && ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s", gdWarn.c_str());
+                        kit::Tooltip("%s", gdWarn.c_str());
                 }
             }
             kit::Gap(0.3f);
@@ -1025,14 +1026,14 @@ namespace gucci::ui::pages {
                 undo(s);
             ImGui::EndDisabled();
             if (s.history.canUndo() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Undo: %s  (Ctrl+Z)", s.history.undoLabel().c_str());
+                kit::Tooltip("Undo: %s  (Ctrl+Z)", s.history.undoLabel().c_str());
             ImGui::SameLine();
             ImGui::BeginDisabled(!s.history.canRedo() || lock);
             if (kit::Button("Redo"))
                 redo(s);
             ImGui::EndDisabled();
             if (s.history.canRedo() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Redo: %s  (Ctrl+Y)", s.history.redoLabel().c_str());
+                kit::Tooltip("Redo: %s  (Ctrl+Y)", s.history.redoLabel().c_str());
             ImGui::SameLine(0.f, 18.f);
             bool const zoomIn = kit::Button(" + ");
             ImGui::SameLine();
@@ -1063,11 +1064,11 @@ namespace gucci::ui::pages {
             Actions const& a = macro();
             kit::BeginCard("Timeline", nullptr);
             float const width = kit::Avail();
-            float const trackW = std::max(40.f, width - kLabelW);
+            float const trackW = std::max(40.f, width - labelW());
             s.trackW = trackW;
             clampView(s, trackW);
             View v;
-            v.x0 = ImGui::GetCursorScreenPos().x + kLabelW;
+            v.x0 = ImGui::GetCursorScreenPos().x + labelW();
             v.w = trackW;
             v.start = s.start;
             v.fpp = s.fpp;
@@ -1184,7 +1185,7 @@ namespace gucci::ui::pages {
                               .c_str());
                 nudgeRow(s);
                 kit::RowBegin("Move by", "Frames; negative moves earlier");
-                ImGui::SetNextItemWidth(120.f);
+                ImGui::SetNextItemWidth(120.f * look().roomScale());
                 ImGui::PushID("moveby");
                 ImGui::InputInt("##v", &s.moveBy, 0, 0);
                 ImGui::PopID();

@@ -210,7 +210,8 @@ namespace gucci::ui::pages {
 
                     if (!d.items.empty()) {
                         float const rowH = ImGui::GetTextLineHeightWithSpacing();
-                        float const h = std::min(260.f, rowH * static_cast<float>(d.items.size()) + 12.f);
+                        float const h =
+                            std::min(260.f * look().roomScale(), rowH * static_cast<float>(d.items.size()) + 12.f);
                         ImGui::BeginChild("##diffList", ImVec2(0.f, h), ImGuiChildFlags_FrameStyle);
                         ImGuiListClipper clip;
                         clip.Begin(static_cast<int>(d.items.size()));
