@@ -712,6 +712,12 @@ namespace gucci {
         bool keepsStepBacks() const {
             return m_backwardsStepping || (m_preventDeath && !m_holdStepBackStore);
         }
+#if !GB_NATIVE_ENGINE
+        // GucciBot (2026-12-22): keeps the state a step back goes to, right
+        // before GD's update (gdUpdateSteps, hook_gjbasegamelayer.cpp), on the
+        // builds with no midhook at the top of GD's step.
+        void keepStepBackState();
+#endif
         bool m_autoFlipOnDeath = false;
         // Silicate's two Prevent Death extras. Both were declared here and
         // read by nothing until 2026-09-27.

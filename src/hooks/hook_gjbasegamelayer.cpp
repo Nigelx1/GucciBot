@@ -290,8 +290,14 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
 #else
             false;
 #endif
-        if (!oneUpdate && !lockDeltaActive && upd.m_tps != 240.0 && steps > 1 && !(lel && lel->m_playbackActive)) {
+        // GucciBot (2026-12-22): at 240 too while step backs are kept. The state
+        // before a tick is only right between two updates here
+        // (keepStepBackState), so each tick gets an update of its own.
+        bool const tickByTick = upd.m_tps != 240.0 || (upd.keepsStepBacks() && PlayLayer::get());
+        if (!oneUpdate && !lockDeltaActive && tickByTick && steps > 1 && !(lel && lel->m_playbackActive)) {
             for (int i = 0; i < steps; i++) {
+                upd.estimatedStepCount = 1;  // what getModifiedDelta gives GD at 240
+                upd.keepStepBackState();
                 GJBaseGameLayer::update(dt / (float)steps);
 #if GB_GD_CHECKPOINT_POLL
                 // Between two of these one-tick updates is the exact moment
@@ -313,6 +319,9 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             explicit Updating(void const* layer) { tick2209::g_updatingLayer = layer; }
             ~Updating() { tick2209::g_updatingLayer = outer; }
         } const updating(this);
+#endif
+#if !GB_NATIVE_ENGINE
+        upd.keepStepBackState();
 #endif
         GJBaseGameLayer::update(dt);
     }

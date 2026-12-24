@@ -780,7 +780,7 @@ static void restorePhysDtMidhook(SafetyHookContext& ctx) {
 
 // Before each tick's physics: the back-step store. On Windows a midhook at the
 // top of GD's step calls it (earlyUpdate; stepStart on GD 2.2091); elsewhere
-// GBPortableTick below.
+// keepStepBackState below, right before GD's update.
 static void tickStartWork() {
     auto* gb = GucciEngine::get();
     if (!gb->enabled)
@@ -828,11 +828,52 @@ static void earlyUpdateMidhook(SafetyHookContext&) {
 // trigger with a delay then fired a tick early, a tick more for each step back
 // (Step back, Prevent death, and the Pathfinder's Search, whose macro is
 // played without the steps back). While the midhook isn't in GD's code,
-// GBPortableTick fills the store as before. Sites live in a deque: the pointer
-// stays good.
+// keepStepBackState fills the store. Sites live in a deque: the pointer stays
+// good.
 static MidhookSite const* s_stepStartSite = nullptr;
 static bool stepStartLive() {
     return s_stepStartSite && s_stepStartSite->hook && s_stepStartSite->hook.enabled();
+}
+#endif
+
+#if !GB_NATIVE_ENGINE
+// GucciBot (2026-12-22): the same fault on Mac and phones, which have no
+// midhook at the top of GD's step: kept from processCommands, the state had the
+// level's clock and the waiting spawn delays a tick ahead of its frame, and a
+// trigger with a delay fired a tick early for each step back (measured on GD
+// 2.2081 with this engine: 1, 1 and 5 ticks after one, ten at once and five
+// single ones). So it's kept right before GD's update, which runs one tick
+// there (runSlowLockDelta, gdUpdateSteps): between two updates, where practice
+// checkpoints are taken too. Only the later ticks of an update that holds
+// several (Calculate's batches, Performance) still come from processCommands.
+void GucciUpdater::keepStepBackState() {
+#if GB_GD2091_SITES
+    if (stepStartLive())
+        return;
+#endif
+    auto* pl = PlayLayer::get();
+    // Without these GD's update runs no tick. It counts the timer down before
+    // it looks at it (getModifiedDelta), so at 1 the tick does run: that is the
+    // first one after every reset that loads a state. Left out (2026-12-24),
+    // each further step back of a row, and each further death taken back, was
+    // still a tick ahead.
+    if (!pl || !pl->m_started || pl->m_resumeTimer > 1)
+        return;
+    if (pl->m_playerDied || !keepsStepBacks() || SLRenderer::get()->isRecording())
+        return;
+    // Kept before an update that then ran no tick after all (no time was due):
+    // the state now is the newer one.
+    auto& pf = GucciEngine::get()->practiceFix;
+    if (!pf.m_storedFrames.empty() && pf.m_storedFrames.back().owned && pf.m_storedFrames.back().frame == getFrame())
+        pf.dropLastStoredFrame();
+    tickStartWork();
+}
+
+// This tick's state is there already.
+static bool stepBackStateKept() {
+    auto* gb = GucciEngine::get();
+    auto const& kept = gb->practiceFix.m_storedFrames;
+    return !kept.empty() && kept.back().frame == gb->updater.getFrame();
 }
 #endif
 
@@ -1660,10 +1701,11 @@ class $modify(GBPortableTick, GJBaseGameLayer) {
 #endif
 #if GB_GD2091_SITES
         gucci::tick2209::g_halfTicksRun += isHalfTick ? 1u : 2u;  // for GD's own second update (tick2209.hpp)
-        if (!stepStartLive())  // else done at the top of this step (stepStart)
+        if (!stepStartLive() && !stepBackStateKept())  // else done at the top of this step (stepStart)
             tickStartWork();
 #else
-        tickStartWork();
+        if (!stepBackStateKept())  // before GD's update (keepStepBackState), unless this isn't its first tick
+            tickStartWork();
 #endif
         tickCommandsWork();
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
