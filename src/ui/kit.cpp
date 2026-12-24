@@ -41,6 +41,9 @@ namespace gucci::ui::kit {
         struct RowFrame {
             ImVec2 start;       // screen position where the row began
             float labelBottom;  // screen y the label column reached
+            std::string hint;   // still to be drawn, under both (beginRow's `below`)
+            ImGuiWindow* window;  // what it's drawn in
+            float want = 0.f;     // the widest of its controls that can't be narrower (needsWidth)
         };
         std::vector<RowFrame>& rowStack() {
             static std::vector<RowFrame> s;
@@ -50,6 +53,23 @@ namespace gucci::ui::kit {
         std::vector<ImVec2>& featureStack() {
             static std::vector<ImVec2> s;
             return s;
+        }
+
+        // GucciBot (2026-12-22): a control of the row being drawn that is cut
+        // off when it has less than this: its words, for a button, a chip or a
+        // label. beginRow puts the row's controls under its label then, from
+        // the next frame on (past 1.40x Text size). A menu or a list opened in
+        // the row has a width of its own, so what's in there doesn't count.
+        void needsWidth(float w) {
+            if (!rowStack().empty() && rowStack().back().window == ImGui::GetCurrentWindow())
+                rowStack().back().want = std::max(rowStack().back().want, w);
+        }
+
+        // NextLineIfFull for what fills the rest of its line (a slider, a box,
+        // a list): `buttons` of ImGui's - and + take their room first.
+        void nextLineIfTight(int buttons = 0) {
+            NextLineIfFull(100.f * look().roomScale() + static_cast<float>(buttons) *
+                                                             (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x));
         }
 
         int growString(ImGuiInputTextCallbackData* data) {
@@ -158,10 +178,28 @@ namespace gucci::ui::kit {
         ImGui::PopStyleColor();
     }
 
+    // GucciBot (2026-12-22): past 1.40x Text size a line of buttons, chips and
+    // boxes can be wider than its card: what doesn't fit goes on to the next
+    // line, under the first. At 1.40x and under it's cut off at the card's
+    // edge, as it always was.
+    void NextLineIfFull(float need) {
+        if (look().roomScale() > 1.f && ImGui::GetCurrentWindow()->DC.IsSameLine && need > Avail() + 0.5f)
+            ImGui::NewLine();
+    }
+
     void Label(const char* text, Tone tone) {
+        float const width = ImGui::CalcTextSize(text).x;
+        needsWidth(width);
+        NextLineIfFull(width);
         probe::Text probed(probe::TextKind::Label, text, tone);
+        // Wider than all of its line past 1.40x Text size: it takes more.
+        bool const wrap = look().roomScale() > 1.f && width > Avail() + 0.5f;
         ImGui::PushStyleColor(ImGuiCol_Text, look().tone(tone));
+        if (wrap)
+            ImGui::PushTextWrapPos(0.f);
         ImGui::TextUnformatted(text);
+        if (wrap)
+            ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
     }
 
@@ -207,7 +245,17 @@ namespace gucci::ui::kit {
         auto const& pal = look().pal;
         ImVec4 c = look().tone(tone);
         ImVec2 const pad(7.f, 2.f);
-        ImVec2 const textSize = ImGui::CalcTextSize(text);
+        ImVec2 textSize = ImGui::CalcTextSize(text);
+        float const round = (textSize.y + pad.y * 2.f) * 0.5f;
+        needsWidth(textSize.x + pad.x * 2.f);
+        NextLineIfFull(textSize.x + pad.x * 2.f);
+        // Past 1.40x Text size one wider than its card (a theme's tag, a long
+        // macro name, in a small window) takes more lines.
+        float wrap = 0.f;
+        if (look().roomScale() > 1.f && textSize.x + pad.x * 2.f > Avail() + 0.5f) {
+            wrap = std::max(10.f, Avail() - pad.x * 2.f);
+            textSize = ImGui::CalcTextSize(text, nullptr, false, wrap);
+        }
         ImVec2 const size(textSize.x + pad.x * 2.f, textSize.y + pad.y * 2.f);
         ImVec2 const a = ImGui::GetCursorScreenPos();
         ImVec2 const b(a.x + size.x, a.y + size.y);
@@ -225,16 +273,16 @@ namespace gucci::ui::kit {
         // teal pill (#7DF0B0 on #0C4440, 7.8:1), not good over the indigo.
         if (pal.solidTints && tone == Tone::Good) {
             c = ImVec4(0.490f, 0.941f, 0.690f, 1.f);  // #7DF0B0
-            dl->AddRectFilled(a, b, u32(ImVec4(0.047f, 0.267f, 0.251f, 1.f)), size.y * 0.5f);  // #0C4440
+            dl->AddRectFilled(a, b, u32(ImVec4(0.047f, 0.267f, 0.251f, 1.f)), round);  // #0C4440
         } else if (pal.solidTints) {
-            dl->AddRectFilled(a, b, u32(pal.tint), size.y * 0.5f);
+            dl->AddRectFilled(a, b, u32(pal.tint), round);
         } else if (!pal.light && luminance(pal.surface) < luminance(pal.backdrop)) {
-            dl->AddRectFilled(a, b, u32(pal.surface), size.y * 0.5f);
-            dl->AddRect(a, b, u32(withAlpha(c, 0.6f)), size.y * 0.5f);
+            dl->AddRectFilled(a, b, u32(pal.surface), round);
+            dl->AddRect(a, b, u32(withAlpha(c, 0.6f)), round);
         } else {
-            dl->AddRectFilled(a, b, u32(withAlpha(c, 0.17f)), size.y * 0.5f);
+            dl->AddRectFilled(a, b, u32(withAlpha(c, 0.17f)), round);
         }
-        dl->AddText(ImVec2(a.x + pad.x, a.y + pad.y), u32(c), text);
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(a.x + pad.x, a.y + pad.y), u32(c), text, nullptr, wrap);
         ImGui::Dummy(size);
         if (probe::on())
             probe::chip(text, tone, a, b);
@@ -264,16 +312,33 @@ namespace gucci::ui::kit {
         ImGui::PopStyleColor(2);
     }
 
-    void RowBegin(const char* label, const char* hint) {
+    // `need`: the least room its control can do with.
+    static void beginRow(const char* label, const char* hint, float need) {
         ImGui::PushID(label);
         float const avail = Avail();
-        float const labelWidth = std::clamp(avail * 0.44f, 110.f, 300.f);
+        float const grow = look().roomScale();  // past 1.40x Text size, as the label grows
+        float const labelWidth = std::clamp(avail * 0.44f, 110.f * grow, 300.f * grow);
+        // GucciBot (2026-12-22): a page can be too narrow for the two side by
+        // side then (a tablet, a small game window): the control goes under
+        // its label. So it does when one of its buttons was cut off beside it
+        // the frame before (needsWidth), and a row without a label takes the
+        // whole line. Never at 1.40x and under.
+        bool const narrow = grow > 1.f && labelWidth < ImGui::GetFontSize() * 8.f;
+        if (grow > 1.f)
+            need = std::max(need, ImGui::GetStateStorage()->GetFloat(ImGui::GetID("##want"), 0.f));
+        bool const under = grow > 1.f && (avail - labelWidth < need || (narrow && !*label));
+        bool const nameless = under && !*label;
+        // Nor does its hint read well in a column a dozen letters wide: on a
+        // narrow page a long one took three screens. It goes under the label
+        // and the control then, as wide as the card (RowEnd).
+        bool const below = narrow && !under;
         ImVec2 const start = ImGui::GetCursorScreenPos();
         float const startLocalX = ImGui::GetCursorPosX();
 
         ImGui::BeginGroup();
-        ImGui::PushTextWrapPos(startLocalX + labelWidth - 12.f);
-        ImGui::AlignTextToFramePadding();
+        ImGui::PushTextWrapPos(under ? 0.f : startLocalX + labelWidth - 12.f);
+        if (!nameless)
+            ImGui::AlignTextToFramePadding();
         // The search's index keeps the row's own hint, not Legit only's.
         if (search::recording())
             search::row(label, hint);
@@ -281,8 +346,9 @@ namespace gucci::ui::kit {
             hint = legit::kReason;  // a cheat's row while Legit only is on
         if (probe::on())
             probe::row(label, hint);
-        ImGui::TextUnformatted(label);
-        if (hint && *hint) {
+        if (!nameless)
+            ImGui::TextUnformatted(label);
+        if (hint && *hint && !below) {
             UseFont f(Font::Small);
             ImGui::PushStyleColor(ImGuiCol_Text, look().pal.muted);
             probe::Quiet quiet;  // said after the row's controls instead
@@ -291,11 +357,18 @@ namespace gucci::ui::kit {
         }
         ImGui::PopTextWrapPos();
         ImGui::EndGroup();
-        float const labelBottom = ImGui::GetItemRectMax().y;
+        bool const bare = nameless && !(hint && *hint);  // nothing above it
+        float const labelBottom = bare ? start.y : ImGui::GetItemRectMax().y;
 
-        ImGui::SetCursorScreenPos(ImVec2(start.x + labelWidth, start.y));
+        ImGui::SetCursorScreenPos(bare    ? start
+                                  : under ? ImVec2(start.x, labelBottom + ImGui::GetStyle().ItemInnerSpacing.y)
+                                          : ImVec2(start.x + labelWidth, start.y));
         ImGui::BeginGroup();
-        rowStack().push_back({start, labelBottom});
+        rowStack().push_back({start, labelBottom, below && hint ? hint : "", ImGui::GetCurrentWindow()});
+    }
+
+    void RowBegin(const char* label, const char* hint, float need) {
+        beginRow(label, hint, need * look().roomScale());
     }
 
     // The last finished row's rectangle, label and control (RowTooltip): a
@@ -348,21 +421,42 @@ namespace gucci::ui::kit {
         }
         RowFrame const row = rowStack().back();
         rowStack().pop_back();
+        if (look().roomScale() > 1.f)
+            ImGui::GetStateStorage()->SetFloat(ImGui::GetID("##want"), row.want);
+        float bottom = std::max(row.labelBottom, controlBottom);
+        float right = controlRight;
+        if (!row.hint.empty()) {
+            ImGui::SetCursorScreenPos(ImVec2(row.start.x, bottom + ImGui::GetStyle().ItemInnerSpacing.y));
+            UseFont f(Font::Small);
+            ImGui::PushStyleColor(ImGuiCol_Text, look().pal.muted);
+            ImGui::PushTextWrapPos(0.f);
+            probe::Quiet quiet;  // said with the row (beginRow)
+            ImGui::TextUnformatted(row.hint.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+            bottom = ImGui::GetItemRectMax().y;
+            right = std::max(right, ImGui::GetItemRectMax().x);
+        }
         g_lastRowMin = row.start;
-        g_lastRowMax = ImVec2(controlRight, std::max(row.labelBottom, controlBottom));
+        g_lastRowMax = ImVec2(right, bottom);
         if (search::recording())
-            search::endRow(row.start, std::max(row.labelBottom, controlBottom));
-        ImGui::SetCursorScreenPos(ImVec2(row.start.x, std::max(row.labelBottom, controlBottom)));
+            search::endRow(row.start, bottom);
+        ImGui::SetCursorScreenPos(ImVec2(row.start.x, bottom));
         ImGui::Dummy(ImVec2(0.f, 0.f));
         ImGui::PopID();
     }
 
     // ---- controls
 
+    float SwitchWidth() {
+        return std::round(std::round(ImGui::GetFrameHeight() * 0.78f) * 1.85f);
+    }
+
     bool Switch(const char* id, bool* value) {
         float const frame = ImGui::GetFrameHeight();
         float const h = std::round(frame * 0.78f);
-        float const w = std::round(h * 1.85f);
+        float const w = SwitchWidth();
+        NextLineIfFull(w);
         ImVec2 const p = ImGui::GetCursorScreenPos();
         bool const clicked = ImGui::InvisibleButton(id, ImVec2(w, frame));
         if (clicked)
@@ -406,6 +500,10 @@ namespace gucci::ui::kit {
         float const frame = ImGui::GetFrameHeight();
         float const width = Avail();
         float const segment = width / static_cast<float>(count);
+        float widest = 0.f;
+        for (int i = 0; i < count; ++i)
+            widest = std::max(widest, ImGui::CalcTextSize(options[i]).x);
+        needsWidth((widest + 8.f) * static_cast<float>(count));
         ImVec2 const p = ImGui::GetCursorScreenPos();
         auto* dl = ImGui::GetWindowDrawList();
         // Faded while disabled, as Switch is.
@@ -448,6 +546,7 @@ namespace gucci::ui::kit {
     }
 
     bool Dropdown(const char* id, int* index, const char* const* options, int count) {
+        nextLineIfTight();
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const changed = ImGui::Combo("##pick", index, options, count);
@@ -458,6 +557,7 @@ namespace gucci::ui::kit {
     }
 
     bool Dropdown(const char* id, int* index, const std::vector<std::string>& options, const char* placeholder) {
+        nextLineIfTight();
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const valid = *index >= 0 && *index < static_cast<int>(options.size());
@@ -490,6 +590,7 @@ namespace gucci::ui::kit {
     }
 
     bool SliderFloat(const char* id, float* v, float lo, float hi, const char* fmt) {
+        nextLineIfTight();
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const changed = ImGui::SliderFloat("##value", v, lo, hi, fmt);
@@ -500,6 +601,7 @@ namespace gucci::ui::kit {
     }
 
     bool SliderInt(const char* id, int* v, int lo, int hi, const char* fmt) {
+        nextLineIfTight();
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const changed = ImGui::SliderInt("##value", v, lo, hi, fmt);
@@ -510,6 +612,7 @@ namespace gucci::ui::kit {
     }
 
     bool InputFloat(const char* id, float* v, float step, const char* fmt) {
+        nextLineIfTight(2);
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const changed = ImGui::InputFloat("##value", v, step, step * 10.f, fmt);
@@ -520,6 +623,7 @@ namespace gucci::ui::kit {
     }
 
     bool InputFloatCommit(const char* id, float* v, float step, const char* fmt) {
+        nextLineIfTight(2);
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         ImGuiStorage* store = ImGui::GetStateStorage();
@@ -554,6 +658,7 @@ namespace gucci::ui::kit {
     }
 
     bool InputDouble(const char* id, double* v, double step, const char* fmt) {
+        nextLineIfTight(2);
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const changed = ImGui::InputDouble("##value", v, step, step * 10.0, fmt);
@@ -564,6 +669,7 @@ namespace gucci::ui::kit {
     }
 
     bool InputInt(const char* id, int* v, int step) {
+        nextLineIfTight(2);
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const changed = ImGui::InputInt("##value", v, step, step * 10);
@@ -574,6 +680,7 @@ namespace gucci::ui::kit {
     }
 
     bool InputText(const char* id, char* buf, size_t size, const char* placeholder, ImGuiInputTextFlags flags) {
+        nextLineIfTight();
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(Avail());
         bool const changed = placeholder ? ImGui::InputTextWithHint("##text", placeholder, buf, size, flags)
@@ -585,6 +692,10 @@ namespace gucci::ui::kit {
     }
 
     bool InputText(const char* id, std::string* s, const char* placeholder, ImGuiInputTextFlags flags, float width) {
+        if (width > 0.f)
+            NextLineIfFull(width);
+        else
+            nextLineIfTight();
         ImGui::PushID(id);
         ImGui::SetNextItemWidth(width > 0.f ? width : Avail());
         flags |= ImGuiInputTextFlags_CallbackResize;
@@ -635,6 +746,9 @@ namespace gucci::ui::kit {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, shade(base, 0.06f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, shade(base, 0.12f));
         ImGui::PushStyleColor(ImGuiCol_Text, text);
+        float const words = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.f;
+        needsWidth(words);
+        NextLineIfFull(width > 0.f ? width : words);
         bool const pressed = ImGui::Button(label, ImVec2(width < 0.f ? Avail() : width, 0.f));
         ImGui::PopStyleColor(4);
         if (solidOff)
@@ -647,6 +761,7 @@ namespace gucci::ui::kit {
     }
 
     bool Arrow(const char* id, ImGuiDir dir, const char* name) {
+        NextLineIfFull(ImGui::GetFrameHeight());
         bool const pressed = ImGui::ArrowButton(id, dir);
         if (probe::on())
             probe::arrow(name);
@@ -674,7 +789,9 @@ namespace gucci::ui::kit {
             search::hotkey();
         bool const waiting = detail::captureTarget() == keyCode;
         std::string const text = (waiting ? std::string("Press a key...") : keyName(*keyCode)) + "##key";
-        if (Button(text.c_str(), waiting ? Tone::Accent : Tone::Plain, std::min(Avail(), 140.f)))
+        float const wide = 140.f * look().roomScale();
+        NextLineIfFull(wide);
+        if (Button(text.c_str(), waiting ? Tone::Accent : Tone::Plain, std::min(Avail(), wide)))
             detail::setCaptureTarget(waiting ? nullptr : keyCode);
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
             if (waiting)
@@ -695,7 +812,7 @@ namespace gucci::ui::kit {
     // ---- one-control rows
 
     bool SwitchRow(const char* label, const char* hint, bool* value) {
-        RowBegin(label, hint);
+        beginRow(label, hint, SwitchWidth());
         bool const changed = Switch("##on", value);
         RowEnd();
         return changed;
@@ -758,7 +875,7 @@ namespace gucci::ui::kit {
     }
 
     bool FeatureBegin(const char* label, const char* hint, bool* enabled, int* keyCode, bool* changed) {
-        RowBegin(label, hint);
+        beginRow(label, hint, SwitchWidth());
         bool const flipped = Switch("##on", enabled);
         if (keyCode) {
             ImGui::SameLine(0.f, 12.f);

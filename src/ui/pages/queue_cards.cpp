@@ -98,7 +98,14 @@ namespace gucci::ui::pages {
             float const grow = look().roomScale();
             float const height = std::min(300.f * grow, rowH * ((float)st.items.size() + 1.5f));
             int removeAt = -1;
-            if (ImGui::BeginTable(k == Kind::Pathfinder ? "##pfqueue" : "##fwqueue", 6, flags, ImVec2(0.f, height))) {
+            // Past 1.40x Text size, on a page too narrow for its columns (a
+            // tablet, a small game window), it scrolls sideways: the last ones
+            // were squeezed shut.
+            float const wide = ImGui::GetFontSize() * 23.f;  // as wide as at 1.40x, for the text
+            bool const sideways = grow > 1.f && kit::Avail() < wide;
+            if (ImGui::BeginTable(k == Kind::Pathfinder ? "##pfqueue" : "##fwqueue", 6,
+                                  sideways ? flags | ImGuiTableFlags_ScrollX : flags, ImVec2(0.f, height),
+                                  sideways ? wide : 0.f)) {
                 ImGui::TableSetupScrollFreeze(0, 1);
                 ImGui::TableSetupColumn(k == Kind::Pathfinder ? "Level" : "Macro", ImGuiTableColumnFlags_WidthStretch);
                 ImGui::TableSetupColumn("Result");

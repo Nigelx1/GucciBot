@@ -855,7 +855,8 @@ namespace gucci::ui::pages {
                                     "windows (a sub-tick 1.3 counts as 1). A decimal edge, like 0.3 to 0.5, holds "
                                     "sub-tick (CBF) values as they're printed: on the markers when Whole numbers on "
                                     "markers is off, and always in the top right readout and Copy info. A sub-tick "
-                                    "value in a gap between two bands counts in the band below");
+                                    "value in a gap between two bands counts in the band below",
+                          240.f);  // two boxes, each with - and +
             float const half = (kit::Avail() - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
             ImGui::SetNextItemWidth(half);
             changed |= ImGui::InputFloat("##min", &t.minWindow, 1.f, 100.f, "%g");
@@ -1355,9 +1356,10 @@ namespace gucci::ui::pages {
                 ImGui::SameLine();
                 // Room for "999.00" and the - and + buttons, at any menu size.
                 ImGuiStyle const& st = ImGui::GetStyle();
-                ImGui::SetNextItemWidth(std::max(110.f, ImGui::CalcTextSize("999.00").x + st.FramePadding.x * 2.f +
-                                                            (ImGui::GetFrameHeight() + st.ItemInnerSpacing.x) * 2.f +
-                                                            8.f));
+                float const boxW = std::max(110.f, ImGui::CalcTextSize("999.00").x + st.FramePadding.x * 2.f +
+                                                       (ImGui::GetFrameHeight() + st.ItemInnerSpacing.x) * 2.f + 8.f);
+                kit::NextLineIfFull(boxW);
+                ImGui::SetNextItemWidth(boxW);
                 // The buttons step a tenth (a whole frame with Ctrl); a
                 // typed value can have 2 places.
                 if (ImGui::InputDouble("##fw-set-all-frames", &g_setAllFrames, 0.1, 1.0, "%.2f"))
@@ -1367,6 +1369,7 @@ namespace gucci::ui::pages {
                 if (probe::on())
                     probe::input("##fw-set-all-frames", matjson::Value(g_setAllFrames), "Set every window to");
                 ImGui::SameLine();
+                kit::NextLineIfFull(ImGui::CalcTextSize("frames").x);
                 ImGui::TextUnformatted("frames");
                 ImGui::SameLine();
                 if (kit::Button("Set")) {
@@ -1439,8 +1442,10 @@ namespace gucci::ui::pages {
                     s_page--;
                 ImGui::EndDisabled();
                 ImGui::SameLine();
+                std::string const which = fmt::format("Page {} of {}", s_page + 1, pages);
+                kit::NextLineIfFull(ImGui::CalcTextSize(which.c_str()).x);
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(fmt::format("Page {} of {}", s_page + 1, pages).c_str());
+                ImGui::TextUnformatted(which.c_str());
                 ImGui::SameLine();
                 ImGui::BeginDisabled(s_page + 1 >= static_cast<int>(pages));
                 if (kit::Button("Next"))
@@ -1458,8 +1463,17 @@ namespace gucci::ui::pages {
             ImGuiTableFlags const flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
                                           ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
             float const rowH = ImGui::GetFrameHeightWithSpacing();
-            float const height = std::min(380.f, rowH * (static_cast<float>(last - first) + 1.5f));
-            if (ImGui::BeginTable("##fwtable", 7, flags, ImVec2(0.f, height))) {
+            // Past 1.40x Text size the table and its window box grow with the
+            // text (Look::roomScale), so as many rows show and "999.00" fits.
+            float const grow = look().roomScale();
+            float const height = std::min(380.f * grow, rowH * (static_cast<float>(last - first) + 1.5f));
+            // ... and on a page too narrow for its columns then (a tablet, a
+            // small game window) it scrolls sideways: the last ones were
+            // squeezed shut.
+            float const wide = ImGui::GetFontSize() * 23.f;  // as wide as at 1.40x, for the text
+            bool const sideways = grow > 1.f && kit::Avail() < wide;
+            if (ImGui::BeginTable("##fwtable", 7, sideways ? flags | ImGuiTableFlags_ScrollX : flags,
+                                  ImVec2(0.f, height), sideways ? wide : 0.f)) {
                 // Another page starts at its top.
                 if (s_drawnPage != s_page) {
                     ImGui::SetScrollY(0.f);
@@ -1497,7 +1511,7 @@ namespace gucci::ui::pages {
 
                         ImGui::TableNextColumn();
                         float value = mk ? strictOf(*mk) : 0.f;
-                        ImGui::SetNextItemWidth(72.f);
+                        ImGui::SetNextItemWidth(72.f * grow);
                         ImGui::BeginDisabled(fw.running());
                         ImGui::InputFloat("##w", &value, 0.f, 0.f, "%.2f");
                         if (ImGui::IsItemDeactivatedAfterEdit() && act == Act::None) {

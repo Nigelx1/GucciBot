@@ -1713,11 +1713,13 @@ namespace gucci::ui {
                     convertNow = n;
                 ImGui::EndDisabled();
                 ImGui::SameLine();
+                kit::NextLineIfFull(ImGui::CalcTextSize(n.c_str()).x);
                 ImGui::TextUnformatted(n.c_str());
                 ImGui::SameLine();
                 // Named as shown, so a theme change shows.
                 std::string const label =
                     it->second ? formatLabel(*it->second) : branded("not a format GucciBot knows");
+                kit::NextLineIfFull(ImGui::CalcTextSize(label.c_str()).x);
                 ImGui::TextDisabled("%s", label.c_str());
                 ImGui::PopID();
             }
@@ -4075,7 +4077,9 @@ namespace gucci::ui {
             ImGui::SameLine();
             UseFont f(Font::Small);
             ImGui::PushStyleColor(ImGuiCol_Text, look().pal.muted);
-            ImGui::TextUnformatted(statusNumbers().c_str());
+            std::string const numbers = statusNumbers();
+            kit::NextLineIfFull(ImGui::CalcTextSize(numbers.c_str()).x);
+            ImGui::TextUnformatted(numbers.c_str());
             ImGui::PopStyleColor();
         }
 
@@ -4643,10 +4647,17 @@ namespace gucci::ui {
                     std::round(std::clamp(ImGui::GetContentRegionAvail().x * 0.42f, 120.f * grow, 240.f * grow));
                 ImGui::SameLine();
                 float const room = ImGui::GetContentRegionAvail().x;
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, room - boxW));
-                ImGui::SetCursorPosY(titleY + std::max(0.f, (titleH - ImGui::GetFrameHeight()) * 0.5f));
-                search::field(std::min(boxW, std::max(80.f, room)));
-                ImGui::SetCursorPosY(std::max(after, ImGui::GetCursorPosY()));
+                if (roomy && room < 100.f * grow) {
+                    // A long title on a narrow page (a tablet) leaves the box
+                    // no room at the end of its line: under it instead.
+                    ImGui::NewLine();
+                    search::field(kit::Avail());
+                } else {
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, room - boxW));
+                    ImGui::SetCursorPosY(titleY + std::max(0.f, (titleH - ImGui::GetFrameHeight()) * 0.5f));
+                    search::field(std::min(boxW, std::max(80.f * grow, room)));
+                    ImGui::SetCursorPosY(std::max(after, ImGui::GetCursorPosY()));
+                }
             }
             ImGui::BeginChild("##page", ImVec2(0.f, 0.f));
             // Every page shares this one child, so ImGui kept the last page's
@@ -5096,6 +5107,20 @@ namespace gucci::ui {
 
         // ------------------------------------------------------------ overlay
 
+        // GucciBot (2026-12-22): past 1.40x Text size a box in the corner over
+        // the level wraps its line before it runs off the screen; at 1.40x and
+        // under it's one line, as it was.
+        struct BoxWrap {
+            BoxWrap() {
+                ImGui::PushTextWrapPos(look().roomScale() > 1.f ? ImGui::GetIO().DisplaySize.x - 34.f : -1.f);
+            }
+            ~BoxWrap() {
+                ImGui::PopTextWrapPos();
+            }
+            BoxWrap(BoxWrap const&) = delete;
+            BoxWrap& operator=(BoxWrap const&) = delete;
+        };
+
         // The Classic Pathfinder while it searches. With "Hide the search" on
         // (the default), the level is covered and only the result is worth
         // watching; off, a corner box like Absense's, so the level shows.
@@ -5109,6 +5134,7 @@ namespace gucci::ui {
                 ImGui::SetNextWindowBgAlpha(overLevelAlpha(0.6f));
                 if (ImGui::Begin("##classicPathfinderBox", nullptr, boxFlags | ImGuiWindowFlags_NoInputs)) {
                     UseFont f(Font::Small);
+                    BoxWrap const wrap;
                     ImGui::Text("Pathfinder: %s  |  %d runs  |  best %.1f%%", pf->stage.c_str(), pf->runs, pf->bestPct);
                 }
                 ImGui::End();
@@ -5227,6 +5253,7 @@ namespace gucci::ui {
                                            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
             if (ImGui::Begin("##pathfinderOverlay", nullptr, flags)) {
                 UseFont f(Font::Small);
+                BoxWrap const wrap;
                 ImGui::Text("Pathfinder: %s  |  now %.1f%%  best %.1f%%", s.phase, s.progress * 100.f, s.bestProgress * 100.f);
                 // GucciBot (2026-11-15): Show the search's line while the game
                 // waits for a decision, and its colour for the drawing.

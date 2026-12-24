@@ -50,7 +50,9 @@ namespace gucci::ui::kit {
 
     // Rows: label (+hint) on the left, whatever is drawn between the two calls
     // on the right. Rows can hold several controls (use ImGui::SameLine()).
-    void RowBegin(const char* label, const char* hint = nullptr);
+    // `need`: the least width its controls can do with, at 1.40x Text size;
+    // past it, a row with less than that beside its label puts them under it.
+    void RowBegin(const char* label, const char* hint = nullptr, float need = 130.f);
     void RowEnd();
     // A tooltip while the mouse is over the row just finished (its label or
     // its control). Call it right after the row (after RowEnd or a *Row call).
@@ -58,10 +60,16 @@ namespace gucci::ui::kit {
     // ImGui::SetTooltip as it is up to 1.40x Text size; past it, wrapped to
     // fit the screen (a long one ran off it). Every tooltip goes through it.
     void Tooltip(const char* fmt, ...) IM_FMTARGS(1);
+    // Past 1.40x Text size only: what's put on the same line next
+    // (ImGui::SameLine) goes on to the line under it when there isn't `need`
+    // left on this one. The kit's controls do it themselves; this is for what
+    // is drawn without them, or has to stay with what follows it.
+    void NextLineIfFull(float need);
 
     // ---- controls
 
     bool Switch(const char* id, bool* value);
+    float SwitchWidth();
     // A segmented control: all options visible, one selected.
     bool Choice(const char* id, int* index, const char* const* options, int count);
     bool Dropdown(const char* id, int* index, const char* const* options, int count);
