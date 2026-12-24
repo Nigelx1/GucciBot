@@ -2,12 +2,14 @@
 // (src/tools/path_text.hpp), which names an older GucciBot garbled, and the
 // one-time rename that puts them right (src/tools/macro_names.hpp), on real
 // folders, with other PCs' code pages, a taken name, and a game that closes
-// halfway. Run by run_tests.bat.
+// halfway. Presets by the name they're listed under (preset_files.hpp) too.
+// Run by run_tests.bat.
 //
 // Every expected name goes through Windows' own conversions here, never
 // through the code that is tested.
 #include "tools/macro_names.hpp"
 #include "tools/path_text.hpp"
+#include "tools/preset_files.hpp"
 #include "tools/utf8.hpp"
 
 #define NOMINMAX
@@ -645,11 +647,53 @@ static void rename() {
     }
 }
 
+// ---- preset files by the name the menu shows (src/tools/preset_files.hpp)
+
+static void presets() {
+    Folder f("presets");
+    auto const dir = f.root / "presets";
+    // No folder yet.
+    CHECK(presetfiles::in(dir).empty());
+    CHECK(presetfiles::fileOf(dir, utf8Of(kJapanese)) == dir / (kJapanese + L".json"));
+
+    fs::create_directories(dir / L"a folder.json");
+    auto const put = [&](std::wstring const& name) { std::ofstream(dir / name, std::ios::binary) << "{}"; };
+    std::map<std::string, std::wstring> want;  // the name it's listed by, and its file
+    for (auto const& w : {kCyrillic, kAccents, kJapanese, kEmoji, kPlain}) {
+        put(w + L".json");
+        want[utf8Of(w)] = w + L".json";
+    }
+    put(L"notes.txt");
+    // One an older version garbled, under the name it was given then.
+    std::wstring const old = L"\u00FCber";
+    bool const western = GetACP() == 1252;
+    if (western) {
+        put(garbled(old, 1252) + L".json");
+        want[utf8Of(old)] = garbled(old, 1252) + L".json";
+    }
+    auto const listed = [&] {
+        std::map<std::string, std::wstring> out;
+        for (auto const& p : presetfiles::in(dir))
+            CHECK(out.emplace(p.name, p.file.filename().native()).second);
+        return out;
+    };
+    CHECK(listed() == want);
+    for (auto const& [name, file] : want)
+        CHECK(presetfiles::fileOf(dir, name) == dir / file);
+    CHECK(presetfiles::fileOf(dir, "new") == dir / L"new.json");
+    // Both spellings there: the right one.
+    if (western) {
+        put(old + L".json");
+        CHECK(presetfiles::fileOf(dir, utf8Of(old)) == dir / (old + L".json"));
+    }
+}
+
 int main() {
     helpers();
     rule();
     savedNames();
     rename();
+    presets();
     std::error_code ec;
     fs::remove_all(fs::temp_directory_path() / "gb_macronames_test", ec);
     if (fails) {
