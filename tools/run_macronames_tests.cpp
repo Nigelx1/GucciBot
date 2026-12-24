@@ -2,14 +2,15 @@
 // (src/tools/path_text.hpp), which names an older GucciBot garbled, and the
 // one-time rename that puts them right (src/tools/macro_names.hpp), on real
 // folders, with other PCs' code pages, a taken name, and a game that closes
-// halfway. Presets by the name they're listed under (preset_files.hpp) too.
-// Run by run_tests.bat.
+// halfway. Presets by the name they're listed under (preset_files.hpp) too, and
+// which files go with a macro (side_files.hpp). Run by run_tests.bat.
 //
 // Every expected name goes through Windows' own conversions here, never
 // through the code that is tested.
 #include "tools/macro_names.hpp"
 #include "tools/path_text.hpp"
 #include "tools/preset_files.hpp"
+#include "tools/side_files.hpp"
 #include "tools/utf8.hpp"
 
 #define NOMINMAX
@@ -688,12 +689,103 @@ static void presets() {
     }
 }
 
+// ---- the files that go with a macro (src/tools/side_files.hpp)
+
+// Their names in the sidecars folder, and what comes after the macro's name.
+static std::map<std::wstring, std::wstring> sideFiles(Folder const& f, std::wstring const& macro) {
+    std::map<std::wstring, std::wstring> out;
+    for (auto const& side : sidefiles::of(f.replays / macro, {".brrr", ".jupiter"}))
+        out[side.path.filename().native()] = side.rest;
+    return out;
+}
+
+// Makes capitals count in a folder, as they do on iOS and in most folders of
+// Android and Linux. False where Windows won't (it needs Windows' Linux part).
+static bool capitalsCount(fs::path const& dir) {
+    HANDLE const h = CreateFileW(dir.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    FILE_CASE_SENSITIVE_INFO info{FILE_CS_FLAG_CASE_SENSITIVE_DIR};
+    bool const ok = SetFileInformationByHandle(h, FileCaseSensitiveInfo, &info, sizeof info) != 0;
+    CloseHandle(h);
+    return ok;
+}
+
+static void companions() {
+    using Side = std::map<std::wstring, std::wstring>;
+    // No macro there, and no folder either.
+    {
+        Folder f("noside");
+        CHECK(sideFiles(f, L"run.brrr").empty());
+        fs::remove_all(f.replays);
+        CHECK(sideFiles(f, L"run.brrr").empty());
+    }
+    // Windows: "run" saved over as "Run" (its file keeps its name), then
+    // Calculate. One macro, whichever way its name is written.
+    {
+        Folder f("capitals");
+        f.put(L"run.brrr", "m");
+        for (wchar_t const* s : {L"run.brrr.path", L"Run.brrr.fwac", L"RUN.BRRR.bak.fwac", L"run.brrr.start",
+                                 L"runner.brrr.fwac", L"run 2.brrr.fwac", L"run.jupiter.fwac", L"brrr.fwac", L"run.brrr"})
+            f.put(L"sidecars\\" + std::wstring(s), "s");
+        Side const want = {{L"run.brrr.path", L".path"},
+                           {L"Run.brrr.fwac", L".fwac"},
+                           {L"RUN.BRRR.bak.fwac", L".bak.fwac"},
+                           {L"run.brrr.start", L".start"}};
+        CHECK(sideFiles(f, L"run.brrr") == want);
+        CHECK(sideFiles(f, L"Run.brrr") == want);
+        CHECK((sideFiles(f, L"run.jupiter") == Side{{L"run.jupiter.fwac", L".fwac"}}));
+        CHECK((sideFiles(f, L"RUNNER.brrr") == Side{{L"runner.brrr.fwac", L".fwac"}}));
+        CHECK(sideFiles(f, L"ru.brrr").empty());
+        // The macro is gone (Delete), or has its new name (Rename), by then.
+        fs::remove(f.replays / L"run.brrr");
+        CHECK(sideFiles(f, L"run.brrr") == want);
+    }
+    // Letters outside ASCII have capitals too.
+    {
+        Folder f("capitals2");
+        std::wstring const plain = L"\u043F\u0440\u0438 \u00E9", capital = L"\u041F\u0440\u0438 \u00C9";
+        f.put(L"sidecars\\" + capital + L".brrr.fwac", "s");
+        CHECK((sideFiles(f, plain + L".brrr") == Side{{capital + L".brrr.fwac", L".fwac"}}));
+    }
+    // A macro called "run.brrr.copy" is another one than "run".
+    {
+        Folder f("another");
+        for (wchar_t const* s : {L"run.brrr", L"run.brrr.bak", L"run.brrr.copy.brrr"})
+            f.put(s, "m");
+        for (wchar_t const* s : {L"run.brrr.fwac", L"run.brrr.bak.fwac", L"run.brrr.copy.brrr.fwac",
+                                 L"Run.brrr.Copy.brrr.bak.fwac", L"run.brrr.old.brrr.path"})
+            f.put(L"sidecars\\" + std::wstring(s), "s");
+        CHECK((sideFiles(f, L"run.brrr") == Side{{L"run.brrr.fwac", L".fwac"},
+                                                 {L"run.brrr.bak.fwac", L".bak.fwac"},
+                                                 {L"run.brrr.old.brrr.path", L".old.brrr.path"}}));  // nobody else's
+        CHECK((sideFiles(f, L"run.brrr.copy.brrr") == Side{{L"run.brrr.copy.brrr.fwac", L".fwac"},
+                                                           {L"Run.brrr.Copy.brrr.bak.fwac", L".bak.fwac"}}));
+    }
+    // Where capitals count, "run" and "Run" are two macros.
+    {
+        Folder f("counted");
+        if (!capitalsCount(f.replays) || !capitalsCount(f.replays / "sidecars")) {
+            std::printf("  (this PC can't make a folder where capitals count: that part is skipped)\n");
+            return;
+        }
+        for (wchar_t const* s : {L"run.brrr", L"Run.brrr", L"sidecars\\run.brrr.fwac", L"sidecars\\Run.brrr.fwac",
+                                 L"sidecars\\Run.brrr.path"})
+            f.put(s, "s");
+        CHECK((sideFiles(f, L"run.brrr") == Side{{L"run.brrr.fwac", L".fwac"}}));
+        CHECK((sideFiles(f, L"Run.brrr") == Side{{L"Run.brrr.fwac", L".fwac"}, {L"Run.brrr.path", L".path"}}));
+        std::printf("  a folder where capitals count: checked\n");
+    }
+}
+
 int main() {
     helpers();
     rule();
     savedNames();
     rename();
     presets();
+    companions();
     std::error_code ec;
     fs::remove_all(fs::temp_directory_path() / "gb_macronames_test", ec);
     if (fails) {
