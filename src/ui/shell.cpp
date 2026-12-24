@@ -3470,6 +3470,55 @@ namespace gucci::ui {
         std::optional<ImVec2> g_menuMoveTo;
 #endif
 
+        // Settings > Look's Text size, 0.80x to 2.00x. Past 1.40x the menu's
+        // fixed sizes grow with it (Look::roomScale) and the fonts are baked
+        // bigger, once the slider is let go (Look::beforeFrame).
+        void textSizeRow() {
+            kit::RowBegin("Text size", nullptr);
+            bool const changed =
+                kit::SliderFloat("##slider", &look().textScale, 0.8f, Look::kMaxTextScale, "%.2fx");
+            bool const taken = ImGui::IsItemActivated();
+            bool const held = ImGui::IsItemActive();
+            float const at = ImGui::GetItemRectMin().y;
+            float const tall = ImGui::GetItemRectSize().y;
+            // Until then the text is ahead of the sizes round it.
+            if (held && look().textScale > Look::kRoomyTextScale)
+                kit::Hint("The menu grows to fit once you let go.");
+            kit::RowEnd();
+            if (changed)
+                saveSettings();
+            // The search's hidden copy of the page isn't the one held.
+            if (search::indexing())
+                return;
+            // GucciBot (2026-12-22): the text above the slider grows while
+            // it's dragged, so it slid down the page and out of sight. The
+            // page scrolls with it instead: the slider stays at the height it
+            // was taken at, and there again once the menu has grown (or at the
+            // nearest in view: in the Windows layout the bar above grows too).
+            static float s_takenAt = 0.f;
+            static int s_keepFor = 0;  // frames
+            if (taken)
+                s_takenAt = at;
+            if (held)
+                s_keepFor = 12;
+            else if (s_keepFor > 0)
+                --s_keepFor;
+            if (s_keepFor <= 0)
+                return;
+            for (ImGuiWindow* w = ImGui::GetCurrentWindow(); w;
+                 w = (w->Flags & ImGuiWindowFlags_ChildWindow) != 0 ? w->ParentWindow : nullptr)
+                if ((w->Flags & ImGuiWindowFlags_NoScrollWithMouse) == 0) {  // not the card, which grows to fit
+                    float want = s_takenAt;
+                    if (!held) {
+                        float const top = w->InnerRect.Min.y + 8.f;
+                        want = std::clamp(want, top, std::max(top, w->InnerRect.Max.y - tall - 8.f));
+                    }
+                    if (std::fabs(at - want) >= 1.f)
+                        ImGui::SetScrollY(w, w->Scroll.y + at - want);
+                    break;
+                }
+        }
+
         void pageSettings() {
             // The master switch (core/bot_switch.hpp), asked for by dihmaster500.
             kit::BeginCard(brandName(), "Done botting? Switch it off: it leaves the game until you switch it back on, "
@@ -3571,8 +3620,7 @@ namespace gucci::ui {
                     saveSettings();
                 }
             }
-            if (kit::SliderRow("Text size", nullptr, &look().textScale, 0.8f, Look::kMaxTextScale, "%.2fx"))
-                saveSettings();
+            textSizeRow();
             {
                 // In percent; saved as 0.4 to 1.
                 float percent = std::round(look().menuOpacity * 100.f);

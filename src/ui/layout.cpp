@@ -71,6 +71,14 @@ namespace gucci::ui::layout {
         // screen or the windows shown change, so nothing swings to and fro.
         int g_leave = 0;
         int g_tall = 0;             // windows taller than their column, this frame
+        // GucciBot (2026-12-22): Text size's slider is held (Look::
+        // settledTextScale). Every window's height follows the text then, so
+        // the tiling could move the Look card, slider and all, from under the
+        // pointer, which changed the value it was held at. Nothing is tiled
+        // again until it's let go, and its window stays open after.
+        bool g_textHeld = false;
+        std::string g_textKey;      // the window it's held in
+        int g_textFrame = -1;       // ... last, in this frame
         ImGuiWindow* g_seekWin = nullptr;  // a search result's window, drawn this frame
 
         std::string const kSaveKey = "ui_windows";
@@ -232,11 +240,18 @@ namespace gucci::ui::layout {
                 g_dirty = true;
             }
             bool fold = false;
-            if (!r.placed && !moving) {
+            if (!r.placed && !moving && g_textHeld && win && r.drawnFrame == ImGui::GetFrameCount() - 1) {
+                fold = r.folded;
+                if (fold)
+                    ++g_folds;
+                ImGui::SetNextWindowPos(win->Pos, ImGuiCond_Always);
+                maxH = std::max(120.f, io.DisplaySize.y - kMargin - win->Pos.y);
+            } else if (!r.placed && !moving) {
                 ImVec2 const at = tile(wanted(win, r.collapsed), maxH, fold);
-                // Sought while folded: opened where its column starts, and
-                // it stays there.
-                if (fold && seek) {
+                bool const keep = key == g_textKey && ImGui::GetFrameCount() - g_textFrame < 60;
+                // Sought while folded, or Text size was just changed in it:
+                // opened where its column starts, and it stays there.
+                if (fold && (seek || keep)) {
                     fold = false;
                     r.placed = true;
                     r.pos = ImVec2(at.x, g_top);
@@ -277,6 +292,10 @@ namespace gucci::ui::layout {
             ImGui::PopStyleVar();
 
             ImGuiWindow* now = ImGui::GetCurrentWindow();
+            if (ImGuiWindow const* active = GImGui->ActiveIdWindow; g_textHeld && active && active->RootWindow == now) {
+                g_textKey = key;
+                g_textFrame = ImGui::GetFrameCount();
+            }
             bool const movingNow = movingIs(now);
             if (movingNow && !r.moving)
                 r.dragFrom = now->Pos;
@@ -414,6 +433,7 @@ namespace gucci::ui::layout {
         g_foldsLast = g_folds;
         g_folds = 0;
         g_seekWin = nullptr;
+        g_textHeld = look().textScale != look().settledTextScale();
     }
 
     void frameEnd() {
