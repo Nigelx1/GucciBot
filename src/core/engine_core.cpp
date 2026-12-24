@@ -176,7 +176,7 @@ namespace gucci {
     // leaked. The "Back Step Count" setting was read by nothing. This is
     // Silicate's PracticeFix::saveState: the store alone, deduped per frame,
     // capped at m_maxBackstepFrames (0 = store nothing), oldest out first.
-    void GucciPracticeFix::saveBackstepFrame(CheckpointObject* cp, uint64_t frameOffset) {
+    void GucciPracticeFix::saveBackstepFrame(CheckpointObject* cp, uint64_t frameOffset, bool inUpdate) {
         if (!cp)
             return;
         if (!PlayLayer::get()) {
@@ -197,6 +197,21 @@ namespace gucci {
 
         StoredFrame sf;
         sf.state = this->createCheckpoint(cp, frameOffset);
+        // GucciBot (2026-12-22): inside GD's update a player is where its node
+        // is. m_position, which a step back puts it back from, still says where
+        // the update began: GD copies the node over after the update's last
+        // tick (2.2081, 0x238dbe). With Lock delta off an update holds several
+        // ticks, and a step back to one of the later ones left the player that
+        // many ticks behind the level. A locked player's isn't copied at all.
+        if (inUpdate) {
+            auto const whereItIs = [](SavedPlayerCheckpoint& p) {
+                if (!p.m_isLocked)
+                    p.m_position = p.m_ccPosition;
+            };
+            whereItIs(sf.state.m_player1);
+            if (sf.state.m_gameState.m_isDualMode)
+                whereItIs(sf.state.m_player2);
+        }
         sf.frame = frameOffset;
         sf.owned = true;
         m_storedFrames.push_back(sf);

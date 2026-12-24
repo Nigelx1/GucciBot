@@ -215,7 +215,8 @@ namespace gucci {
         // one entry per frame, at most m_maxBackstepFrames, oldest evicted.
         // (saveState above also files a practice checkpoint; Pathfinder relies
         // on that, so it stays as it is.)
-        void saveBackstepFrame(CheckpointObject* cp, uint64_t frameOffset);
+        // inUpdate: taken from inside GD's update, where m_position can be old.
+        void saveBackstepFrame(CheckpointObject* cp, uint64_t frameOffset, bool inUpdate);
         // Empties the store, releasing the entries saveBackstepFrame owns.
         void clearStoredFrames();
         // Both ported from Silicate 2026-09-20 during the analyzer port.

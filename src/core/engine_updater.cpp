@@ -781,7 +781,7 @@ static void restorePhysDtMidhook(SafetyHookContext& ctx) {
 // Before each tick's physics: the back-step store. On Windows a midhook at the
 // top of GD's step calls it (earlyUpdate; stepStart on GD 2.2091); elsewhere
 // keepStepBackState below, right before GD's update.
-static void tickStartWork() {
+static void tickStartWork(bool inUpdate = true) {
     auto* gb = GucciEngine::get();
     if (!gb->enabled)
         return;
@@ -812,7 +812,7 @@ static void tickStartWork() {
         // ticks (storeCheckpoint), which restores exactly. It was labelled
         // getFrame() + 1, so every restored frame came back with the counter
         // a tick ahead of the player.
-        gb->practiceFix.saveBackstepFrame(cp, upd.getFrame());
+        gb->practiceFix.saveBackstepFrame(cp, upd.getFrame(), inUpdate);
     }
 }
 #if GB_NATIVE_ENGINE || GB_GD2091_SITES // Windows midhooks and raw addresses (core/platform.hpp)
@@ -866,7 +866,7 @@ void GucciUpdater::keepStepBackState() {
     auto& pf = GucciEngine::get()->practiceFix;
     if (!pf.m_storedFrames.empty() && pf.m_storedFrames.back().owned && pf.m_storedFrames.back().frame == getFrame())
         pf.dropLastStoredFrame();
-    tickStartWork();
+    tickStartWork(false);
 }
 
 // This tick's state is there already.
