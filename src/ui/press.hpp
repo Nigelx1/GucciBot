@@ -54,6 +54,13 @@ namespace gucci::ui::press {
     // ---- the shell (ui/shell.cpp's frame(), once a frame)
     void step();
 
+    // GucciBot (2026-12-22): a mouse of the test's own on the menu, for what a
+    // press can't do in a hidden game: a slider dragged, a list opened, a tip
+    // hovered (gucci_menu's `mouse`). At x, y with these buttons held, from the
+    // next ImGui frame until it's moved again or taken away.
+    void mouse(float x, float y, bool left, bool right, float wheel);
+    void mouseAway();
+
     // ---- ui/probe.cpp's hooks
     namespace detail {
         extern bool g_hooking;

@@ -11,6 +11,8 @@
 //   - reads never refuse, because the whole point is being able to look at a
 //     run that has gone wrong while it is still wrong.
 
+#include "ui/press.hpp"  // imgui_internal.h, before GucciBot's header (its `log`)
+
 #include "core/platform.hpp"
 #include "core/geode_compat.hpp" // gucci::pathToString
 #include "mcp_server.hpp"
@@ -47,6 +49,7 @@
 #include "ui/ui.hpp"
 
 #include <Geode/Geode.hpp>
+#include <imgui-cocos.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1099,7 +1102,10 @@ namespace gucci::mcp {
             "and a pulsing accent still, so shots compare); `move` {x, y} puts the menu "
             "window's top-left corner there at its next draw, as a drag that ended there "
             "(the Pages layout, not on a phone; gucci_ui's windows give its rect a frame "
-            "later). Returns open, page, pages (the sidebar's, in "
+            "later). Test launches only: `remake` makes the menu's ImGui and its fonts again at "
+            "the next frame, as switching GD's full screen does, `textures` has GD load its "
+            "textures again, as a new texture quality does, and `mouse` is a mouse of the test's own on the "
+            "menu (a hidden game gets no real one). Returns open, page, pages (the sidebar's, in "
             "order), theme {id, name, custom}, themes (every name), effects, test "
             "{theme, effects}, compact (with Compact mode on, its small window "
             "shows instead of the pages) and compact_tab, the tab that window is on.",
@@ -1107,7 +1113,12 @@ namespace gucci::mcp {
                       {"page", "string", "a page's title as the sidebar shows it"},
                       {"theme", "string", "a theme's name, built-in or custom; \"\" puts the user's own back"},
                       {"effects", "boolean", "the Animations switch, for this test only"},
-                      {"move", "object", "{x, y}: the menu window's top-left corner, in the game window's pixels"}}),
+                      {"move", "object", "{x, y}: the menu window's top-left corner, in the game window's pixels"},
+                      {"remake", "boolean", "ImGui made again, as switching full screen does (the menu forgets its place)"},
+                      {"textures", "boolean", "GD's own textures loaded again (it ends on the main menu)"},
+                      {"mouse", "object",
+                       "{x, y, down, right, wheel}: a mouse at that place in the game window's pixels, with its left "
+                       "(down) or right button held, until it's moved again; {} takes it away"}}),
             [](matjson::Value const& a) {
                 auto list = [](std::vector<std::string> const& names) {
                     std::string out;
@@ -1116,9 +1127,16 @@ namespace gucci::mcp {
                     return out;
                 };
                 // Every argument's type first, so a wrong one changes nothing.
-                for (char const* key : {"open", "effects"})
+                for (char const* key : {"open", "effects", "remake", "textures"})
                     if (a.contains(key) && !a[key].isBool())
                         throw ToolError(std::string(key) + " is true or false");
+                // GucciBot (2026-12-22): what the game can do to the menu's
+                // fonts under it, for the tests of Text size.
+                bool const remake = argBool(a, "remake", false), textures = argBool(a, "textures", false);
+                if ((remake || textures || a.contains("mouse")) && !gucci::safemode::testLaunch())
+                    throw ToolError("remake, textures and mouse: test launches only (tools/assist.py launch)");
+                if (a.contains("mouse") && !a["mouse"].isObject())
+                    throw ToolError("mouse is {x, y, down, right, wheel}, or {} for none");
                 for (char const* key : {"page", "theme"})
                     if (a.contains(key) && !a[key].isString())
                         throw ToolError(std::string(key) + " is a name (a string)");
@@ -1165,6 +1183,21 @@ namespace gucci::mcp {
                     ui::setPageByTitle(argStr(a, "page"));
                 if (a.contains("open"))
                     ui::setOpen(argBool(a, "open", true));
+                if (remake)
+                    ImGuiCocos::get().reload();
+                if (textures)
+                    GameManager::get()->reloadAll(false, false, true);
+                if (a.contains("mouse")) {
+                    auto const& m = a["mouse"];
+                    if (m.contains("x") && m.contains("y"))
+                        ui::press::mouse(static_cast<float>(m["x"].asDouble().unwrapOr(0.0)),
+                                         static_cast<float>(m["y"].asDouble().unwrapOr(0.0)),
+                                         argBool(m, "down", false), argBool(m, "right", false),
+                                         m.contains("wheel") ? static_cast<float>(m["wheel"].asDouble().unwrapOr(0.0))
+                                                             : 0.f);
+                    else
+                        ui::press::mouseAway();
+                }
 
                 auto const s = ui::menuState();
                 auto out = obj();
