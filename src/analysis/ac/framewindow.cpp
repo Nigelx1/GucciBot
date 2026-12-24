@@ -618,7 +618,9 @@ FrameWindowAnalyzer::StepResult FrameWindowAnalyzer::stepToward(PlayLayer* pl,
             cocos2d::CCScheduler::get()->update(updater.getPhysicsDt() * batch);
             updater.m_analysisBatch = 0;
         } else {
-            cocos2d::CCScheduler::get()->update(updater.getPhysicsDt());
+            // GucciBot (2026-12-22): the next tick's own length: a TPS change
+            // in the macro can make it longer than the one before.
+            cocos2d::CCScheduler::get()->update(updater.nextTickDt());
         }
         m_stepNanos += std::chrono::duration_cast<std::chrono::nanoseconds>(
                            Clock::now() - stepStart)
@@ -10795,7 +10797,7 @@ void FrameWindowAnalyzer::stepTrip(PlayLayer* pl) {
         }
 
         updater.stepOnce();
-        cocos2d::CCScheduler::get()->update(updater.getPhysicsDt());
+        cocos2d::CCScheduler::get()->update(updater.nextTickDt());
 
         if (m_trip.died || pl->m_playerDied) {
             this->endTrip(

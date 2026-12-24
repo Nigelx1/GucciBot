@@ -1,5 +1,5 @@
 @echo off
-REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, the holds a pause ends, Compact Mode's tab hotkeys, macro names in any language, the GD 2.209 safety block's words, and the Frame Editor's rules.
+REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, the ticks around a macro's TPS change, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, the holds a pause ends, Compact Mode's tab hotkeys, macro names in any language, the GD 2.209 safety block's words, and the Frame Editor's rules.
 
 setlocal
 REM Always this folder's own files. Started from another folder, this used to compile and test that
@@ -44,6 +44,13 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_drawntime_tests.cpp /Fe:build\run_drawntime_tests.exe /Fo:build\ || exit /b 1
 
 build\run_drawntime_tests.exe || exit /b 1
+
+REM A macro's TPS change and the ticks of a drawn frame (src/core/tick_plan.hpp): which change comes next, every tick
+REM counted at its own length, and no time lost or run twice over frames of any length.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_tickplan_tests.cpp /Fe:build\run_tickplan_tests.exe /Fo:build\ || exit /b 1
+
+build\run_tickplan_tests.exe || exit /b 1
 
 REM Other bots' formats (src/tools/macro_convert): every writer round-trips. zlib comes from the
 REM mod's own build, so build the mod once first.

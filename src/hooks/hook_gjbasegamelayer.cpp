@@ -651,9 +651,12 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             return;
         }
         if (action.m_type == gb::ActionType::TPS) {
+            // GucciBot (2026-12-22): already in: a tick's rate is taken before
+            // GD gets its length (GucciUpdater::takeTpsChange). Set here it
+            // came one tick late, and ending the frame's ticks with it lost
+            // their time. Here it only counts at a reset, which hands over the
+            // first tick's actions before any update.
             upd.setTps(action.m_tps);
-            upd.estimatedStepCount = 0;
-            upd.totalStepCount = 0;
             return;
         }
 

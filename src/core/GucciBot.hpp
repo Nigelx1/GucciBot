@@ -9,6 +9,7 @@
 #include "core/drawn_time.hpp"
 #include "core/platform.hpp"
 #include "core/portable_tps.hpp"
+#include "core/tick_plan.hpp"
 #include <filesystem>
 #include <limits>
 #include <functional>
@@ -448,6 +449,9 @@ namespace gucci {
         // `frame`, and that's played between two ticks, where it was recorded
         // (playOwnRestart, hook_gjbasegamelayer.cpp): under the start rules.
         [[nodiscard]] bool ownRestartAt(uint32_t frame) const;
+        // GucciBot (2026-12-22): the i-th action playback still has to hand
+        // over, in the order it goes by, or nullptr past the last.
+        [[nodiscard]] gb::Action const* upcoming(size_t i) const;
 
         // GucciBot (2026-11-10): the index of the action getNextInput handed out
         // last (Ship Steering's gate). Read only.
@@ -458,6 +462,12 @@ namespace gucci {
                            : static_cast<size_t>(-1);
             return m_inputIndex > 0 ? m_inputIndex - 1 : static_cast<size_t>(-1);
         }
+
+        // GucciBot (2026-12-22): the first TPS change the macro has on the
+        // ticks `from` to `last` (the frames their clicks are stored at), from
+        // the action at the index on; `next` is the next tick to run
+        // (tickplan::firstChange).
+        [[nodiscard]] std::optional<tickplan::Change> tpsChangeIn(uint32_t next, uint32_t from, uint32_t last) const;
 
         void advanceInputIndex() {
             if (this->dispatchByOrder()) {
@@ -835,7 +845,30 @@ namespace gucci {
 
         bool useFastLockDelta() const;
 
-        void calculateSteps(float dt, float targetDt);
+        // GucciBot (2026-12-22): a TPS change in a macro belongs to one tick,
+        // the one whose clicks are stored at its frame, and that tick is the
+        // first at the new rate: a recording writes it so (recordTpsChange).
+        // Playback hands the macro's actions over inside a tick, after GD was
+        // given that tick's length, so a change taken there came one tick
+        // late. It's taken here now, right before the tick it belongs to.
+        //
+        // The frame the next tick's actions are stored at.
+        uint32_t nextTickFrame() const;
+        // The first change on the ticks `from` to `last` while a macro plays.
+        std::optional<tickplan::Change> tpsChangeIn(uint32_t from, uint32_t last) const;
+        // Right before a tick runs: puts in the rate the macro changes to on
+        // it. True when it had one.
+        bool takeTpsChange();
+        // How long the next tick will be, with a change on it counted.
+        double nextTickDt() const;
+        // Of the next `atMost` ticks, how many run at the next one's rate.
+        uint32_t ticksAtOneRate(uint32_t atMost) const;
+
+        // Counts the ticks this drawn frame runs. `goOn`: past a TPS change in
+        // the macro too, for a caller that takes each change right before its
+        // tick (takeTpsChange); without it the ticks end before the next
+        // change. `ran`: how many of the frame's ticks have run already.
+        void calculateSteps(float dt, float targetDt, bool goOn = false, int ran = 0);
         void breakLoop();
         void runUpdates(std::function<void(float)> update, float realDt, bool frozen);
         void runFrozenTick();
