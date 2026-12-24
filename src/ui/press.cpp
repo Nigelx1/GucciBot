@@ -51,7 +51,63 @@ namespace gucci::ui::press {
             ImGui::GetIO().AddKeyEvent(k, down);
         }
 
+        struct Mouse {
+            bool on = false;
+            bool leaving = false;
+            ImVec2 at{0.f, 0.f};
+            bool want[2] = {false, false};  // left, right
+            bool sent[2] = {false, false};
+            float wheel = 0.f;
+        };
+        Mouse g_mouse;
+
+        // As an ImGui frame starts: after imgui-cocos has given it the real
+        // mouse's place, so this one is where the frame's mouse ends up.
+        void mouseFrame(ImGuiContext* ctx, ImGuiContextHook*) {
+            Mouse& m = g_mouse;
+            if (!m.on)
+                return;
+            ImGuiIO& io = ctx->IO;
+            io.AddMousePosEvent(m.at.x, m.at.y);
+            for (int i = 0; i < 2; ++i) {
+                if (m.sent[i] != m.want[i])
+                    io.AddMouseButtonEvent(i, m.want[i]);
+                m.sent[i] = m.want[i];
+            }
+            if (m.wheel != 0.f)
+                io.AddMouseWheelEvent(0.f, m.wheel);
+            m.wheel = 0.f;
+            if (m.leaving)
+                m = Mouse{};
+        }
+
     } // namespace
+
+    void mouse(float x, float y, bool left, bool right, float wheel) {
+        if (!GImGui)
+            return;
+        // Made again (full screen switched), ImGui has lost its hooks.
+        bool hooked = false;
+        for (auto const& h : GImGui->Hooks)
+            hooked |= h.Callback == mouseFrame;
+        if (!hooked) {
+            ImGuiContextHook hook;
+            hook.Type = ImGuiContextHookType_NewFramePre;
+            hook.Callback = mouseFrame;
+            ImGui::AddContextHook(GImGui, &hook);
+        }
+        g_mouse.on = true;
+        g_mouse.leaving = false;
+        g_mouse.at = ImVec2(x, y);
+        g_mouse.want[0] = left;
+        g_mouse.want[1] = right;
+        g_mouse.wheel += wheel;
+    }
+
+    void mouseAway() {
+        g_mouse.want[0] = g_mouse.want[1] = false;
+        g_mouse.leaving = true;
+    }
 
     bool start(Request const& r) {
         if (busy() || !GImGui || r.id == 0)
