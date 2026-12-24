@@ -54,6 +54,7 @@ namespace gucci::safereport {
     // One guard: is it in the game, and does it have what it works through?
     enum class GuardIs {
         In,
+        InForNow,       // it has another way until its byte check is known
         Waiting,        // for a byte check or an address nobody has read yet
         CheckFailed,    // its byte check failed, so it stays off
         Missing,        // a hook of it isn't in
@@ -140,6 +141,8 @@ namespace gucci::safereport {
         switch (g.is) {
             case GuardIs::In:
                 return {g.name + ": in", Mark::Good};
+            case GuardIs::InForNow:
+                return {g.name + ": in, another way until GD's file is read", Mark::Good};
             case GuardIs::Waiting:
                 return {g.name + ": waiting for GD's file", Mark::Wait};
             case GuardIs::CheckFailed:
@@ -161,7 +164,7 @@ namespace gucci::safereport {
             ++(c.state == State::Passed ? passed : c.state == State::Failed ? failed : unknown);
         int in = 0, out = 0, waiting = 0;
         for (auto const& g : f.guards) {
-            in += g.is == GuardIs::In;
+            in += g.is == GuardIs::In || g.is == GuardIs::InForNow;
             out += g.is == GuardIs::Missing || g.is == GuardIs::CheckFailed;
             waiting += g.is == GuardIs::Waiting;
         }
@@ -180,15 +183,16 @@ namespace gucci::safereport {
             r.why = failed ? "GD's code isn't what GucciBot expects, so some of its guards are off. Every run counts as "
                              "a cheat."
                            : "Not every guard is in the game. Don't trust safe mode here until this is fixed.";
-        } else if (unknown || waiting) {
-            r.verdict = "Waiting for GD's file";
-            r.mark = Mark::Wait;
-            r.why = "Nobody has read this GD's file yet, so GucciBot leaves alone what it can't check. Until then every "
-                    "run here counts as a cheat, and safe mode can't keep all of it out of GD's records.";
         } else if (moved) {
             r.verdict = "GD's records moved";
             r.mark = Mark::Bad;
             r.why = "A run that shouldn't count changed what GD keeps about this level.";
+        } else if (unknown || waiting) {
+            r.verdict = "Waiting for GD's file";
+            r.mark = Mark::Wait;
+            r.why = "Safe mode works here, with two differences from Windows until this GD's file has been read. Once the "
+                    "bot or a cheat was on in a platformer level, your checkpoints there aren't saved for that visit. "
+                    "And your deaths aren't sent to GD's servers.";
         } else {
             r.verdict = "Everything is in";
             r.mark = Mark::Good;

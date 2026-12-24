@@ -94,9 +94,10 @@ namespace {
     //
     // GucciBot (2026-12-22): a check can also be "not known yet": the numbers
     // for it haven't been read from that platform's GD file, so there is
-    // nothing to look for (core/gd_safety_sites.hpp). That is worth as much as
-    // a failed one: what needs it stays off, and every run counts as a cheat
-    // (gdOwnCheat below).
+    // nothing to look for (core/gd_safety_sites.hpp). What needs it stays off,
+    // as with a failed one, and the guards below do their work another way. A
+    // failed one says more: GD's code isn't what GucciBot knows, so every run
+    // counts as a cheat (gdOwnCheat below).
     struct Check {
         enum State { NotKnown, Failed, Passed } state = NotKnown;
 
@@ -160,8 +161,7 @@ namespace {
         Check saveCheckpoint;    // PlayLayer +0x39f0, the platformer save's checkpoint
         Check practiceAttempts;  // GJGameLevel +0x6ac
 
-        // Every one of them. If one isn't passed, GucciBot can't keep all of
-        // GD's records clean, or can't see what GD itself has on.
+        // Every one of them.
         Check every() const {
             return worst({flags, speed, ignoreOff, saveCheckpoint, practiceAttempts});
         }
@@ -185,10 +185,11 @@ namespace {
                       "checkpoint {}, practice attempts {}",
                       text(c.flags), text(c.speed), text(c.ignoreOff), text(c.saveCheckpoint),
                       text(c.practiceAttempts));
-            if (!c.every())
-                log::warn("[safety 2.2091] {}: every run counts as a cheat",
-                          c.every().state == Check::Failed ? "a byte check failed"
-                                                           : "GD's file for this platform hasn't been read yet");
+            if (c.every().state == Check::Failed)
+                log::warn("[safety 2.2091] a byte check failed: every run counts as a cheat");
+            else if (!c.every())
+                log::info("[safety 2.2091] GD's file for this platform hasn't been read yet: a run with the bot or a "
+                          "cheat on is kept from counting without it");
             return c;
         }();
         return c;
@@ -275,6 +276,7 @@ namespace {
     // What each guard did this launch (safety2209_probe).
     struct Counts {
         int deathsShielded = 0;
+        int deathsTooEarly = 0;  // of those, the ones BeforeGdRecords kept out
         int playtimeShielded = 0;
         int deathWritesBlocked = 0;
         int uploadCalls = 0;
@@ -352,11 +354,14 @@ namespace {
 namespace gucci::safemode {
 
     NoProgress::NoProgress(PlayLayer* pl, bool on, bool testMode) {
-        if (!on || !pl || !checks().flags || (g_testNoFlag && testLaunch()))
+        if (!on || !pl || (g_testNoFlag && testLaunch()))
             return;
         m_pl = pl;
-        m_wasSpeed = field<bool>(pl, v2091::kPlSpeedChanged);
-        field<bool>(pl, v2091::kPlSpeedChanged) = true;
+        if (checks().flags) {
+            m_raisedSpeed = true;
+            m_wasSpeed = field<bool>(pl, v2091::kPlSpeedChanged);
+            field<bool>(pl, v2091::kPlSpeedChanged) = true;
+        }
         if (testMode) {
             m_raisedTest = true;
             m_wasTest = pl->m_isTestMode;
@@ -365,9 +370,8 @@ namespace gucci::safemode {
     }
 
     NoProgress::~NoProgress() {
-        if (!m_pl)
-            return;
-        field<bool>(m_pl, v2091::kPlSpeedChanged) = m_wasSpeed;
+        if (m_raisedSpeed)
+            field<bool>(m_pl, v2091::kPlSpeedChanged) = m_wasSpeed;
         if (m_raisedTest)
             m_pl->m_isTestMode = m_wasTest;
     }
@@ -379,8 +383,16 @@ namespace gucci::safemode {
 
     bool gdIgnoreDamageOn() {
         auto* pl = PlayLayer::get();
-        if (!pl || !checks().ignoreOff)
+        if (!pl)
             return false;
+        // Without the fields' byte check, GD's setting says it (GucciBot,
+        // 2026-12-22). GD has Ignore Damage only in levels from the editor (its
+        // keybind and its pause button both ask for the level's type first,
+        // UILayer::handleAction 0x671c87 and PauseLayer::customSetup 0x4d7899),
+        // and there it keeps the setting and the level's switch the same.
+        if (!checks().ignoreOff)
+            return pl->m_level && pl->m_level->m_levelType == GJLevelType::Editor &&
+                   GameManager::get()->getGameVariable(kIgnoreDamageVar);
         // On right now: the layer's switch or a player's own flag (what GD's
         // keybind and pause button turn on and off), not the attempt's "used
         // Ignore Damage" mark, which stays until the next attempt.
@@ -391,8 +403,15 @@ namespace gucci::safemode {
 
     void gdIgnoreDamageOff() {
         auto* pl = PlayLayer::get();
-        if (!pl || !checks().ignoreOff)
+        if (!pl)
             return;
+        if (!checks().ignoreOff) {
+            // GD's own keybind does all of what's below. It toggles, so only
+            // while it's on (GucciBot, 2026-12-22).
+            if (gdIgnoreDamageOn() && pl->m_uiLayer)
+                pl->m_uiLayer->UILayer::handleAction(static_cast<int>(GJActionID::ToggleIgnoreDamage), true, 0.0);
+            return;
+        }
         // As GD's own keybind and pause button turn it off (UILayer::handleAction
         // 0x671ce7, PauseLayer::onSideButtonPressed 0x4d99d8): the layer's
         // switch and both players' flag, then the label. The attempt's "used
@@ -413,18 +432,30 @@ namespace gucci::safemode {
         auto* pl = PlayLayer::get();
         if (!pl)
             return false;
-        // A guard that is off for want of its byte check (failed, or not known
-        // yet) can't keep a run out of GD's records, or GucciBot can't see
-        // what GD has on: no run counts as clean then (GucciBot, 2026-12-22).
-        if (!checks().every())
+        // A byte check that failed: GD isn't the one GucciBot knows, and a guard
+        // that should be on is off. No run counts as clean (GucciBot,
+        // 2026-12-22).
+        if (checks().every().state == Check::Failed)
             return true;
-        // GD's Ignore Damage (Nigel, 2026-11-16: a cheat, like noclip).
-        if (checks().flags && field<bool>(pl, v2091::kPlIgnoreDamageUsed))
+        // One that isn't known yet is no reason to hold a run with nothing of
+        // GucciBot's on (Nigel, 2026-12-22: safe mode on macOS and Android acts
+        // on the attempts that used something, as on Windows). An attempt that
+        // did is kept from counting without that check: the completion, the best
+        // and the stats in safemode.cpp, the rest further down in this file.
+        //
+        // GD's Ignore Damage (Nigel, 2026-11-16: a cheat, like noclip). GD
+        // itself keeps such an attempt from counting (+0x39f9), on every
+        // platform.
+        if (checks().flags ? field<bool>(pl, v2091::kPlIgnoreDamageUsed) : gdIgnoreDamageOn())
             return true;
         // GD's own speed (Nigel, 2026-11-16: any speed but 1x is a cheat).
         // While GucciBot is in charge it's held at 1x (applyTimeWarp, below)
         // and the slider moves GucciBot's speed, which safe mode reads
-        // already; this catches the frames before it's put back.
+        // already; this catches the frames before it's put back. Without its
+        // byte check it isn't read, and it can't be anything but 1x: a level
+        // starts at 1x, and only GD's slider and its two speed keys change it
+        // (every write to +0x3560 in GD's Windows code), which move GucciBot's
+        // speed instead. GucciBot is only switched on or off with no level open.
         if (checks().speed && std::abs(field<float>(pl, v2091::kGblSpeed) - 1.f) > 1e-6f)
             return true;
         return false;
@@ -440,12 +471,12 @@ namespace gucci::safemode {
             "checks flags={} speed={} ignoreOff={} saveCheckpoint={}; deathsShielded={} playtimeShielded={} "
             "deathWritesBlocked={} uploadCalls={} uploadsBlocked={} uploadsPassed={} scoresBlocked={} "
             "achievementsBlocked={} platformerSavesBlocked={} platformerSavesPassed={} platformerLoadsRefused={} "
-            "journalBlocked={} journalPassed={} speedPinned={}",
+            "journalBlocked={} journalPassed={} speedPinned={} deathsTooEarly={}",
             text(checks().flags), text(checks().speed), text(checks().ignoreOff), text(checks().saveCheckpoint),
             c.deathsShielded,
             c.playtimeShielded, c.deathWritesBlocked, c.uploadCalls, c.uploadsBlocked, c.uploadsPassed,
             c.scoresBlocked, c.achievementsBlocked, c.platformerSavesBlocked, c.platformerSavesPassed,
-            c.platformerLoadsRefused, c.journalBlocked, c.journalPassed, c.speedPinned);
+            c.platformerLoadsRefused, c.journalBlocked, c.journalPassed, c.speedPinned, c.deathsTooEarly);
     }
 
 }  // namespace gucci::safemode
@@ -471,6 +502,48 @@ namespace {
         ++g_counts.deathWritesBlocked;
         return true;
     }
+
+    // A shielded death where the no-progress flags' check isn't passed (macOS
+    // and Android before their GD files are read; GucciBot, 2026-12-22). GD
+    // records a death only from the 30th count of the level's steps on
+    // (destroyPlayer, 0x5128ef and 0x512ab9), so while this is alive that count
+    // reads 29 and GD leaves the death out itself: the start position history
+    // too, which it writes with no function to hook (0x51293e), and on the Mac
+    // the two writers that can't be hooked before its file is read.
+    //
+    // It needs no byte check, because it checks the place itself, before every
+    // use. GD's processCommands (0x342870) puts the count a step started at
+    // into m_stepCommandIndex, right beside it, then adds 2 to the count, or 1
+    // for half a step. Two numbers that don't stand like that aren't GD's
+    // count, and are left alone.
+    class BeforeGdRecords {
+    public:
+        BeforeGdRecords(PlayLayer* pl, bool on) {
+            if (!on)
+                return;
+            auto& count = pl->m_gameState.m_commandIndex;
+            auto const now = static_cast<int64_t>(count);
+            auto const step = now - static_cast<int64_t>(pl->m_gameState.m_stepCommandIndex);
+            if (now <= kEarly || (step != 1 && step != 2))
+                return;
+            m_count = &count;
+            m_was = count;
+            count = kEarly;
+            ++g_counts.deathsTooEarly;
+        }
+        ~BeforeGdRecords() {
+            // Unless a respawn inside the call has set its own.
+            if (m_count && *m_count == kEarly)
+                *m_count = m_was;
+        }
+        BeforeGdRecords(BeforeGdRecords const&) = delete;
+        BeforeGdRecords& operator=(BeforeGdRecords const&) = delete;
+
+    private:
+        static constexpr unsigned kEarly = 29;
+        unsigned* m_count = nullptr;
+        unsigned m_was = 0;
+    };
 }  // namespace
 
 class $modify(GB2209SafeDeath, PlayLayer) {
@@ -490,6 +563,7 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         else
             g_visit.counted = true;
         safemode::NoProgress guard(this, shield);
+        BeforeGdRecords early(this, shield && !checks().flags);
         PlayLayer::destroyPlayer(player, object);
     }
 
@@ -528,12 +602,16 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         bool const shield = safemode::runShielded();
         if (!shield)
             g_visit.counted = true;
-        if (!shield || !checks().practiceAttempts || !m_level)
+        if (!shield || !m_level)
             return PlayLayer::resetLevel();
         auto& practice = field<int>(m_level, v2091::kLevelPracticeAttempts);
         int const was = practice;
         PlayLayer::resetLevel();
-        practice = was;
+        // Without its byte check, only what GD's reset has just counted up by
+        // one is put back: that is the attempt count then, not some other
+        // number the bindings' place could hold (GucciBot, 2026-12-22).
+        if (checks().practiceAttempts || practice == was + 1)
+            practice = was;
     }
 
 #if !GB_DT_BY_ADDRESS
@@ -602,12 +680,11 @@ class $modify(GB2209SafeDeathLevel, GJGameLevel) {
 // hooked where core/gd_safety_sites.hpp says they are, once the Mac's GD file
 // has been read, and only if they start the way they should.
 //
-// What is lost without these two: only the second line of defense, once the
-// no-progress flags' check is known. Each has one caller, destroyPlayer's
-// death block, behind those flags (read from GD's Windows code), so a shielded
-// death doesn't reach them. Until that check is known, a shielded death on the
-// Mac still goes into the level's own deaths per percent and markers on that
-// Mac; the upload is held back for as long (holdUpload below).
+// What is lost without these two: only the second line of defense. Each has
+// one caller, destroyPlayer's death block, behind the no-progress flags (read
+// from GD's Windows code), so a shielded death doesn't reach them. Until those
+// flags' check is known, GD's count of the level's steps does the same
+// (BeforeGdRecords above).
 //
 // If the file has no such function (its code went into destroyPlayer), there
 // is nothing to hook, and the flags are what keeps it out.
@@ -639,7 +716,9 @@ $execute {
 // only from a signed-in account. What it sends was kept clean above; on top
 // of that, nothing is sent from a test launch, or while the Safe mode switch
 // is on (nothing counts then), or while the no-progress flags' check isn't
-// passed (GucciBot, 2026-12-22: a shielded death can get into the data then).
+// passed (GucciBot, 2026-12-22: nobody has seen yet that a shielded death stays
+// out of the data on such a platform, and what's sent can't be taken back. GD
+// keeps the data, as it does for a player who isn't signed in).
 namespace {
     bool holdUpload() {
         return safemode::forced() || GucciEngine::get()->protectedMode || !checks().flags ||
@@ -763,8 +842,8 @@ class $modify(GB2209SafeAchievements, AchievementManager) {
 // Leaving the level and coming back has no such gap: the held saves never
 // wrote them.
 //
-// If +0x39f0's byte check fails, the old rule: no save for the rest of the
-// visit once the bot or a cheat was on.
+// If +0x39f0's byte check fails or isn't known yet, the old rule: no save for
+// the rest of the visit once the bot or a cheat was on.
 //
 // A legit run saves as normal, with the Safe mode switch on too (Nigel,
 // 2026-11-17: "yes", legit platformer runs keep their progress; only bot or
@@ -848,8 +927,9 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
         bool const attempt = cheatedAttempt();
         if (saveHeld()) {
             ++g_counts.platformerSavesBlocked;
-            note(attempt || !checks().saveCheckpoint
-                     ? "no platformer save: the bot or a cheat was on in this attempt"
+            note(attempt ? "no platformer save: the bot or a cheat was on in this attempt"
+                 : !checks().saveCheckpoint
+                     ? "no platformer save: the bot or a cheat was on since the level was opened"
                      : "no platformer save: its checkpoint was reached with the bot or a cheat on");
             return;
         }
@@ -1080,6 +1160,12 @@ namespace {
         return needs ? GuardIs::In : needs.state == Check::Failed ? GuardIs::CheckFailed : GuardIs::Waiting;
     }
 
+    // ... and one that does its work another way while that check isn't known.
+    GuardIs guardEitherWay(std::initializer_list<std::string_view> hooks, Check needs) {
+        auto const is = guardIs(hooks, needs);
+        return is == GuardIs::Waiting ? GuardIs::InForNow : is;
+    }
+
 #if GB_DT_BY_ADDRESS
     // ... and one hooked by address.
     GuardIs guardAt(gucci::gdaddr::GuardedSite const& s) {
@@ -1108,7 +1194,7 @@ safereport::Report safemode::safetyReport() {
         {"Platformer save's checkpoint", stateOf(k.saveCheckpoint)},
     };
     f.guards = {
-        {"Deaths", guardIs({"PlayLayer::destroyPlayer"}, k.flags)},
+        {"Deaths", guardEitherWay({"PlayLayer::destroyPlayer"}, k.flags)},
         {"Deaths from a start position", guardIs({"GJGameLevel::dtBumpRun"})},
         {"Order of deaths", guardIs({"GJGameLevel::dtAppendOrder"})},
 #if GB_DT_BY_ADDRESS
@@ -1120,21 +1206,21 @@ safereport::Report safemode::safetyReport() {
 #endif
         {"Death-data upload", guardIs({"GameLevelManager::uploadDeathData"})},
         {"Playtime", guardIs({"PlayLayer::dtCommitPlaytime"})},
-        {"Practice attempts", guardIs({"PlayLayer::resetLevel"}, k.practiceAttempts)},
+        {"Practice attempts", guardEitherWay({"PlayLayer::resetLevel"}, k.practiceAttempts)},
         {"Leaderboard times", guardIs({"GJGameLevel::saveNewScore"})},
         {"Achievements", guardIs({"AchievementManager::reportAchievementWithID"})},
-        {"Platformer saves", guardIs({"PlayLayer::writePersistentSave", "PlayLayer::loadPersistentCheckpoint",
-                                      "PlayLayer::postUpdate", "PlayLayer::resetLevel"},
-                                     k.saveCheckpoint)},
+        {"Platformer saves", guardEitherWay({"PlayLayer::writePersistentSave", "PlayLayer::loadPersistentCheckpoint",
+                                             "PlayLayer::postUpdate", "PlayLayer::resetLevel"},
+                                            k.saveCheckpoint)},
         {"Platformer save journal", guardIs({"GameLevelManager::writePlatformerSaveJournal"})},
-        {"GD's speed held at 1x", guardIs({"GJBaseGameLayer::applyTimeWarp"}, k.speed)},
+        {"GD's speed held at 1x", guardEitherWay({"GJBaseGameLayer::applyTimeWarp"}, k.speed)},
         {"GD's speed slider", guardIs({"TimeSpeedControl::init", "TimeSpeedControl::timeSliderChanged"})},
 #if GB_GD2091_SITES
         {"GD's speed keys", midhookLive(v2091::kSpeedKeybind.name) ? GuardIs::In : GuardIs::Missing},
 #else
         {"GD's speed keys", guardIs({"UILayer::handleAction"})},
 #endif
-        {"GD's Ignore Damage", guardIs({}, k.ignoreOff)},
+        {"GD's Ignore Damage", guardEitherWay({}, k.ignoreOff)},
     };
     f.counts = {
         {"Deaths shielded", c.deathsShielded},
