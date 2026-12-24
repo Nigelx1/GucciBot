@@ -513,6 +513,13 @@ namespace gucci {
         return std::nullopt;
     }
 
+    gb::Action const* GucciReplaySystem::upcoming(size_t i) const {
+        auto const& acts = m_actionAtom.m_actions;
+        bool const byOrder = this->dispatchByOrder();
+        size_t const k = (byOrder ? m_dispatchCursor : m_inputIndex) + i;
+        return k < acts.size() ? &acts[byOrder ? m_dispatchOrder[k] : k] : nullptr;
+    }
+
     // Inputs on the same frame before the restart don't matter: the reset
     // throws them away. (Calculate's 2-player order keeps to the tick.)
     bool GucciReplaySystem::ownRestartAt(uint32_t frame) const {
@@ -523,6 +530,10 @@ namespace gucci {
             if (acts[i].m_type == gb::ActionType::Restart || acts[i].m_type == gb::ActionType::RestartFull)
                 return true;
         return false;
+    }
+
+    std::optional<tickplan::Change> GucciReplaySystem::tpsChangeIn(uint32_t next, uint32_t from, uint32_t last) const {
+        return tickplan::firstChange(next, from, last, [this](size_t i) { return this->upcoming(i); });
     }
 
     // GucciBot (2026-10-23): Calculate's 2-player fixes; see m_dispatchOrder.

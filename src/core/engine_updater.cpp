@@ -42,6 +42,7 @@
 #endif
 #include <fstream>
 #include <chrono>
+#include <climits>
 #include <cmath>
 
 using namespace geode::prelude;
@@ -144,6 +145,14 @@ uint32_t GucciUpdater::getRunningTick() const {
     return pl ? m_runningTick.number(pl->m_gameState.m_totalTime, getFrame()) : getFrame();
 }
 
+#if !GB_NATIVE_ENGINE
+// GucciBot (2026-12-22): on while runSlowLockDelta runs a drawn frame's ticks:
+// its updates stay one tick each, also when the macro goes back to 240 TPS on
+// the way. Performance took over there, and each of those updates ran the whole
+// frame's count.
+static bool s_oneTickEach = false;
+#endif
+
 bool GucciUpdater::useFastLockDelta() const {
     // Was "return false" -- a stub, not a decision. Restored from Silicate
     // 2026-09-21 while tracing why a slope launch never fires during the
@@ -163,7 +172,7 @@ bool GucciUpdater::useFastLockDelta() const {
 #else
         false;
 #endif
-    if (m_tps != 240.0 && !anyRate)
+    if ((m_tps != 240.0 || s_oneTickEach) && !anyRate)
         return false;
 #endif
     return m_lockDelta && m_lockDeltaMode == LockDeltaMode::Performance &&
@@ -209,7 +218,50 @@ void GucciUpdater::saveVisualUpdates(bool on) {
     Mod::get()->getSaveContainer()[kVisualUpdatesKey] = on;
 }
 
-void GucciUpdater::calculateSteps(float dt, float targetDt) {
+uint32_t GucciUpdater::nextTickFrame() const {
+    // A tick's actions are stored at the frame it ends on; only the Classic
+    // Pathfinder's runs keep them at the one it starts on (processQueuedButtons).
+    auto* gb = GucciEngine::get();
+    return this->getFrame() + (gb->fwAnalyzing && !gb->analyzerOwnsRun() ? 0 : 1);
+}
+
+std::optional<gucci::tickplan::Change> GucciUpdater::tpsChangeIn(uint32_t from, uint32_t last) const {
+    auto* gb = GucciEngine::get();
+    if (!gb->enabled || !gb->isPlaying())
+        return std::nullopt;
+    auto change = gb->replay.tpsChangeIn(this->nextTickFrame(), from, last);
+#if !GB_NATIVE_ENGINE
+    // A rate GD can't run here plays at 240 (setTps, which says so when the
+    // change is handed over), so its ticks are that long.
+    if (change && !portable_tps::runs(change->tps))
+        change->tps = portable_tps::kGdTps;
+#endif
+    return change;
+}
+
+bool GucciUpdater::takeTpsChange() {
+    uint32_t const next = this->nextTickFrame();
+    auto const change = this->tpsChangeIn(next, next);
+    if (change)
+        this->setTps(change->tps);
+    return change.has_value();
+}
+
+double GucciUpdater::nextTickDt() const {
+    uint32_t const next = this->nextTickFrame();
+    auto const change = this->tpsChangeIn(next, next);
+    return change ? 1.0 / change->tps : this->getPhysicsDt();
+}
+
+uint32_t GucciUpdater::ticksAtOneRate(uint32_t atMost) const {
+    uint32_t const next = this->nextTickFrame();
+    if (atMost < 2)
+        return atMost;
+    auto const change = this->tpsChangeIn(next + 1, next + atMost - 1);
+    return change ? change->tick - next : atMost;
+}
+
+void GucciUpdater::calculateSteps(float dt, float targetDt, bool goOn, int ran) {
     // Absense's pathfinder thinks, and puts earlier states back, while the
     // frame stands still (drawScene). cocos measures this frame's delta after
     // both, so that time is in `dt` -- but the level did not advance through
@@ -258,8 +310,11 @@ void GucciUpdater::calculateSteps(float dt, float targetDt) {
     // the UPR step limit was being applied during renders. Silicate exempts
     // rendering from it deliberately.
     bool rendering = SLRenderer::get()->isRecording();
-    if (!m_realTime && !rendering)
+    int mostSteps = INT_MAX;
+    if (!m_realTime && !rendering) {
         steps = std::min(steps, stepLimit);
+        mostSteps = stepLimit;
+    }
 
     // While Absense's pathfinder drives the game, one drawn frame runs at
     // most a thirtieth of a second of ticks (Absense's updater). No tick is
@@ -269,9 +324,28 @@ void GucciUpdater::calculateSteps(float dt, float targetDt) {
     if (!rendering && !isPaused() && (::Bot::get()->pathfinder().drivesGame() || gucci::ai::job::holdsGame())) {
         realtimeCap = std::max(1, (int)(m_tps / 30.0));
         steps = std::min(steps, realtimeCap);
+        mostSteps = std::min(mostSteps, realtimeCap);
     }
 
     m_tpsOverflow = dt - steps * wantedDt;
+
+    // GucciBot (2026-12-22): with a TPS change of the macro among these ticks,
+    // or on the one after them (a shorter one may still fit), the count goes by
+    // each tick's own length, and what's left waits for the next frame. A
+    // change used to end the frame where it was, and the time of the ticks it
+    // had left was lost. A count after one of the frame's ticks (a render's)
+    // has the last count's rest in `dt` on top of the frame's time, so this
+    // goes by the time the first one had.
+    static double frameTime = 0.0;
+    if (ran == 0)
+        frameTime = dt;
+    if (uint32_t const next = this->nextTickFrame(); this->tpsChangeIn(next, next - ran + std::max(steps, 0))) {
+        auto const ticks =
+            tickplan::fit(frameTime, mostSteps, next, ran, wantedDt, m_tps, goOn,
+                          [this](uint32_t from, uint32_t last) { return this->tpsChangeIn(from, last); });
+        steps = ticks.count;
+        m_tpsOverflow = std::max(0.0, frameTime - ticks.time);
+    }
     if (realtimeCap != 0 && steps == realtimeCap)
         m_tpsOverflow = 0.0;
     m_shouldRender = false;
@@ -308,6 +382,12 @@ void GucciUpdater::calculateSteps(float dt, float targetDt) {
 
     totalStepCount = steps;
     estimatedStepCount = steps;
+
+    // GucciBot (2026-12-22): the first of them runs next. Only when one does:
+    // the bot can still be switched to recording in front of the change, which
+    // cuts it from the macro.
+    if (steps > 0 && ran == 0)
+        this->takeTpsChange();
 }
 
 void GucciUpdater::breakLoop() {
@@ -351,11 +431,21 @@ static void runFastLockDelta(GucciUpdater& upd, std::function<void(float)> updat
     // on.
     int steps = upd.totalStepCount;
     while (steps > 0) {
+        // GucciBot (2026-12-24): calculateSteps ends its count before a TPS
+        // change, but a restart the macro makes in here starts ticks it never
+        // counted. A change right after one still comes before its own tick.
+        upd.takeTpsChange();
         auto const& input = gb->replay.getCurrentQueuedInput();
         uint64_t safeSteps = input.has_value()
                                  ? input->m_frame - upd.getFrame()
                                  : (uint64_t)steps;
-        safeSteps = std::min(safeSteps, (uint64_t)steps);
+        safeSteps = std::min(safeSteps, (uint64_t)upd.ticksAtOneRate((uint32_t)steps));
+#if !GB_NATIVE_ENGINE
+        // GucciBot (2026-12-22): the macro has just left 240 TPS, where GD
+        // takes one tick per update off Windows (useFastLockDelta).
+        if (!upd.useFastLockDelta())
+            safeSteps = std::min(safeSteps, (uint64_t)1);
+#endif
         // GucciBot (2026-12-22): a restart the macro makes comes before the
         // tick it's on, so the batch ends there (playOwnRestart).
         if (safeSteps > 0 && input.has_value() && safeSteps == input->m_frame - upd.getFrame() &&
@@ -371,6 +461,7 @@ static void runFastLockDelta(GucciUpdater& upd, std::function<void(float)> updat
         }
 
         if (steps > 0) {
+            upd.takeTpsChange();
             upd.estimatedStepCount = 1;
             upd.m_shouldRender = true;
             update(realDt * (float)upd.m_speedhack);
@@ -388,6 +479,14 @@ runSlowLockDelta(GucciUpdater& upd, std::function<void(float)> update, float rea
     if (!pl)
         return;
 
+#if !GB_NATIVE_ENGINE
+    struct OneTickEach {
+        bool const outer = s_oneTickEach;
+        OneTickEach() { s_oneTickEach = true; }
+        ~OneTickEach() { s_oneTickEach = outer; }
+    } const oneTickEach;
+#endif
+
     float newTfx =
         pl->m_player1 ? pl->timeForPos(
                             pl->m_player1->m_position, 0, pl->m_gameState.m_currentChannel, true, 0)
@@ -397,11 +496,14 @@ runSlowLockDelta(GucciUpdater& upd, std::function<void(float)> update, float rea
         ssbDelta = (float)upd.getPhysicsDt();
     upd.m_lastTfp = newTfx;
 
+    upd.calculateSteps(realDt * upd.getTimeWarp() * upd.m_speedhack, ssbDelta, true);
+    // After the count: the first tick may be the one the macro changes the
+    // TPS on.
     float delta = (float)upd.getPhysicsDt();
-    upd.calculateSteps(realDt * upd.getTimeWarp() * upd.m_speedhack, ssbDelta);
 
     upd.m_shouldRender = false;
 
+    bool changed = false;
     for (int i = 0; i < upd.estimatedStepCount - 1; i++) {
         update(delta);
         if (!((PlayLayer*)pl)->m_hasCompletedLevel && upd.estimatedStepCount > 0) {
@@ -412,8 +514,18 @@ runSlowLockDelta(GucciUpdater& upd, std::function<void(float)> update, float rea
                 if (sd <= 0)
                     sd = delta;
                 upd.m_lastTfp = ntfx;
-                upd.calculateSteps(realDt * upd.getTimeWarp() * upd.m_speedhack, sd);
+                // Not once the TPS changed inside this frame: its ticks aren't
+                // all one length then, and the last count has the ones after
+                // the change at theirs.
+                if (!changed)
+                    upd.calculateSteps(realDt * upd.getTimeWarp() * upd.m_speedhack, sd, true, i + 1);
             }
+        }
+        // GucciBot (2026-12-22): a TPS change on the next tick, before that
+        // tick is given its length.
+        if (upd.estimatedStepCount > 0 && upd.takeTpsChange()) {
+            delta = (float)upd.getPhysicsDt();
+            changed = true;
         }
     }
 
@@ -483,37 +595,46 @@ void GucciUpdater::runUpdates(std::function<void(float)> update, float realDt, b
     // through the physStepCount/restorePhysDt midhooks below, elsewhere
     // through the getModifiedDelta hook (hook_gjbasegamelayer.cpp) at GD's
     // own 240 TPS.
+    //
+    // GucciBot (2026-12-22): the ticks of one update are all one length, so a
+    // TPS change in the macro splits the batch: the ticks before it, then the
+    // ones from it on.
     if (m_analysisBatch > 0) {
         consumeStep();
-        totalStepCount = (int)m_analysisBatch;
-        estimatedStepCount = (int)m_analysisBatch;
-        m_tpsOverflow = 0.0;
-        m_shouldRender = true;
+        uint32_t left = m_analysisBatch;
+        while (left > 0) {
+            this->takeTpsChange();
+            uint32_t const batch = this->ticksAtOneRate(left);
+            left -= batch;
+            totalStepCount = (int)batch;
+            estimatedStepCount = (int)batch;
+            m_tpsOverflow = 0.0;
+            m_shouldRender = true;
+            uint32_t updates = 1;
 #if !GB_NATIVE_ENGINE
-        // Off Windows at another rate GD takes one tick per update (see
-        // getModifiedDelta), so the batch is that many updates of one tick.
-        // A death ends it: the analyzer looks at the dead state next, and
-        // nothing past it belongs to the leg. GD 2.2091's tick loop runs the
-        // batch in one update at any rate, as the midhooks do on 2.2081
-        // (core/tick2209.hpp).
-        bool const anyRate =
+            // Off Windows at another rate GD takes one tick per update (see
+            // getModifiedDelta), so the batch is that many updates of one tick.
+            // GD 2.2091's tick loop runs the batch in one update at any rate,
+            // as the midhooks do on 2.2081 (core/tick2209.hpp).
+            bool const anyRate =
 #if GB_GD2091_SITES
-            tick2209::live();
+                tick2209::live();
 #else
-            false;
+                false;
 #endif
-        if (m_tps != 240.0 && !anyRate) {
-            uint32_t const batch = m_analysisBatch;
-            for (uint32_t i = 0; i < batch; i++) {
+            if (m_tps != 240.0 && !anyRate) {
+                updates = batch;
                 estimatedStepCount = 1;
-                update((float)getPhysicsDt());
-                if (auto* dpl = PlayLayer::get(); !dpl || dpl->m_playerDied)
-                    break;
             }
-            return;
-        }
 #endif
-        update((float)(getPhysicsDt() * m_analysisBatch));
+            for (uint32_t i = 0; i < updates; i++) {
+                update((float)(getPhysicsDt() * (batch / updates)));
+                // A death ends the whole batch: the analyzer looks at the dead
+                // state next, and nothing past it belongs to the leg.
+                if (auto* dpl = PlayLayer::get(); !dpl || dpl->m_playerDied)
+                    return;
+            }
+        }
         return;
     }
 
