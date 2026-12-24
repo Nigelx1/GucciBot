@@ -1,0 +1,157 @@
+name: GD 2.2091 Mac and Android safety probe
+
+# Temporary, on the ci-g6-safety branch only: does GucciBot compile for GD
+# 2.2091 (Geode 6) on macOS and Android? Nothing from here goes to players.
+# Unoptimized and keep-going, so one round lists every error in every file.
+
+on:
+  push:
+    branches: [ci-g6-safety]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Android64, os: ubuntu-latest, target: Android64, id: android64, abi: arm64-v8a, sdk: 6.1.0 }
+          - { name: Android32, os: ubuntu-latest, target: Android32, id: android32, abi: armeabi-v7a, sdk: 6.1.0 }
+          - { name: Mac x86_64, os: macos-26-intel, target: MacOS, id: mac, arch: x86_64, sdk: 6.1.0 }
+          - { name: Mac arm64, os: macos-26-intel, target: MacOS, id: mac, arch: arm64, sdk: 6.1.0 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ninja
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in Linux) N=linux ;; *) N=mac ;; esac
+          curl -fsSL "https://github.com/ninja-build/ninja/releases/latest/download/ninja-$N.zip" -o ninja.zip
+          7z x -y ninja.zip -o"$GITHUB_WORKSPACE/ninja" > /dev/null
+          echo "$GITHUB_WORKSPACE/ninja" >> "$GITHUB_PATH"
+
+      - uses: geode-sdk/cli/.github/actions/setup@main
+        with:
+          version: v4.0.1
+
+      - name: Geode SDK ${{ matrix.sdk }}
+        shell: bash
+        run: |
+          P="$GITHUB_WORKSPACE/cli-profile"
+          mkdir -p "$P/geode/mods" "$P/Contents/geode/mods"
+          geode profile add --name GithubActions "$P/GeometryDash.exe" win
+          geode sdk install "$GITHUB_WORKSPACE/geode-sdk-clone"
+          export GEODE_SDK="$GITHUB_WORKSPACE/geode-sdk-clone"
+          echo "GEODE_SDK=$GEODE_SDK" >> "$GITHUB_ENV"
+          geode sdk update ${{ matrix.sdk }}
+          geode sdk install-binaries --platform ${{ matrix.id }}
+          echo "CPM_SOURCE_CACHE=$GITHUB_WORKSPACE/cpm-cache" >> "$GITHUB_ENV"
+
+      - name: CPM sources
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/cpm-cache
+          key: g6probe-cpm-${{ matrix.id }}-${{ matrix.sdk }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: g6probe-cpm-${{ matrix.id }}-${{ matrix.sdk }}-
+
+      - name: Configure
+        shell: bash
+        env:
+          CXXFLAGS: -ferror-limit=0
+        run: |
+          if [ "${{ matrix.id }}" = mac ]; then
+            A="-DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DGEODE_DISABLE_PRECOMPILED_HEADERS=OFF -DCMAKE_AR=/usr/bin/ar -DCMAKE_RANLIB=/usr/bin/ranlib"
+          else
+            NDK=/usr/local/lib/android/sdk/ndk/29.0.14206865
+            A="-DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_STL=c++_shared -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-23"
+          fi
+          clang++ --version | head -n 1; cmake --version | head -n 1
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DGEODE_CODEGEN_CMAKE_ARGS="-DCMAKE_C_COMPILER=clang;-DCMAKE_CXX_COMPILER=clang++;-G Ninja" \
+            $A -DGEODE_DONT_INSTALL_MODS=ON -DGEODE_TARGET_PLATFORM=${{ matrix.target }} 2>&1 | tee configure.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Build, keeping going
+        id: build
+        shell: bash
+        run: |
+          set +e
+          cmake --build build --config Release -- -k 0 > build.log 2>&1
+          echo "exit code $?" | tee -a build.log
+          tail -n 5 build.log
+
+      - name: The errors, grouped
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PYEOF'
+          import collections, os, re, sys
+          ws = os.environ["GITHUB_WORKSPACE"] + "/"
+          log = open("build.log", encoding="utf-8", errors="replace").read().replace(ws, "")
+          lines = [re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", l) for l in log.splitlines()]
+          pat = re.compile(r"^(\S[^:]*):(\d+):(\d+): (fatal error|error): (.*)$")
+          seen, by = set(), collections.OrderedDict()
+          for i, l in enumerate(lines):
+              m = pat.match(l)
+              if not m or (m[1], m[2], m[3], m[5]) in seen:
+                  continue
+              seen.add((m[1], m[2], m[3], m[5]))
+              by.setdefault(m[1], []).append((int(m[2]), m[5], lines[i + 1][:200] if i + 1 < len(lines) else ""))
+          print(f"==== {len(seen)} different errors in {len(by)} files ====")
+          for f, es in sorted(by.items(), key=lambda x: -len(x[1])):
+              print(f"\n## {f}: {len(es)}")
+              for n, msg, src in es:
+                  print(f"  {n}: {msg}\n        {src.strip()}")
+          link = [l for l in lines if re.search(r"ld(\.lld)?: error|undefined symbol|Undefined symbols|referenced from|symbol\(s\) not found|^  \"_", l)]
+          print(f"\n==== {len(link)} link lines ====")
+          for l in link[:300]:
+              print("  " + l[:300])
+          failed = [l for l in lines if l.startswith("FAILED:")]
+          print(f"\n==== {len(failed)} failed steps ====")
+          for l in failed:
+              print("  " + l[:200])
+          warn = collections.Counter(m[1] for m in (re.match(r"^src/.*: warning: (.*)$", l) for l in lines) if m)
+          print(f"\n==== warnings in src: {sum(warn.values())} ====")
+          for w, n in warn.most_common(40):
+              print(f"  {n} x {w[:200]}")
+          sys.exit(1 if seen or link or failed or "exit code 0" not in log else 0)
+          PYEOF
+
+      - name: The bindings' own offsets
+        if: always()
+        shell: bash
+        run: |
+          cat > src/hacks/gb_offsets.cpp <<'CPPEOF'
+          #include "core/gd_safety_sites.hpp"
+          using namespace gucci::gdaddr::v2091;
+          template <unsigned long long... Offsets> struct GbOffsets;
+          GbOffsets<kPlIgnoreDamageUsed, kPlSpeedChanged, kPlSaveCheckpoint, kGblSpeed, kGblMusicSpeed, kGblIgnoreDamage, kPlayerIgnoreDamage, kLevelPracticeAttempts, offsetof(GJBaseGameLayer, m_isTestMode), offsetof(GJBaseGameLayer, m_level), offsetof(GJBaseGameLayer, m_player1), offsetof(GJBaseGameLayer, m_player2)> gb_offsets;
+          CPPEOF
+          python3 - <<'PYEOF'
+          import json, re, subprocess
+          db = json.loads(subprocess.run("cd build && ninja -t compdb", shell=True, capture_output=True, text=True).stdout)
+          c = next(e for e in db if e["file"].endswith("src/hacks/safemode_2209.cpp"))
+          cmd = c["command"].replace("safemode_2209.cpp", "gb_offsets.cpp")
+          cmd = re.sub(r"\s-c\s", " -fsyntax-only ", re.sub(r"\s-o\s+\S+", " ", cmd))
+          r = subprocess.run(cmd, shell=True, cwd=c["directory"], capture_output=True, text=True)
+          m = re.search(r"GbOffsets<([0-9, ]+)>", r.stderr + r.stdout)
+          names = ['plIgnoreDamageUsed', 'plSpeedChanged', 'plSaveCheckpoint', 'gblSpeed', 'gblMusicSpeed', 'gblIgnoreDamage', 'playerIgnoreDamage', 'levelPracticeAttempts', 'gblTestMode', 'gblLevel', 'gblPlayer1', 'gblPlayer2']
+          print("offsets:", ",".join("%s=%#x" % (n, int(v)) for n, v in zip(names, m[1].split(","))) if m else (r.stderr + r.stdout)[-3000:])
+          PYEOF
+          rm src/hacks/gb_offsets.cpp
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-${{ matrix.name }}
+          path: |
+            build.log
+            configure.log
+            build/mod-geode6/mod.json
+            build/mod-geode6/about.md
