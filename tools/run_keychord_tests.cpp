@@ -69,6 +69,26 @@ int main() {
         CHECK(find(both, kRight, true, false) == 1);
     }
 
+    // Ctrl or Alt itself, picked with Shift held: its own press is no other
+    // modifier, with the other one held as well it's some other shortcut.
+    {
+        cases++;
+        for (int const key : {0x11, 0xA2, 0xA3, 0x12, 0xA4, 0xA5}) {
+            bool const ctrl = key == 0x11 || key == 0xA2 || key == 0xA3;
+            int const keys[] = {*captured(key, true), kPrev};
+            CHECK(keys[0] == (kShift | key));
+            CHECK(find(keys, key, true, otherMods(key, ctrl, !ctrl, false)) == 0);
+            CHECK(find(keys, key, false, otherMods(key, ctrl, !ctrl, false)) == -1);  // without Shift
+            CHECK(find(keys, key, true, otherMods(key, true, true, false)) == -1);    // Ctrl+Alt+Shift
+            CHECK(find(keys, key, true, otherMods(key, ctrl, !ctrl, true)) == -1);    // the Command key too
+        }
+        // Any other key: each of the three counts, as before.
+        CHECK(!otherMods(kRight, false, false, false));
+        CHECK(otherMods(kRight, true, false, false) && otherMods(kRight, false, true, false) &&
+              otherMods(kRight, false, false, true));
+        CHECK(otherMods(kLeftShift, true, false, false) && otherMods(kN, false, true, false));
+    }
+
     int const keys[] = {kNext, kPrev};
 
     // A press taken is taken whole: its repeats and its release, even with

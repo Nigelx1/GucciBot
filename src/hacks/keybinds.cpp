@@ -2,6 +2,7 @@
 #include "core/bot_switch.hpp"
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
+#include "hacks/key_chord.hpp"
 #include "hacks/keybinds.hpp"
 #include "hacks/legit.hpp"
 #include "hacks/safemode.hpp"
@@ -326,7 +327,8 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
         // Ctrl, Alt and the Windows/Command key as Geode set them for this
         // key: with one held it's some other shortcut, not one of the menu's
         // own keys below.
-        bool const otherMods = ui::ctrlHeld() || this->getAltKeyPressed() || this->getCommandKeyPressed();
+        bool const otherMods =
+            keychord::otherMods(k, ui::ctrlHeld(), this->getAltKeyPressed(), this->getCommandKeyPressed());
         bool const typing = ImGui::GetIO().WantTextInput;
         // Compact Mode's tab hotkeys (Shift and an arrow, unless rebound) are
         // its window's alone while it shows: neither the game nor another
