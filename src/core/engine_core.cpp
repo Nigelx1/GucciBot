@@ -523,12 +523,14 @@ namespace gucci {
     // Inputs on the same frame before the restart don't matter: the reset
     // throws them away. (Calculate's 2-player order keeps to the tick.)
     bool GucciReplaySystem::ownRestartAt(uint32_t frame) const {
-        if (m_startRules == 0 || this->dispatchByOrder())
+        if (m_startRules == 0 || (this->dispatchByOrder() && ::Bot::get()->frameWindow().countsByPlayer()))
             return false;
-        auto const& acts = m_actionAtom.m_actions;
-        for (size_t i = m_inputIndex; i < acts.size() && acts[i].m_frame == frame; i++)
-            if (acts[i].m_type == gb::ActionType::Restart || acts[i].m_type == gb::ActionType::RestartFull)
+        for (size_t i = 0; auto const* const act = this->upcoming(i); i++) {
+            if (act->m_frame != frame)
+                break;
+            if (act->m_type == gb::ActionType::Restart || act->m_type == gb::ActionType::RestartFull)
                 return true;
+        }
         return false;
     }
 
@@ -540,11 +542,11 @@ namespace gucci {
     // Only while Calculate owns the run with them on (fixed for the whole run
     // when it starts) and has set the order, for the actions the order was
     // made for. Otherwise false, and every caller takes the old path.
+    // Since 2026-12-22 a macro with TPS changes is counted that way too.
     bool GucciReplaySystem::dispatchByOrder() const {
         if (m_dispatchOrder.empty() || m_dispatchOrder.size() != m_actionAtom.length())
             return false;
-        auto const& fw = ::Bot::get()->frameWindow();
-        return fw.running() && fw.countsByPlayer();
+        return ::Bot::get()->frameWindow().dispatchesByFrame();
     }
 
     void GucciReplaySystem::seatDispatchOrder(uint32_t frame) {
