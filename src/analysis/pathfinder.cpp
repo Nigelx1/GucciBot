@@ -1569,13 +1569,18 @@ namespace gucci {
         pf.m_storedFrames.clear();
         pf.m_loadCheckpoint = false;
         pf.m_isBackstep = false;
+        // GucciBot (2026-12-22): Off first, so the attempt this restart begins
+        // is an ordinary one. Begun while still playing, it had the search's
+        // random numbers and first clicks, and safe mode marked it as cheated
+        // (hacks/safemode.cpp, resetLevel), so it didn't count. The attempt
+        // the search was in keeps its mark until the restart is done.
+        gb->setMode(GucciEngine::Mode::Idle);
         if (pl) {
             gb->updater.m_fullReset = true;
             pl->resetLevel();
             gb->updater.m_fullReset = false;
             gb->updater.resetFrame();
         }
-        gb->setMode(GucciEngine::Mode::Idle);
 
         if (success) {
             // processQueuedButtons (hook_gjbasegamelayer.cpp) consumes an
