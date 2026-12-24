@@ -29,6 +29,11 @@ namespace gucci::ui::layout {
             bool pageWindow = false;
             ImVec2 pos{};             // where it was dragged to (placed)
             bool placed = false;
+            // The text's size it's kept open at, after Text size was changed in
+            // it with no room left for it (0: it isn't). The player didn't put
+            // it there, so that place isn't saved, and at the text's next size
+            // it's tiled again.
+            float heldAt = 0.f;
             bool collapsed = false;
             bool moving = false;      // being dragged last frame
             ImVec2 dragFrom{};
@@ -92,12 +97,13 @@ namespace gucci::ui::layout {
             v["shown"] = shown;
             auto w = matjson::Value::object();
             for (auto const& [key, r] : g_recs) {
-                if (!r.placed && !r.collapsed)
+                bool const placed = r.placed && r.heldAt == 0.f;
+                if (!placed && !r.collapsed)
                     continue;
                 auto e = matjson::Value::object();
                 e["x"] = std::round(r.pos.x);
                 e["y"] = std::round(r.pos.y);
-                e["p"] = r.placed;
+                e["p"] = placed;
                 e["c"] = r.collapsed;
                 w[key] = e;
             }
@@ -123,7 +129,9 @@ namespace gucci::ui::layout {
             fold = false;
             // The least a window is opened at grows with the text past 1.40x.
             float const grow = look().roomScale();
-            float const full = std::max(120.f * grow, g_bottom - g_top);
+            // Never more than there is: past the screen's bottom its last rows
+            // couldn't be scrolled into view.
+            float const full = std::max(120.f, g_bottom - g_top);
             float const h = std::min(want, full);
             size_t best = 0;
             for (size_t i = 1; i < g_cols.size(); ++i)
@@ -140,7 +148,7 @@ namespace gucci::ui::layout {
                 // Past 1.40x: taller than the whole column (g_leave).
                 ++g_tall;
                 float const under = g_leave > 0 ? static_cast<float>(g_leave) * (titleH + kGap) + 1.f : 0.f;
-                maxH = std::max(160.f * grow, full - under);
+                maxH = std::max(std::min(160.f * grow, full), full - under);
                 g_cols[best] = y + maxH + kGap;
                 return ImVec2(std::round(columnX(best)), std::round(y));
             }
@@ -216,9 +224,14 @@ namespace gucci::ui::layout {
             ImVec2 const size = win ? win->Size : ImVec2(g_width, 90.f);
             float maxH = std::max(120.f, io.DisplaySize.y - 2.f * kMargin);
 
+            if (r.heldAt != 0.f && r.heldAt != look().settledTextScale()) {
+                r.placed = false;
+                r.heldAt = 0.f;
+            }
             if (r.moveTo) {
                 r.pos = *r.moveTo;
                 r.placed = true;
+                r.heldAt = 0.f;
                 r.moveTo.reset();
                 g_dirty = true;
             }
@@ -250,12 +263,16 @@ namespace gucci::ui::layout {
                 ImVec2 const at = tile(wanted(win, r.collapsed), maxH, fold);
                 bool const keep = key == g_textKey && ImGui::GetFrameCount() - g_textFrame < 60;
                 // Sought while folded, or Text size was just changed in it:
-                // opened where its column starts, and it stays there.
+                // opened where its column starts. It stays there, or until the
+                // text's size changes again (heldAt).
                 if (fold && (seek || keep)) {
                     fold = false;
                     r.placed = true;
                     r.pos = ImVec2(at.x, g_top);
-                    g_dirty = true;
+                    if (seek)
+                        g_dirty = true;
+                    else
+                        r.heldAt = look().settledTextScale();
                     ImGui::SetNextWindowPos(r.pos, ImGuiCond_Always);
                 } else {
                     ImGui::SetNextWindowPos(at, ImGuiCond_Always);
@@ -305,6 +322,7 @@ namespace gucci::ui::layout {
                 (std::abs(now->Pos.x - r.dragFrom.x) > 0.5f || std::abs(now->Pos.y - r.dragFrom.y) > 0.5f)) {
                 r.pos = now->Pos;
                 r.placed = true;
+                r.heldAt = 0.f;
                 g_dirty = true;
             }
             r.moving = movingNow;
@@ -541,7 +559,7 @@ namespace gucci::ui::layout {
             i.rect = r.rect;
             i.collapsed = r.collapsed;
             i.folded = r.folded;
-            i.placed = r.placed;
+            i.placed = r.placed && r.heldAt == 0.f;
             i.saved = r.pos;
             i.drawn = r.drawnFrame >= 0 && frame - r.drawnFrame <= 1;
             i.pageWindow = r.pageWindow;
@@ -589,6 +607,7 @@ namespace gucci::ui::layout {
     void resetPlaces() {
         for (auto& [key, r] : g_recs) {
             r.placed = false;
+            r.heldAt = 0.f;
             r.collapsed = false;
             r.folded = false;
             r.collapseTo.reset();
