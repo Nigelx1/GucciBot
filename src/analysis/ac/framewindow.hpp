@@ -233,10 +233,18 @@ class FrameWindowAnalyzer {
 
     // GucciBot (2026-10-23): this run counts with the 2-player fixes (the
     // switch as it was when the run started) in a 2-player level. The replay
-    // then hands out actions in frame order (GucciReplaySystem::
-    // m_dispatchOrder, kept by syncDispatch).
+    // then hands out actions in frame order (dispatchesByFrame).
     bool countsByPlayer() const {
         return m_running && m_twoPlayer && m_twoPlayerLevel;
+    }
+    // GucciBot (2026-12-22): the replay hands out actions in frame order, not
+    // in the macro's own (GucciReplaySystem::m_dispatchOrder, kept by
+    // syncDispatch): for a macro with TPS changes too, in any level. A test
+    // moves clicks and never a TPS change, so one that moved a click past a
+    // change left the change behind it in the macro: its tick was gone when
+    // its turn came, and neither it nor any later click was played.
+    bool dispatchesByFrame() const {
+        return this->countsByPlayer() || (m_running && m_tpsChanges);
     }
     // ...and the macro has no sub-tick offsets of its own, so a CBF split is
     // armed for the measured player alone (cbf::Engine::arm's `player`).
@@ -890,6 +898,9 @@ class FrameWindowAnalyzer {
     // level is a 2-player one; both taken when it starts.
     bool m_twoPlayer = false;
     bool m_twoPlayerLevel = false;
+    // GucciBot (2026-12-22): the macro has TPS changes (dispatchesByFrame).
+    // Taken when the run starts.
+    bool m_tpsChanges = false;
     // GucciBot (2026-12-22): this run's level has Time Warp triggers, so its
     // legs run one tick an update whatever the Tick batch setting says (why:
     // startRun). Taken when the run starts.
@@ -900,7 +911,7 @@ class FrameWindowAnalyzer {
     }
 
     // GucciBot (2026-10-23): the replay's dispatch order for the actions as
-    // they stand now, its cursor after the current frame (countsByPlayer
+    // they stand now, its cursor after the current frame (dispatchesByFrame
     // only; nothing otherwise). `legStarts`: a test leg starts here, and
     // checkLegDispatch looks at it when it ends.
     void syncDispatch(bool legStarts = false);

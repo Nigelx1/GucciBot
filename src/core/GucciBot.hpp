@@ -485,7 +485,8 @@ namespace gucci {
         // action at the index on a frame already gone: it never played, and
         // nothing after it did either, for both players.
         //
-        // While Calculate runs with its 2-player fixes in a 2-player level it
+        // While Calculate runs with its 2-player fixes in a 2-player level, or
+        // on a macro with TPS changes (FrameWindowAnalyzer::dispatchesByFrame), it
         // fills m_dispatchOrder: every action's index, in frame order (within
         // a frame, the macro's own order), walked by m_dispatchCursor. The
         // cursor then stands in for the index in getCurrentQueuedInput,

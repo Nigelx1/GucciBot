@@ -1114,8 +1114,9 @@ int64_t FrameWindowAnalyzer::legReach(size_t afterAi, int64_t from,
 // cursor before the leg has moved anything - and after every put-back. Without
 // the 2-player fixes in a 2-player level it does nothing, and the replay hands
 // actions out in the macro's own order, as before.
+// GucciBot (2026-12-22): and for a macro with TPS changes (dispatchesByFrame).
 void FrameWindowAnalyzer::syncDispatch(bool legStarts) {
-    if (!this->countsByPlayer()) return;
+    if (!this->dispatchesByFrame()) return;
     auto& rs = Bot::get()->replaySystem();
     uint32_t const frame = Bot::get()->updater().getFrame();
     rs.seatDispatchOrder(frame);
@@ -1754,6 +1755,8 @@ FrameWindowAnalyzer::Report FrameWindowAnalyzer::startRun(PlayLayer* pl,
     // flipping the switch mid-run changes nothing until the next one.
     m_twoPlayer = m_twoPlayerFixes->inner();
     m_twoPlayerLevel = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
+    m_tpsChanges = std::any_of(rs.m_actionAtom.m_actions.begin(), rs.m_actionAtom.m_actions.end(),
+                               [](slc::Action const& a) { return a.m_type == slc::ActionType::TPS; });
     // GucciBot (2026-12-22): a level with Time Warp triggers is counted one
     // tick an update, as the capture pass runs it and as a macro plays back.
     // In a batch the ticks after the trigger went wrong on both games. GD
@@ -2308,7 +2311,7 @@ void FrameWindowAnalyzer::beginClick() {
     // plays the frame before its own, so a restore to frame 0 has already
     // played frame 0's: an input moved onto it never fires (the frame order
     // skips it, the old order stalled on it). Without them, as before.
-    long const startRoom = this->countsByPlayer()
+    long const startRoom = this->dispatchesByFrame()
                                ? std::max<long>(0, static_cast<long>(m_recorded) - 1)
                                : static_cast<long>(m_recorded);
     m_maxNeg = std::clamp<int64_t>(
@@ -4448,7 +4451,7 @@ bool FrameWindowAnalyzer::startSubframeProbe() {
     // With an offset of its own the click stays one slot further off, so a
     // float rounding in placeSubtick can't put it back on that frame. Without
     // the 2-player fixes, as before.
-    if (this->countsByPlayer()) {
+    if (this->dispatchesByFrame()) {
         room = (static_cast<int64_t>(m_recorded) -
                 static_cast<int64_t>(m_branchFrame) - 1) *
                mult;
