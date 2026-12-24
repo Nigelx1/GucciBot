@@ -363,18 +363,30 @@ namespace gucci::ui {
         std::string const regular = gucci::pathToString(regularFile);
         std::string const bold = gucci::pathToString(boldFile);
 
+        // GucciBot (2026-12-22): the letters of the names players give their
+        // macros, themes, click packs and bands. ImGui bakes only Western
+        // European ones on its own, so Polish, Czech, Turkish, Greek or
+        // Russian ones were drawn as ?, though Roboto has them all: Latin
+        // Extended-A, Romanian's four with a comma below, Greek and Cyrillic.
+        // The page titles (Display) are always our own words, and as the
+        // biggest letters they would take the most room: without them the
+        // texture is at most 2048 x 2048 (a tablet's), and 1024 x 1024 on
+        // Windows and macOS up to 1.40x Text size (512 x 1024 before).
+        // Chinese, Japanese and Korean need a font of their own.
+        static const ImWchar kLetters[] = {0x20, 0x17F, 0x218, 0x21B, 0x370, 0x3FF, 0x400, 0x4FF, 0};
         // Body first: the first font loaded is ImGui's default.
         struct Want {
             Font slot;
             bool boldFace;
             float px;
+            ImWchar const* letters;  // null: ImGui's own, Western European
         };
         const Want wants[] = {
-            {Font::Body, false, 15.f},
-            {Font::Small, false, 12.5f},
-            {Font::Strong, true, 15.f},
-            {Font::Title, true, 19.f},
-            {Font::Display, true, 27.f},
+            {Font::Body, false, 15.f, kLetters},
+            {Font::Small, false, 12.5f, kLetters},
+            {Font::Strong, true, 15.f, kLetters},
+            {Font::Title, true, 19.f, kLetters},
+            {Font::Display, true, 27.f, nullptr},
         };
         // Baked `raster` times their size (a phone's screen, loadFonts) and
         // shrunk back by FontGlobalScale (refresh). Glyphs this big need no
@@ -385,17 +397,16 @@ namespace gucci::ui {
         bool const baked = true;
 #else
         // Windows and macOS: ImGui's own font settings at 1x, as always;
-        // baked twice as big past 1.40x Text size, as a phone's are (the
-        // atlas stays 512 x 1024, as at 1x).
+        // baked twice as big past 1.40x Text size, as a phone's are.
         bool const baked = m_fontRaster != 1.f;
 #endif
         for (auto const& w : wants) {
             std::string const& path = (w.boldFace && haveBold) ? bold : regular;
             if (!haveRegular && !(w.boldFace && haveBold))
                 continue;
-            m_fonts[static_cast<int>(w.slot)] = baked
-                                                    ? io.Fonts->AddFontFromFileTTF(path.c_str(), w.px * m_fontRaster, &cfg)
-                                                    : io.Fonts->AddFontFromFileTTF(path.c_str(), w.px);
+            m_fonts[static_cast<int>(w.slot)] =
+                baked ? io.Fonts->AddFontFromFileTTF(path.c_str(), w.px * m_fontRaster, &cfg, w.letters)
+                      : io.Fonts->AddFontFromFileTTF(path.c_str(), w.px, nullptr, w.letters);
         }
         // The big words (bigFont): a few sizes of the bold face, only the
         // glyphs those words use, so the atlas stays small.
