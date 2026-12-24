@@ -186,6 +186,12 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         auto& last = m_fields->m_lastGameState;
         last.m_fadeEffectInstances = m_gameState.m_fadeEffectInstances;
         last.m_tintEffectInstances = m_gameState.m_tintEffectInstances;
+        // GucciBot (2026-12-22): nor GD's own note of the speed it last set.
+        // Pausing sets 1x, and the first tick after it sets the level's speed
+        // again only when the note differs from it. Put back from before the
+        // pause, the note said the level's speed was still set: a pause in a
+        // half-speed part left the level at 1x until the next Time Warp.
+        last.m_timeWarpRelated = m_gameState.m_timeWarpRelated;
         m_gameState = last;
         m_fields->m_lastP1.load(m_player1);
         m_fields->m_lastP2.load(m_player2);
