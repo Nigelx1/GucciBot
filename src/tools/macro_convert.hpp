@@ -21,6 +21,15 @@
 // frame behind GucciBot (Silicate's family: GucciBot records at getFrame()+1
 // where Silicate records at getFrame(); yBot too, shown by real macros) carries
 // a frameShift, added on read and taken off on write.
+//
+// GucciBot (2026-12-22): TPS changes go one frame further. The other bots
+// (Silicate for sure) hand a change over in the middle of its tick, too late
+// for that tick: the new rate starts with the next one. In GucciBot a change's
+// own tick is the first at the new rate, which is how its recordings are
+// written; its playback was one tick late too until then, so it matched them
+// by accident. read() moves a change to the next tick and write() moves it
+// back. A change on frame 1 stays: it's handed over at the level's start,
+// before any tick has run.
 
 #include <cstdint>
 #include <string>
