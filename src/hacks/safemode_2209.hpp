@@ -62,7 +62,8 @@ namespace gucci::safemode {
     // GD's no-progress flag (kPlSpeedChanged, "Used Speed Change") raised
     // while one of these is alive, and m_isTestMode with it when asked: GD's
     // own death tracker, playtime and progress then skip (Silicate 1.1.2's
-    // NoProgress). Nothing happens if `on` is false or the byte check failed.
+    // NoProgress). Without the flag's byte check only m_isTestMode is raised;
+    // nothing happens if `on` is false.
     class NoProgress {
     public:
         NoProgress(PlayLayer* pl, bool on, bool testMode = true);
@@ -73,6 +74,7 @@ namespace gucci::safemode {
     private:
         PlayLayer* m_pl = nullptr;
         bool m_raisedTest = false;
+        bool m_raisedSpeed = false;
         bool m_wasTest = false;
         bool m_wasSpeed = false;
     };

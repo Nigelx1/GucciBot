@@ -80,16 +80,22 @@ int main() {
         auto f = windows();
         for (auto& c : f.checks)
             c.state = State::NotKnown;
-        f.guards[0].is = GuardIs::Waiting;
+        f.guards[0].is = GuardIs::InForNow;
+        f.guards[1].is = GuardIs::Waiting;
         f.level.speedKnown = f.level.ignoreKnown = false;
-        f.level.now.deaths = 7;
-        auto const r = write(f);
-        check("nothing read yet: it waits, it isn't broken", r.mark == Mark::Wait && !r.why.empty());
-        check("... it says every run counts as a cheat", r.why.find("every run here counts as a cheat") != std::string::npos);
+        auto r = write(f);
+        check("nothing read yet: it waits, it isn't broken", r.mark == Mark::Wait && r.verdict == "Waiting for GD's file");
+        check("... it says what is different until then", r.why.find("your checkpoints there aren't saved") != std::string::npos &&
+                                                              r.why.find("your deaths aren't sent") != std::string::npos);
         check("... a check says so", has(r, "No-progress flags: not known yet", Mark::Wait));
-        check("... a guard says so", has(r, "Deaths: waiting for GD's file", Mark::Wait));
+        check("... a guard with another way is in", has(r, "Deaths: in, another way until GD's file is read", Mark::Good));
+        check("... one without says it waits", has(r, "Playtime: waiting for GD's file", Mark::Wait));
+        check("... and only that one isn't counted as in", title(r, "Guards") == "Guards: 1 of 2 in");
         check("... GD's speed isn't made up", has(r, "GD's own speed: not known yet", Mark::Plain));
-        check("... a death that got through is still shown", has(r, "Deaths: CHANGED (1a2b3c4d to 00000007)", Mark::Bad));
+        f.level.now.deaths = 7;
+        r = write(f);
+        check("... a death that got through is what it says first",
+              r.verdict == "GD's records moved" && has(r, "Deaths: CHANGED (1a2b3c4d to 00000007)", Mark::Bad));
     }
     {
         auto f = windows();
