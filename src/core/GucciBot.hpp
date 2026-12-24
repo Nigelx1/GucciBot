@@ -908,6 +908,7 @@ namespace gucci {
         bool showCPS = false;
         bool showMaxCPS = false;
         bool bigFont = false;
+        bool outline = false;  // a black edge around the Chat font
         float scale = 1.0f;
         float opacity = 1.0f;
         int anchor = 0;

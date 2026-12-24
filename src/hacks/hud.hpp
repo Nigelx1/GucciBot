@@ -103,6 +103,7 @@ namespace gucci::hud {
     // The look's saved keys.
     inline constexpr const char* kKeyEnabled = "hud_enabled";
     inline constexpr const char* kKeyBigFont = "hud_big_font";
+    inline constexpr const char* kKeyOutline = "hud_outline";
     inline constexpr const char* kKeyScale = "hud_scale";
     inline constexpr const char* kKeyOpacity = "hud_opacity";
     inline constexpr const char* kKeyAnchor = "hud_anchor";

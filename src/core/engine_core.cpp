@@ -3532,6 +3532,7 @@ namespace gucci {
         for (auto const& r : hud::kReadouts)
             hud.*r.field = pick(hudDefaults.*r.field, r.key, r.legacy);
         hud.bigFont = pick(hudDefaults.bigFont, hud::kKeyBigFont, nullptr);
+        hud.outline = pick(hudDefaults.outline, hud::kKeyOutline, nullptr);
         hud.scale = std::clamp(pick(hudDefaults.scale, hud::kKeyScale, nullptr), hud::kMinScale, hud::kMaxScale);
         hud.opacity =
             std::clamp(pick(hudDefaults.opacity, hud::kKeyOpacity, nullptr), hud::kMinOpacity, hud::kMaxOpacity);

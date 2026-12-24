@@ -56,6 +56,10 @@ namespace gucci::ui::pages {
             cfg.bigFont = font == 1;
             mod->setSavedValue<bool>(hud::kKeyBigFont, cfg.bigFont);
         }
+        // GD's Big font has a black edge of its own.
+        if (!cfg.bigFont &&
+            kit::SwitchRow("Outline", "A black edge around the text, so it shows on a white level", &cfg.outline))
+            mod->setSavedValue<bool>(hud::kKeyOutline, cfg.outline);
         if (kit::SliderRow("Size", nullptr, &cfg.scale, hud::kMinScale, hud::kMaxScale, "%.2fx"))
             mod->setSavedValue<float>(hud::kKeyScale, cfg.scale);
         if (kit::SliderRow("Opacity", nullptr, &cfg.opacity, hud::kMinOpacity, hud::kMaxOpacity, "%.2f"))
