@@ -200,7 +200,7 @@ namespace gucci::safereport {
 
         Section level{"This level", {}};
         if (!l.seen) {
-            level.lines.push_back({"No level opened yet. Play one, then look here again: this shows whether GD's "
+            level.lines.push_back({"Nothing to show yet. Play a level, then look here again: this shows whether GD's "
                                    "records of it moved."});
         } else {
             level.lines.push_back({"Level " + std::to_string(l.id) + " (" + l.kind + "), " +

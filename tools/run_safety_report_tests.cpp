@@ -133,7 +133,7 @@ int main() {
         check("a level that was left says so", has(r, "Level 1 (main level), closed", Mark::Plain));
         f.level = {};
         r = write(f);
-        check("no level yet: what to do", has(r, "No level opened yet", Mark::Plain));
+        check("no level yet: what to do", has(r, "Nothing to show yet", Mark::Plain));
         f.off = true;
         r = write(f);
         check("GucciBot switched off", r.verdict == "Off" && r.mark == Mark::Wait);

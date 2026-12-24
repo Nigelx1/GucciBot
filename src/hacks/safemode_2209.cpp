@@ -318,6 +318,19 @@ namespace {
         gucci::safereport::Prints start, now;
     } g_visit;
 
+    // The Diagnostics block was opened this launch (watchRecords below).
+    bool g_blockOpened = false;
+
+    // May GD's records of a level be read for that block? They are texts
+    // inside GD's classes: with a class laid out another way than Geode's
+    // bindings say, reading one can crash the game. So while the byte checks
+    // aren't passed (macOS and Android before their GD files are read), a
+    // level start never does it by itself, only once the player has opened the
+    // block that shows them (GucciBot, 2026-12-24).
+    bool mayReadRecords() {
+        return g_blockOpened || checks().every();
+    }
+
     gucci::safereport::Prints recordsOf(GJGameLevel* l) {
         using gucci::safereport::fingerprint;
         gucci::safereport::Prints p;
@@ -859,7 +872,7 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
         // a cheat on.
         void* seenCheckpoint = nullptr;
         bool checkpointCheated = false;
-        // The level's first tick was seen (g_visit).
+        // GD's records as the level started were read (g_visit).
         bool started = false;
     };
 
@@ -909,7 +922,7 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
         (void)saveHeld();
-        if (!m_fields->started && m_level) {
+        if (!m_fields->started && m_level && mayReadRecords()) {
             m_fields->started = true;
             auto const now = recordsOf(m_level);
             g_visit = {true, true, false, m_level->m_levelID.value(), m_level->m_levelType, now, now};
@@ -1177,6 +1190,10 @@ namespace {
     }
 #endif
 }  // namespace
+
+void safemode::watchRecords() {
+    g_blockOpened = true;
+}
 
 safereport::Report safemode::safetyReport() {
     auto const& k = checks();
