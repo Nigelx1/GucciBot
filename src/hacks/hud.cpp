@@ -36,6 +36,7 @@
 #include <Geode/modify/PlayLayer.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -61,6 +62,9 @@ namespace gucci::hud {
         constexpr float kBigFontScale = 0.4f;
         // Gap between the text and the screen edge, in points (Silicate's).
         constexpr float kEdge = 8.f;
+        // How far the Chat font's outline reaches past the letters, in points
+        // at size 1.
+        constexpr float kOutline = 0.75f;
 
         // The game's address of its random state (Silicate's
         // getCurrentRandomState; engine_core.cpp saves it with checkpoints).
@@ -252,6 +256,55 @@ namespace gucci::hud {
             return {};
         }
 
+        // The Chat font's black edge (Denis, 2026-12-23: its white letters
+        // can't be read on a white level). It draws the label itself in black
+        // a little to each side, before the label draws in white on top, so the
+        // text is built once however many times it shows.
+        class OutlineNode : public CCNode {
+        public:
+            static OutlineNode* create(CCLabelBMFont* label) {
+                auto* node = new OutlineNode();
+                if (node->init()) {
+                    node->m_label = label;
+                    node->autorelease();
+                    return node;
+                }
+                delete node;
+                return nullptr;
+            }
+
+            float m_reach = 0.f;
+
+            void visit() override {
+                if (!this->isVisible() || !m_label->isVisible())
+                    return;
+                // About four of the eight copies cover any point of the edge. Each
+                // is fainter when the text is see-through, so together they come
+                // out as strong as the letters.
+                GLubyte const opacity = m_label->getOpacity();
+                float const each = 1.f - std::pow(1.f - opacity / 255.f, 0.25f);
+                m_label->setColor({0, 0, 0});
+                m_label->setOpacity(static_cast<GLubyte>(std::lround(each * 255.f)));
+                constexpr float d = 0.7071f;
+                constexpr float dirs[8][2] = {{1.f, 0.f}, {d, d},   {0.f, 1.f},  {-d, d},
+                                              {-1.f, 0.f}, {-d, -d}, {0.f, -1.f}, {d, -d}};
+                for (auto const& dir : dirs) {
+                    this->setPosition({dir[0] * m_reach, dir[1] * m_reach});
+                    CCNode::visit();  // moves there, then calls draw()
+                }
+                m_label->setColor({255, 255, 255});
+                m_label->setOpacity(opacity);
+            }
+
+            void draw() override {
+                m_label->visit();
+            }
+
+        private:
+            // The HUD's label: HudNode removes this node before it.
+            CCLabelBMFont* m_label = nullptr;
+        };
+
         // The node on the UI layer that owns the label. Refreshing from
         // visit() means the text is built only for frames that are drawn,
         // after that frame's ticks have run.
@@ -274,10 +327,12 @@ namespace gucci::hud {
 
         private:
             CCLabelBMFont* m_label = nullptr;
+            OutlineNode* m_outline = nullptr;
             bool m_bigFont = false;
             std::string m_text;
 
             void hide() {
+                // The outline draws only while the label shows.
                 if (m_label)
                     m_label->setVisible(false);
             }
@@ -312,6 +367,9 @@ namespace gucci::hud {
                         return this->hide();
 
                     if (!m_label || m_bigFont != cfg.bigFont) {
+                        if (m_outline)
+                            m_outline->removeFromParent();
+                        m_outline = nullptr;
                         if (m_label)
                             m_label->removeFromParent();
                         m_bigFont = cfg.bigFont;
@@ -351,6 +409,14 @@ namespace gucci::hud {
                 m_label->setAlignment(right ? kCCTextAlignmentRight : kCCTextAlignmentLeft);
                 m_label->setAnchorPoint({right ? 1.f : 0.f, top ? 1.f : 0.f});
                 m_label->setPosition({right ? size.width - kEdge : kEdge, top ? size.height - kEdge : kEdge});
+
+                bool const outline = cfg.outline && !m_bigFont;
+                if (outline && !m_outline && (m_outline = OutlineNode::create(m_label)))
+                    this->addChild(m_outline, -1);
+                if (m_outline) {
+                    m_outline->setVisible(outline);
+                    m_outline->m_reach = kOutline * std::clamp(cfg.scale, kMinScale, kMaxScale);
+                }
             }
         };
 

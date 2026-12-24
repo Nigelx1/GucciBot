@@ -350,6 +350,8 @@ namespace gucci::testset {
                 v.push_back(engineBool("hud_show_cps", [e]() -> bool& { return e()->hud.showCPS; }));
                 v.push_back(engineBool("hud_show_max_cps", [e]() -> bool& { return e()->hud.showMaxCPS; }));
                 v.push_back(engineBool("hud_show_frame", [e]() -> bool& { return e()->hud.showFrame; }));
+                v.push_back(engineBool("hud_outline", [e]() -> bool& { return e()->hud.outline; }));
+                v.push_back(engineBool("hud_big_font", [e]() -> bool& { return e()->hud.bigFont; }));
 
                 // Autoclicker.
                 auto ac = [] { return Autoclicker::get(); };
