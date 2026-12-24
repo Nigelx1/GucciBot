@@ -1050,6 +1050,8 @@ namespace gucci::ui::pages {
                 clampView(s, s.trackW);
             }
             ImGui::SameLine(0.f, 18.f);
+            // The switch and its words stay on one line.
+            kit::NextLineIfFull(kit::SwitchWidth() + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize("All lanes").x);
             kit::Switch("##alllanes", &s.allLanes);
             ImGui::SameLine();
             ImGui::AlignTextToFramePadding();
