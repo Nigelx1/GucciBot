@@ -2043,7 +2043,16 @@ namespace gucci {
         // its place.
         uint32_t now = updater.getFrame();
         auto& atom = replay.m_actionAtom;
+        bool const hadTpsChanges = std::any_of(atom.m_actions.begin(), atom.m_actions.end(),
+                                               [](gb::Action const& a) { return a.m_type == gb::ActionType::TPS; });
         atom.clipFrom(now + 1);
+        // GucciBot (2026-12-22): a reset hands over the next tick's actions, so
+        // after a respawn, a restart or a step back right before a TPS change
+        // the game runs at its rate already, and the cut took the change out
+        // of the macro. Back to the rate the kept part says: the recording
+        // went on at one the macro didn't know, and Save wrote it as the rate
+        // the whole macro starts at.
+        applyTpsAtIndex(replay, hadTpsChanges);
         if (replay.m_pathSamples.size() > (size_t)now + 1)
             replay.m_pathSamples.resize((size_t)now + 1);
         // Switched before the macro's first input: none of its clicks is
