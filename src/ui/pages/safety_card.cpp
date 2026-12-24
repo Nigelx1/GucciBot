@@ -43,6 +43,7 @@ namespace gucci::ui::pages {
 
         // Read twice a second, not at every draw: what GD keeps about a level
         // can be long.
+        safemode::watchRecords();
         if (double const now = ImGui::GetTime(); now >= s_next) {
             r = safemode::safetyReport();
             s_next = now + 0.5;
