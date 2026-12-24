@@ -14,10 +14,13 @@
 // opens it, and the name the file system has for it (tools/band_path.hpp).
 // Then Calculate's built-in presets (src/analysis/ac/fw_presets.hpp), each read
 // the way a press reads it, against the settings tables themselves, and Speed's
-// count against the defaults' with bands of every kind.
+// count against the defaults' with bands of every kind. Then which releases
+// Calculate measures (src/analysis/ac/release_rules.hpp), in every mode with
+// every combination of its switches.
 #include "analysis/ac/band_pick.hpp"
 #include "analysis/ac/fw_import_rules.hpp"
 #include "analysis/ac/fw_presets.hpp"
+#include "analysis/ac/release_rules.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -463,6 +466,50 @@ static void speedAndBands() {
                 examples.size(), sets, off, further);
 }
 
+// Which releases Calculate measures (GucciBot, 2026-12-22). The rule from before
+// Dash orb releases is written out again here, mode by mode, so a release that
+// ends no dash, and every one with that switch off, must come out as it did.
+static void releases() {
+    auto const before = [](char mode, bool afterOrb, bool ship, bool all, bool orbSkip) {
+        switch (mode) {
+            case 'V': return true;                       // wave: always
+            case 'H':                                    // ship
+            case 'W': return ship;                       // and swing: their switch
+            case 'R': return !(orbSkip && afterOrb);     // robot: not after an orb
+            default: return all;                         // cube, ball, UFO, spider
+        }
+    };
+    int looked = 0, dashOnly = 0;
+    for (char const mode : {'C', 'B', 'U', 'S', 'R', 'V', 'H', 'W'})
+        for (int bits = 0; bits < 64; bits++) {
+            bool const endsDash = bits & 1, afterOrb = bits & 2;
+            gucci::releases::Switches on;
+            on.dash = bits & 4;
+            on.ship = bits & 8;
+            on.all = bits & 16;
+            on.orbSkip = bits & 32;
+            bool const got = gucci::releases::measured(mode, endsDash, afterOrb, on);
+            bool const old = before(mode, afterOrb, on.ship, on.all, on.orbSkip);
+            CHECK(got == (old || (endsDash && on.dash)));
+            looked++;
+            dashOnly += got && !old;
+        }
+    // As the page starts: a dash orb's release counts in all eight modes,
+    // after another orb too. The others as before: wave, ship and swing, and
+    // robot unless it's after an orb.
+    gucci::releases::Switches const start;
+    CHECK(start.dash && start.ship && !start.all && start.orbSkip);
+    for (char const mode : {'C', 'B', 'U', 'S', 'R', 'V', 'H', 'W'}) {
+        CHECK(gucci::releases::measured(mode, true, false, start));
+        CHECK(gucci::releases::measured(mode, true, true, start));
+        bool const air = mode == 'V' || mode == 'H' || mode == 'W';
+        CHECK(gucci::releases::measured(mode, false, false, start) == (air || mode == 'R'));
+        CHECK(gucci::releases::measured(mode, false, true, start) == air);
+    }
+    std::printf("fwio: releases: %d of a mode, its release and the switches, %d measured only for ending a dash\n",
+                looked, dashOnly);
+}
+
 int main() {
     int cases = 0;
 
@@ -708,6 +755,7 @@ int main() {
             "fwac_analysis_visuals", "fwac_lock_camera", "fwac_hide_spawn", "fwac_leg_trail", "fwac_adaptive_budget",
             "fwac_full_range_sweep", "fwac_check_past_next", "fwac_two_player_fixes2", "fwac_ship_steering",
             "fwac_subtick_off_tick_edges", "fwac_steer_subtick_merge", "fwac_test_ship_releases",
+            "fwac_test_dash_releases",
             "fwac_test_all_releases", "fwac_orb_aware_skip", "fwac_verbose", "fwac_analysis_overlay",
             "fwac_state_player_diff", "fwac_show_markers", "fwac_show_desynced", "fwac_show_timing", "fwac_show_hud",
             "fwac_play_sounds", "fwac_circle_skin", "fwac_lstar_enabled", "fwac_lstar_hud", "fwac_dependent_search",
@@ -1932,6 +1980,8 @@ int main() {
     presets();
     cases++;
     speedAndBands();
+    cases++;
+    releases();
     cases++;
 
     if (fails) {

@@ -87,6 +87,7 @@ namespace gucci::fwstore {
             {"fwac_ship_steering", &FW::shipSteering},
             {"fwac_subtick_off_tick_edges", &FW::subtickOffTickEdges},
             {"fwac_steer_subtick_merge", &FW::steerSubtickMerge},
+            {"fwac_test_dash_releases", &FW::testDashReleases},
             {"fwac_test_ship_releases", &FW::testShipReleases},
             {"fwac_test_all_releases", &FW::testAllReleases},
             {"fwac_orb_aware_skip", &FW::orbAwareReleaseSkip},

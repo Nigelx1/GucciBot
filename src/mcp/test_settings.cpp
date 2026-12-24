@@ -392,6 +392,7 @@ namespace gucci::testset {
                                        "fwac_cbf_readout_threshold", "fwac_full_range_sweep",
                                        "fwac_entry_sweep", "fwac_joint_setup_sweep",
                                        "fwac_setup_across_releases", "fwac_suggest_below", "fwac_suggest_z",
+                                       "fwac_test_dash_releases",
                                        "fwac_test_ship_releases", "fwac_test_all_releases",
                                        "fwac_orb_aware_skip", "fwac_cbf_tick_ground",
                                        "fwac_subtick_off_tick_edges", "fwac_steer_subtick_merge",
