@@ -38,8 +38,8 @@ static void ensureBundledAssets() {
         std::error_code copyEc;
         fs::copy_file(entry.path(), dest, fs::copy_options::overwrite_existing, copyEc);
         if (copyEc)
-            log::error("[GucciBot] Couldn't copy {} into libraries: {}", entry.path().filename().string(),
-                       copyEc.message());
+            log::error("[GucciBot] Couldn't copy {} into libraries: {}",
+                       gucci::pathToString(entry.path().filename()), copyEc.message());
         else
             ++copied;
     }
@@ -71,8 +71,8 @@ static void ensureBundledAssets() {
         fs::remove(dest, removeEc);
         fs::copy_file(entry.path(), dest, fs::copy_options::overwrite_existing, copyEc);
         if (copyEc)
-            log::error("[GucciBot] Couldn't copy {} into libraries: {}", entry.path().filename().string(),
-                       copyEc.message());
+            log::error("[GucciBot] Couldn't copy {} into libraries: {}",
+                       gucci::pathToString(entry.path().filename()), copyEc.message());
         else
             ++copied;
     }

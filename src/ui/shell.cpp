@@ -6,6 +6,7 @@
 #include "tools/json_parse.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/macro_names.hpp"
+#include "tools/preset_files.hpp"
 #include "tools/share_bundle.hpp"
 #include "tools/band_path.hpp"
 #include "tools/utf8.hpp"
@@ -2933,13 +2934,11 @@ namespace gucci::ui {
             return gucci::stdPath(Mod::get()->getConfigDir()) / "render_presets";
         }
 
-        std::vector<std::string> renderPresets() {
-            std::vector<std::string> out;
-            std::error_code ec;
-            for (auto const& e : std::filesystem::directory_iterator(renderPresetsDir(), ec))
-                if (e.is_regular_file() && e.path().extension() == ".json")
-                    out.push_back(e.path().stem().string());
-            std::sort(out.begin(), out.end());
+        // GucciBot (2026-12-22): names through tools/preset_files.hpp. A file
+        // whose name this PC's code page can't spell closed the game here.
+        std::vector<presetfiles::Preset> renderPresets() {
+            auto out = presetfiles::in(renderPresetsDir());
+            std::sort(out.begin(), out.end(), [](auto const& a, auto const& b) { return a.name < b.name; });
             return out;
         }
 
@@ -2955,12 +2954,13 @@ namespace gucci::ui {
             std::error_code ec;
             std::filesystem::create_directories(renderPresetsDir(), ec);
             auto const written =
-                geode::utils::file::writeStringSafe(renderPresetsDir() / (name + ".json"), preset.dump());
+                geode::utils::file::writeStringSafe(presetfiles::fileOf(renderPresetsDir(), name), preset.dump());
             return written ? "" : fmt::format("Couldn't save it: {}", written.unwrapErr());
         }
 
-        std::string loadRenderPreset(std::string const& name) {
-            auto const text = geode::utils::file::readString(renderPresetsDir() / (name + ".json"));
+        std::string loadRenderPreset(presetfiles::Preset const& preset) {
+            auto const& name = preset.name;
+            auto const text = geode::utils::file::readString(preset.file);
             if (!text)
                 return fmt::format("Couldn't read it: {}", text.unwrapErr());
             // A file a player can drop in the folder: checked before matjson
@@ -3083,7 +3083,7 @@ namespace gucci::ui {
         void renderPresetsCard() {
             static std::string s_name;
             static std::string s_note;
-            static std::string s_confirmDelete;
+            static std::filesystem::path s_confirmDelete;
             kit::BeginCard("Presets", "Every render setting at once, saved under a name.");
             if (kit::Button("Showcase: 8K60 lossless", Tone::Accent)) {
                 applyShowcasePreset();
@@ -3105,21 +3105,21 @@ namespace gucci::ui {
                 s_note = why.empty() ? fmt::format("Saved \"{}\".", name) : why;
             }
             for (auto const& p : renderPresets()) {
-                ImGui::PushID(p.c_str());
-                kit::RowBegin(p.c_str(), nullptr);
+                ImGui::PushID(pathToString(p.file.filename()).c_str());
+                kit::RowBegin(p.name.c_str(), nullptr);
                 if (kit::Button("Load")) {
                     auto const why = loadRenderPreset(p);
-                    s_note = why.empty() ? fmt::format("Loaded \"{}\".", p) : why;
+                    s_note = why.empty() ? fmt::format("Loaded \"{}\".", p.name) : why;
                 }
                 ImGui::SameLine();
-                if (s_confirmDelete != p) {
+                if (s_confirmDelete != p.file) {
                     if (kit::Button("Delete", Tone::Bad))
-                        s_confirmDelete = p;
+                        s_confirmDelete = p.file;
                 } else if (kit::Button("Really?", Tone::Bad)) {
                     std::error_code ec;
-                    std::filesystem::remove(renderPresetsDir() / (p + ".json"), ec);
+                    std::filesystem::remove(p.file, ec);
                     s_confirmDelete.clear();
-                    s_note = fmt::format("Deleted \"{}\".", p);
+                    s_note = fmt::format("Deleted \"{}\".", p.name);
                 }
                 kit::RowEnd();
                 ImGui::PopID();

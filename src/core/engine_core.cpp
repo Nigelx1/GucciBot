@@ -20,6 +20,7 @@
 #include "tools/edit_core.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/macro_names.hpp"
+#include "tools/preset_files.hpp"
 #include "tools/save_target.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/selfcheck.hpp"
@@ -3288,7 +3289,7 @@ namespace gucci {
         auto dir = getPresetsDir();
         std::error_code ec;
         fs::create_directories(dir, ec);
-        std::ofstream f(dir / (name + ".json"));
+        std::ofstream f(presetfiles::fileOf(dir, name));
         f << presetToJson(p).dump();
         f.close();
         if (!f) {
@@ -3360,7 +3361,7 @@ namespace gucci {
                                              }),
                               settingsPresets.end());
         std::error_code ec;
-        fs::remove(getPresetsDir() / (name + ".json"), ec);
+        fs::remove(presetfiles::fileOf(getPresetsDir(), name), ec);
     }
 
     // A popup rather than a Notification: the toast widget doesn't wrap, and
@@ -3580,24 +3581,10 @@ namespace gucci {
         auto* mod = Mod::get();
         this->loadEngineSettings();
 
-        // GucciBot (2026-10-23): a preset is named by its file's stem, which
-        // on Windows throws for a name the system code page can't spell (as
-        // in reloadMacroList): skipped, not a crash at launch.
-        std::error_code ec;
-        for (fs::directory_iterator walk(getPresetsDir(), ec), end; !ec && walk != end; walk.increment(ec)) {
-            auto const& entry = *walk;
-            if (entry.path().extension() != ".json")
-                continue;
-            std::string presetName;
-            try {
-                presetName = entry.path().stem().string();
-            } catch (std::system_error const&) {
-                log::warn("[GucciBot] Presets: skipped \"{}\": Windows can't spell its name in this system's code "
-                          "page. Rename it with plain letters to load it.",
-                          gucci::pathToString(entry.path().filename()));
-                continue;
-            }
-            std::ifstream fin(entry.path());
+        // GucciBot (2026-12-22): any name, by tools/preset_files.hpp. One the
+        // system code page can't spell was skipped here (2026-10-23).
+        for (auto const& [presetName, file] : presetfiles::in(getPresetsDir())) {
+            std::ifstream fin(file);
             std::string json((std::istreambuf_iterator<char>(fin)), {});
             // A file a player can drop in the folder, read at every launch:
             // checked before matjson reads it (json_parse.hpp).
