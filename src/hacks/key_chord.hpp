@@ -38,6 +38,16 @@ namespace gucci::keychord {
         return shiftHeld && key > 0 ? key | kShift : key;
     }
 
+    // Whether a modifier besides Shift is held with `key`. GucciBot
+    // (2026-12-22): the key itself isn't one. Ctrl counts as held while its
+    // own press comes in, so Shift+Ctrl could be picked for a tab and never
+    // did anything; Shift+Alt the same.
+    constexpr bool otherMods(int key, bool ctrl, bool alt, bool command) {
+        bool const isCtrl = key == 0x11 || key == 0xA2 || key == 0xA3;
+        bool const isAlt = key == 0x12 || key == 0xA4 || key == 0xA5;
+        return (ctrl && !isCtrl) || (alt && !isAlt) || command;
+    }
+
     // Which of the hotkeys a key going down is, or -1. One with Shift comes
     // first, and needs Shift held and no other modifier (with Ctrl, Alt, the
     // Windows or the Command key it's some other shortcut). Then one without,
