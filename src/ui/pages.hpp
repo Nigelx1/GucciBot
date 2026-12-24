@@ -12,6 +12,9 @@ namespace gucci::ui::pages {
     // The menu's sidebar width (shell.cpp drawMain); RondoBot's gold line runs
     // down its inner edge.
     inline constexpr float kSidebarWidth = 150.f;
+    // ... as drawn: kSidebarWidth, grown with Text size past 1.40x as the
+    // page names in it are (Look::roomScale; shell.cpp).
+    float sidebarWidth();
 
     // Sidebar pages
     void themes();       // pages/themes.cpp: theme picker + custom theme editor

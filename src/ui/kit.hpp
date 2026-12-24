@@ -55,6 +55,9 @@ namespace gucci::ui::kit {
     // A tooltip while the mouse is over the row just finished (its label or
     // its control). Call it right after the row (after RowEnd or a *Row call).
     void RowTooltip(const char* tip);
+    // ImGui::SetTooltip as it is up to 1.40x Text size; past it, wrapped to
+    // fit the screen (a long one ran off it). Every tooltip goes through it.
+    void Tooltip(const char* fmt, ...) IM_FMTARGS(1);
 
     // ---- controls
 

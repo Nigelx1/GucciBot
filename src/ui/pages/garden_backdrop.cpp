@@ -79,7 +79,7 @@ namespace gucci::ui::pages {
         // meet it.
         float const round = style.WindowRounding;
         dl->AddRectFilled(ImVec2(a.x + round, b.y - 6.f), ImVec2(b.x - round, b.y - 3.f), col(kCelticsGold, 0.9f));
-        float const sideX = a.x + style.WindowPadding.x + kSidebarWidth + style.ItemSpacing.x * 0.5f;
+        float const sideX = a.x + style.WindowPadding.x + sidebarWidth() + style.ItemSpacing.x * 0.5f;
         dl->AddRectFilled(ImVec2(sideX - 1.f, a.y + style.WindowPadding.y), ImVec2(sideX + 1.f, b.y - 6.f),
                           col(kCelticsGold, 0.9f));
         dl->PopClipRect();

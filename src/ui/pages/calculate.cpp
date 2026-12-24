@@ -833,7 +833,7 @@ namespace gucci::ui::pages {
                 for (size_t i = 0; i < files.size(); ++i)
                     if (files[i] == path)
                         at = static_cast<int>(i);
-                ImGui::SetNextItemWidth(std::max(80.f, kit::Avail()));
+                ImGui::SetNextItemWidth(std::max(80.f * look().roomScale(), kit::Avail()));
                 if (kit::Dropdown(sound ? "##yoursound" : "##yourpicture", &at, files, "One already in bands/") &&
                     at >= 0 && at < static_cast<int>(files.size())) {
                     path = files[static_cast<size_t>(at)];
@@ -1078,7 +1078,7 @@ namespace gucci::ui::pages {
             bool const add = kit::Button("Add band");
             ImGui::EndDisabled();
             if (full && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%d bands is the most there can be.", static_cast<int>(fwio::kMaxBands));
+                kit::Tooltip("%d bands is the most there can be.", static_cast<int>(fwio::kMaxBands));
             if (add && !full) {
                 FrameWindowTier nt;
                 nt.id = 1;
@@ -1107,8 +1107,8 @@ namespace gucci::ui::pages {
                 g_changed = g_look = true;
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Smallest window first. A window takes the first band it fits, so where bands "
-                                  "overlap this changes which one it lands in.");
+                kit::Tooltip("Smallest window first. A window takes the first band it fits, so where bands "
+                             "overlap this changes which one it lands in.");
             ImGui::SameLine();
             if (kit::Button("Reset bands")) {
                 fwstore::resetBands();
@@ -1515,21 +1515,21 @@ namespace gucci::ui::pages {
                                                                      : "Calculate");
                         // GucciBot (2026-11-10): Ship Steering.
                         if (mk && !mk->manual && mk->steered && ImGui::IsItemHovered())
-                            ImGui::SetTooltip("Ship steering: %d shift%s of this ship input counted because taps "
-                                              "got it back to the macro's inputs, and it survived the next "
-                                              "click on them",
-                                              mk->steerSaved, mk->steerSaved == 1 ? "" : "s");
+                            kit::Tooltip("Ship steering: %d shift%s of this ship input counted because taps "
+                                         "got it back to the macro's inputs, and it survived the next "
+                                         "click on them",
+                                         mk->steerSaved, mk->steerSaved == 1 ? "" : "s");
 
                         ImGui::TableNextColumn();
                         if (mk && suggested(in)) {
                             ImGui::TextColored(look().pal.accent, "%s",
                                                fmt::format("{:g} frames", mk->suggestion).c_str());
                             if (ImGui::IsItemHovered())
-                                ImGui::SetTooltip("My suggestion is %g frames (Calculate counts %g): with the input "
-                                                  "before it moved across its own window, %.0f%% of %d positions "
-                                                  "give it that (Juice's Alignment-Independent method).",
-                                                  mk->suggestion, strictOf(*mk), mk->suggestCoverage * 100.f,
-                                                  mk->suggestAlignments);
+                                kit::Tooltip("My suggestion is %g frames (Calculate counts %g): with the input "
+                                             "before it moved across its own window, %.0f%% of %d positions "
+                                             "give it that (Juice's Alignment-Independent method).",
+                                             mk->suggestion, strictOf(*mk), mk->suggestCoverage * 100.f,
+                                             mk->suggestAlignments);
                             ImGui::SameLine();
                             ImGui::BeginDisabled(fw.running());
                             if (ImGui::SmallButton("Use") && act == Act::None) {

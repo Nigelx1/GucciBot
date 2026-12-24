@@ -45,8 +45,11 @@ namespace gucci::ui::pages {
         namespace ln = gucci::trainers::lane;
         using tr::Kind;
 
-        constexpr float kBarH = 92.f;
-        constexpr float kHeatH = 46.f;
+        // The click bar's height up to 1.40x Text size; past it, it grows with
+        // the words in it (macro, you, the seconds; Look::roomScale).
+        float barH() { return 92.f * look().roomScale(); }
+        // The death map's, the same way.
+        float heatH() { return 46.f * look().roomScale(); }
         constexpr int kHeatBins = 50;
 
         struct Message {
@@ -193,8 +196,9 @@ namespace gucci::ui::pages {
 
             float const w = kit::Avail();
             ImVec2 const p0 = ImGui::GetCursorScreenPos();
-            ImVec2 const p1(p0.x + w, p0.y + kBarH);
-            ImGui::InvisibleButton("##bar", ImVec2(w, kBarH));
+            float const grow = look().roomScale();
+            ImVec2 const p1(p0.x + w, p0.y + barH());
+            ImGui::InvisibleButton("##bar", ImVec2(w, barH()));
             bool const hovered = ImGui::IsItemHovered();
             bool const active = ImGui::IsItemActive();
 
@@ -231,9 +235,9 @@ namespace gucci::ui::pages {
                     tr::setPaused(k, false);
             }
             if (hovered && following)
-                ImGui::SetTooltip("The bar follows the level while it's open.");
+                kit::Tooltip("The bar follows the level while it's open.");
             else if (hovered && !active)
-                ImGui::SetTooltip("Drag to skim.");
+                kit::Tooltip("Drag to skim.");
 
             auto* dl = ImGui::GetWindowDrawList();
             // A look whose faded accent goes grey (the JMF look) draws the
@@ -243,8 +247,8 @@ namespace gucci::ui::pages {
             dl->AddRectFilled(p0, p1, u32(pal.raised, 0.55f), pal.radius);
             dl->PushClipRect(p0, p1, true);
 
-            float const laneTop = p0.y + 18.f;
-            float const laneMid = p0.y + 50.f;
+            float const laneTop = p0.y + 18.f * grow;
+            float const laneMid = p0.y + 50.f * grow;
             float const laneBot = p1.y - 6.f;
 
             // Segments, and the looped stretch outlined.
@@ -949,9 +953,9 @@ namespace gucci::ui::pages {
                     tr::setPaused(k, false);
             }
             if (hovered && following)
-                ImGui::SetTooltip("The lane follows the level while it's open.");
+                kit::Tooltip("The lane follows the level while it's open.");
             else if (hovered && !active)
-                ImGui::SetTooltip("Drag to skim.");
+                kit::Tooltip("Drag to skim.");
             // The verdict under the lane, on the theme's raised surface.
             VerdictSpot spot;
             spot.side = false;
@@ -965,11 +969,13 @@ namespace gucci::ui::pages {
 
         // What the colors and sizes mean, under the lane: at the card's body
         // size, in its text color, with swatches drawn as a lane 56 px tall
-        // would (a 1-frame note 22 px across, a 3-frame one 43).
+        // would (a 1-frame note 22 px across, a 3-frame one 43), bigger with
+        // the words past 1.40x Text size.
         void laneLegend(Kind k) {
             auto const& pal = look().pal;
             auto const v = ln::view(k);
-            float const sh = 56.f;
+            float const grow = look().roomScale();
+            float const sh = 56.f * grow;
             NoteSizes const z = noteSizes(sh);
             auto* dl = ImGui::GetWindowDrawList();
             enum class Swatch { Press, Slider, Hold };
@@ -990,7 +996,7 @@ namespace gucci::ui::pages {
             float const startX = p.x;
             float const right = p.x + kit::Avail();
             float const lineH = std::max(z.three * 2.f + z.edge * 2.f + 4.f, ImGui::GetTextLineHeight());
-            float const barLen = 44.f;
+            float const barLen = 44.f * grow;
             float y = p.y;
             for (auto const& it : items) {
                 float halfW = 0.f;  // the swatch's half width
@@ -1667,7 +1673,7 @@ namespace gucci::ui::pages {
                 if (ImGui::Selectable(line.c_str(), ps.selected == (int)i))
                     ps.selected = ps.selected == (int)i ? -1 : (int)i;
                 if (!seg.note.empty() && ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s", seg.note.c_str());
+                    kit::Tooltip("%s", seg.note.c_str());
                 ImGui::PopID();
             }
             kit::Gap(0.3f);
@@ -1803,8 +1809,8 @@ namespace gucci::ui::pages {
             }
             float const w = kit::Avail();
             ImVec2 const p0 = ImGui::GetCursorScreenPos();
-            ImVec2 const p1(p0.x + w, p0.y + kHeatH);
-            ImGui::InvisibleButton("##heat", ImVec2(w, kHeatH));
+            ImVec2 const p1(p0.x + w, p0.y + heatH());
+            ImGui::InvisibleButton("##heat", ImVec2(w, heatH()));
             auto* dl = ImGui::GetWindowDrawList();
             dl->AddRectFilled(p0, p1, u32(pal.raised, 0.55f), pal.radius);
             float const bw = w / kHeatBins;
@@ -1813,7 +1819,7 @@ namespace gucci::ui::pages {
                 if (n == 0)
                     continue;
                 float const t = (float)n / (float)std::max(1, most);
-                float const top = p1.y - 2.f - (kHeatH - 6.f) * t;
+                float const top = p1.y - 2.f - (heatH() - 6.f) * t;
                 dl->AddRectFilled(ImVec2(p0.x + b * bw + 1.f, top), ImVec2(p0.x + (b + 1) * bw - 1.f, p1.y - 2.f),
                                   u32(mix(pal.warn, pal.bad, t), 0.9f), 2.f);
             }
@@ -1825,8 +1831,8 @@ namespace gucci::ui::pages {
             if (ImGui::IsItemHovered()) {
                 int const b = std::clamp((int)((ImGui::GetIO().MousePos.x - p0.x) / bw), 0, kHeatBins - 1);
                 int const from = b * 100 / kHeatBins;
-                ImGui::SetTooltip("%d-%d%%: %d death%s", from, from + 100 / kHeatBins, bins[(size_t)b],
-                                  bins[(size_t)b] == 1 ? "" : "s");
+                kit::Tooltip("%d-%d%%: %d death%s", from, from + 100 / kHeatBins, bins[(size_t)b],
+                             bins[(size_t)b] == 1 ? "" : "s");
             }
             // The scale under it; the green line is the session best.
             UseFont f(Font::Small);
@@ -2163,7 +2169,7 @@ namespace gucci::ui::pages {
             auto* gb = GucciEngine::get();
             auto s = tr::state(k);
             ImGuiIO const& io = ImGui::GetIO();
-            float const w = std::min(io.DisplaySize.x - 40.f, 960.f);
+            float const w = std::min(io.DisplaySize.x - 40.f, 960.f * look().roomScale());
             ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y - 20.f), ImGuiCond_Always,
                                     ImVec2(0.5f, 1.f));
             ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0.f), ImVec2(w, FLT_MAX));

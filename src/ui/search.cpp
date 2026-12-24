@@ -891,7 +891,7 @@ namespace gucci::ui::search {
                 ImGui::GetWindowDrawList()->AddText(whereAt, ImGui::GetColorU32(pal.muted), where.c_str());
                 ImGui::PopClipRect();
                 if (!r.hint.empty() && ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s", r.hint.c_str());
+                    kit::Tooltip("%s", r.hint.c_str());
                 ImGui::PopID();
             }
             if (g_results.size() >= kMaxResults)

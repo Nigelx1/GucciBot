@@ -64,6 +64,13 @@ namespace gucci::ui::layout {
         int g_cascade = 0;          // windows past the screen's room so far
         int g_folds = 0;            // windows folded for want of room, this frame
         int g_foldsLast = 0;        // ... and last frame: room kept for their title bars
+        // GucciBot (2026-12-22): past 1.40x more of a page's windows are
+        // folded, and one taller than its column took all of it, so up to
+        // seven title bars lay over the first windows. It leaves room under it
+        // for this many of them now. That only goes up, until the text, the
+        // screen or the windows shown change, so nothing swings to and fro.
+        int g_leave = 0;
+        int g_tall = 0;             // windows taller than their column, this frame
         ImGuiWindow* g_seekWin = nullptr;  // a search result's window, drawn this frame
 
         std::string const kSaveKey = "ui_windows";
@@ -93,6 +100,7 @@ namespace gucci::ui::layout {
         void save() {
             geode::Mod::get()->setSavedValue<std::string>(kSaveKey, toJson().dump(matjson::NO_INDENTATION));
             g_dirty = false;
+            g_leave = 0;
         }
 
         float columnX(size_t i) {
@@ -105,7 +113,9 @@ namespace gucci::ui::layout {
         // title bar alone until it's opened (and then stays where it is).
         ImVec2 tile(float want, float& maxH, bool& fold) {
             fold = false;
-            float const full = std::max(120.f, g_bottom - g_top);
+            // The least a window is opened at grows with the text past 1.40x.
+            float const grow = look().roomScale();
+            float const full = std::max(120.f * grow, g_bottom - g_top);
             float const h = std::min(want, full);
             size_t best = 0;
             for (size_t i = 1; i < g_cols.size(); ++i)
@@ -118,13 +128,21 @@ namespace gucci::ui::layout {
             // title bars, by a window that would take the rest of it.
             float const cols = static_cast<float>(std::max<size_t>(1, g_cols.size()));
             float const keep = std::ceil(static_cast<float>(g_foldsLast) / cols) * (titleH + kGap);
+            if (grow > 1.f && want > full + 0.5f && y <= g_top + 0.5f) {
+                // Past 1.40x: taller than the whole column (g_leave).
+                ++g_tall;
+                float const under = g_leave > 0 ? static_cast<float>(g_leave) * (titleH + kGap) + 1.f : 0.f;
+                maxH = std::max(160.f * grow, full - under);
+                g_cols[best] = y + maxH + kGap;
+                return ImVec2(std::round(columnX(best)), std::round(y));
+            }
             if (y + h <= g_bottom + 0.5f) {
                 // It fits.
                 maxH = full;
                 g_cols[best] = y + h + kGap;
                 return ImVec2(std::round(columnX(best)), std::round(y));
             }
-            if (room - keep >= 160.f) {
+            if (room - keep >= 160.f * grow) {
                 // Most of it does: the rest scrolls inside it.
                 maxH = room - keep;
                 g_cols[best] = y + maxH + kGap;
@@ -375,12 +393,23 @@ namespace gucci::ui::layout {
 
     void frameBegin(float top) {
         ImVec2 const display = ImGui::GetIO().DisplaySize;
-        g_width = std::round(std::clamp(display.x * 0.22f, 300.f, 380.f) * std::clamp(look().textScale, 0.8f, 1.4f));
+        float const width0 = g_width, top0 = g_top, bottom0 = g_bottom;
+        // As wide as the text needs, Text size's whole range (0.80x to 2.00x),
+        // once the slider is let go (Look::settledTextScale). Grown and moved
+        // under the held slider, the Look card moved the slider itself, so
+        // its value could swing between the ends with the mouse held still.
+        g_width = std::round(std::clamp(display.x * 0.22f, 300.f, 380.f) *
+                             std::clamp(look().settledTextScale(), 0.8f, Look::kMaxTextScale));
         g_width = std::max(160.f, std::min(g_width, display.x - 2.f * kMargin));
         g_top = std::round(top);
         g_bottom = display.y - kMargin;
         int const n = std::max(1, static_cast<int>((display.x - 2.f * kMargin + kGap) / (g_width + kGap)));
         g_cols.assign(static_cast<size_t>(n), g_top);
+        if (g_width != width0 || g_top != top0 || g_bottom != bottom0)
+            g_leave = 0;
+        else if (g_cascade > 0 && g_tall > 0)
+            g_leave = std::min(16, g_leave + (g_cascade + g_tall - 1) / g_tall);
+        g_tall = 0;
         g_cascade = 0;
         g_foldsLast = g_folds;
         g_folds = 0;
