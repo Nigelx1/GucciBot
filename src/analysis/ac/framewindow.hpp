@@ -278,6 +278,10 @@ class FrameWindowAnalyzer {
     void notePress(uint32_t frame, bool player2, bool splittable,
                    bool onGround, double yVelocity);
     uint32_t legPressFrame() const { return m_legPressFrame; }
+    // GucciBot (2026-12-22): GD has just taken a jump release from a button
+    // side (`side2`: player 2's) in the capture pass, and whether it ended a
+    // dash orb's dash (hook_gjbasegamelayer.cpp, passButton).
+    void noteRelease(bool side2, bool endedDash);
 
     // GucciBot (2026-10-23): one physics tick of a test run, for the Leg
     // Trail. From the engine's settled point, every tick: a batched step only
@@ -690,6 +694,10 @@ class FrameWindowAnalyzer {
     SLValuePtr<bool> m_orbAwareReleaseSkip = SLValue<bool>::create(
         "framewindow.orb_release_skip",
         &SLSettings::get()->frameWindow.orbAwareReleaseSkip);
+    // GucciBot (2026-12-22): Dash orb releases (release_rules.hpp).
+    SLValuePtr<bool> m_testDashReleases = SLValue<bool>::create(
+        "framewindow.dash_releases",
+        &SLSettings::get()->frameWindow.testDashReleases);
 
    private:
     struct Sample {
@@ -699,6 +707,7 @@ class FrameWindowAnalyzer {
         bool release = false;
         bool orbDash = false;
         bool orbNonDash = false;
+        bool endsDash = false;  // a release that ended a dash orb's dash (noteRelease)
         slc::ActionType type = slc::ActionType::Jump;
         size_t actionIndex = 0;
         char gamemode = 'C';
@@ -1061,6 +1070,9 @@ class FrameWindowAnalyzer {
     std::vector<tbuf::Sample> m_trailP2;
 
     uint32_t m_captureHeartbeat = 0;
+    // GucciBot (2026-12-22): the capture tick's first jump release, by button
+    // side: 0 none, 1 it ended no dash, 2 it ended one (noteRelease).
+    std::array<uint8_t, 2> m_tickRelease{};
     uint32_t m_legCounter = 0;
 
     uint32_t m_generation = 0;

@@ -864,6 +864,21 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         }
     }
 
+    // GD's own handleButton, watched for Calculate (GucciBot, 2026-12-22): in
+    // the capture pass, did this release end a dash orb's dash? GD ends one in
+    // PlayerObject::releaseButton, for each player the click moves, so that
+    // player is dashing right before this call and not right after it, on the
+    // edge of a tick and in the middle of a split one alike.
+    void passButton(bool pressed, int button, bool player1) {
+        auto& acfw = ::Bot::get()->frameWindow();
+        bool const watch = !pressed && button == 1 && acfw.capturing();
+        bool const dash1 = watch && m_player1 && m_player1->m_isDashing;
+        bool const dash2 = watch && m_player2 && m_player2->m_isDashing;
+        GJBaseGameLayer::handleButton(pressed, button, player1);
+        if (watch)
+            acfw.noteRelease(!player1, (dash1 && !m_player1->m_isDashing) || (dash2 && !m_player2->m_isDashing));
+    }
+
     void handleButton(bool pressed, int button, bool player1) {
         auto* gb = GucciEngine::get();
         // GucciBot's own button events (editor playtest start, the let-go at a
@@ -929,7 +944,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         //     run and died on a cold replay at 10%.
         if (!gb->isRecording() || gb->updater.inputFpsActive() ||
             cbf::Engine::get()->m_midStep || scbf::LiveRecorder::get().recording() || s_queueRecorded) {
-            return GJBaseGameLayer::handleButton(pressed, button, player1);
+            return passButton(pressed, button, player1);
         }
         addInputToReplay({.m_button = (PlayerButton)button,
                           .m_isPush = pressed,

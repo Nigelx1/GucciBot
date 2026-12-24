@@ -214,6 +214,7 @@ Calculate measures, for every input in the loaded macro, how many frames you had
 
 - The windows only show while a macro plays.
 - Only windows of **10 frames or less** get a marker (that's where the color bands stop), so an easy level may show just a few.
+- Letting go gets a window of its own where it's a timing: in wave and robot, in ship and swing, and in every gamemode when it ends a dash orb **(new in 2.1)**. Other cube, ball, UFO and spider releases get one only with **All releases** on. The switches are on the **Measurement** card, under **Releases**.
 - **Calculate > Overlay** changes how the markers look (**Default Look** draws them the way NaN GD's videos do; it's off until you turn it on), and **Bands** sets the colors for each window size.
 - While **Default Look** is on, the markers use NaN GD's colors and legend instead of your bands, so changing a band asks whether to turn Default Look off (once per launch) **(new in 2.0.2)**.
 

@@ -69,7 +69,7 @@ static std::string settingsText(int indent, bool atMax) {
           "fwac_show_setup_range", "fwac_mark_setup_varying", "fwac_setup_hold_modes", "fwac_show_hz",
           "fwac_analysis_visuals", "fwac_lock_camera", "fwac_hide_spawn", "fwac_leg_trail", "fwac_adaptive_budget",
           "fwac_full_range_sweep", "fwac_check_past_next", "fwac_two_player_fixes2", "fwac_ship_steering",
-          "fwac_subtick_off_tick_edges", "fwac_steer_subtick_merge", "fwac_test_ship_releases",
+          "fwac_subtick_off_tick_edges", "fwac_steer_subtick_merge", "fwac_test_dash_releases", "fwac_test_ship_releases",
           "fwac_test_all_releases", "fwac_orb_aware_skip", "fwac_analysis_overlay", "fwac_show_markers",
           "fwac_show_desynced", "fwac_show_timing", "fwac_show_hud", "fwac_play_sounds", "fwac_circle_skin",
           "fwac_lstar_enabled", "fwac_lstar_hud", "fwac_dependent_search", "fwac_suggest", "fwac_label_releases",

@@ -252,6 +252,11 @@ struct FrameWindowSettings {
     // and dropped the sub-tick edges; with this on it gets both: the earlier
     // and the later of each side's edges (4272: -0.94 and +3, 3.95).
     bool steerSubtickMerge = false;
+    // GucciBot (2026-12-22): Dash orb releases (Nigel: a dash orb has two
+    // timings, the click and the let-go, in every mode). A release that ends a
+    // dash is measured whatever the three switches after it say
+    // (release_rules.hpp).
+    bool testDashReleases = true;
     bool testShipReleases = true;
     bool testAllReleases = false;
     bool orbAwareReleaseSkip = true;

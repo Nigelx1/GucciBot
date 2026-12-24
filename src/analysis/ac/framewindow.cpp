@@ -10,6 +10,7 @@
 #include "band_pick.hpp"
 #include "cbf.hpp"
 #include "default_look.hpp"
+#include "release_rules.hpp"
 
 #include <limits>
 
@@ -612,6 +613,7 @@ FrameWindowAnalyzer::StepResult FrameWindowAnalyzer::stepToward(PlayLayer* pl,
         }
 
         auto const stepStart = Clock::now();
+        m_tickRelease = {};
         updater.stepOnce();
         if (batch > 1) {
             updater.m_analysisBatch = batch;
@@ -731,13 +733,22 @@ FrameWindowAnalyzer::StepResult FrameWindowAnalyzer::stepToward(PlayLayer* pl,
                     s.position = sp->getPosition();
                     s.gamemode = gamemodeOf(sp);
                     if (!s.release) classifyOrbs(sp, s.orbDash, s.orbNonDash);
+                    // GucciBot (2026-12-22): all of this is read once the
+                    // tick is over, and so is a dash this release ended. So
+                    // that was noted as GD took the release (noteRelease),
+                    // from the side playback queued it on.
+                    if (s.release && s.type == slc::ActionType::Jump) {
+                        bool const side2 =
+                            Bot::get()->replaySystem().playerFlipped(s.player2);
+                        s.endsDash = m_tickRelease[side2 ? 1 : 0] == 2;
+                    }
                     FWLOG(
                         "[fw][capture] sample {}/{} frame={} now={} p{} {} "
-                        "gm={} pos=({:.1f},{:.1f}) orbD={} orbN={}",
+                        "gm={} pos=({:.1f},{:.1f}) orbD={} orbN={} endsDash={}",
                         m_index + 1, m_samples.size(), s.frame, now,
                         s.player2 ? 2 : 1, s.release ? "release" : "press",
                         s.gamemode, s.position.x, s.position.y, s.orbDash,
-                        s.orbNonDash);
+                        s.orbNonDash, s.endsDash);
                 } else {
                     FWLOG(
                         "[fw][capture] sample {}/{} frame={} NO PLAYER OBJECT "
@@ -837,6 +848,14 @@ void FrameWindowAnalyzer::notePress(uint32_t frame, bool player2,
     m_legPressYVel = yVelocity;
 }
 
+// GucciBot (2026-12-22): the first release of a side on a tick is the one that
+// can have a window. A second one ends a click that began on this very tick,
+// and such a release is folded into its click (foldSwiftClicks).
+void FrameWindowAnalyzer::noteRelease(bool side2, bool endedDash) {
+    auto& note = m_tickRelease[side2 ? 1 : 0];
+    if (note == 0) note = endedDash ? 2 : 1;
+}
+
 void FrameWindowAnalyzer::releaseCheckpoint() {
     if (m_cpObject) {
         m_cpObject->release();
@@ -933,14 +952,20 @@ void FrameWindowAnalyzer::foldSwiftClicks() {
 }
 
 void FrameWindowAnalyzer::applyOrbAwareSkip() {
-    bool const testShip = m_testShipReleases->inner();
-    bool const allReleases = m_testAllReleases->inner();
-    bool const orbSkip = m_orbAwareReleaseSkip->inner();
+    // GucciBot (2026-12-22): the rules are in release_rules.hpp now, with one
+    // of their own for a release that ends a dash orb's dash.
+    gucci::releases::Switches const on{
+        .dash = m_testDashReleases->inner(),
+        .ship = m_testShipReleases->inner(),
+        .all = m_testAllReleases->inner(),
+        .orbSkip = m_orbAwareReleaseSkip->inner(),
+    };
 
     std::vector<Sample> kept;
     kept.reserve(m_samples.size());
 
     bool lastOrbNonDash[2] = {false, false};
+    int dashEnds = 0;
 
     for (auto const& s : m_samples) {
         int const p = s.player2 ? 1 : 0;
@@ -951,17 +976,16 @@ void FrameWindowAnalyzer::applyOrbAwareSkip() {
             continue;
         }
 
-        char const gm = s.gamemode;
-        if (!allReleases && gm != 'V' && gm != 'H' && gm != 'W' && gm != 'R')
-            continue;
-        if ((gm == 'H' || gm == 'W') && !testShip) continue;
-        if (orbSkip && gm == 'R' && lastOrbNonDash[p]) continue;
-
-        kept.push_back(s);
+        if (s.endsDash) dashEnds++;
+        if (gucci::releases::measured(s.gamemode, s.endsDash,
+                                      lastOrbNonDash[p], on))
+            kept.push_back(s);
     }
 
-    FWLOG("[fw][samples] release filter: {} -> {} (ship={} all={} orbSkip={})",
-          m_samples.size(), kept.size(), testShip, allReleases, orbSkip);
+    FWLOG("[fw][samples] release filter: {} -> {} (ship={} all={} orbSkip={} "
+          "dash={}, {} release(s) end a dash orb)",
+          m_samples.size(), kept.size(), on.ship, on.all, on.orbSkip, on.dash,
+          dashEnds);
     m_filtered += static_cast<int>(m_samples.size() - kept.size());
 
     m_samples.swap(kept);

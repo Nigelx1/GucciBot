@@ -477,9 +477,9 @@ namespace gucci::ui::pages {
                      "Also joins a click to the press before it when all that's between them is that player's "
                      "releases Calculate doesn't measure: cube, ball, UFO and spider ones unless All releases is on, "
                      "ship and swing ones with Ship and swing releases off, robot ones after a non-dash orb with "
-                     "Orb-aware release skip on, and any release on its press's frame. The Search distance then "
-                     "counts from the last of those releases, not from the press. Off by default because it changes "
-                     "those modes' counts",
+                     "Orb-aware release skip on (one that ends a dash orb is none of these while Dash orb releases "
+                     "is on), and any release on its press's frame. The Search distance then counts from the last of "
+                     "those releases, not from the press. Off by default because it changes those modes' counts",
                      &FW::setupAcrossReleases);
                 flag("Show setup range", "Reports those inputs as the range their setup can produce, \"Can be from 1 "
                                          "to 4\"",
@@ -502,14 +502,20 @@ namespace gucci::ui::pages {
             }
 
             kit::Section("Releases");
+            // GucciBot (2026-12-22): it counts whatever the three below it say
+            // (ac/release_rules.hpp).
+            flag("Dash orb releases",
+                 "Measure the release that ends a dash orb, in every mode. The switches below are for the other "
+                 "releases",
+                 &FW::testDashReleases);
             flag("Ship and swing releases", "Measure releases in ship and swing", &FW::testShipReleases);
             flag("All releases",
-                 "Also cube, ball, UFO and spider releases. Holding still affects physics there, just less. Roughly "
-                 "doubles the run time",
+                 "Also the other cube, ball, UFO and spider releases. Holding still affects physics there, just "
+                 "less. Roughly doubles the run time",
                  &FW::testAllReleases);
             flag("Orb-aware release skip",
                  "Skips robot releases when the click before touched a non-dash orb, since those can't be retimed "
-                 "separately",
+                 "separately. Dash orb releases aren't skipped",
                  &FW::orbAwareReleaseSkip);
 
             ImGui::EndDisabled();
