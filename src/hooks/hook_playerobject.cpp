@@ -2,6 +2,7 @@
 #include "analysis/ac/cbf.hpp"
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/trajectory.hpp"
+#include "hooks/gd_checkpoints.hpp"
 #include "hooks/pause_hold.hpp"
 #include "hooks/util_midhook.hpp"
 #include "core/gd_addresses.hpp"
@@ -487,13 +488,22 @@ class $modify(GB7PlayerObject, PlayerObject) {
     // fix places and restores checkpoints itself, so letting GD drop one from
     // under it desyncs the two. Silicate suppresses this outright.
     void removePendingCheckpoint() {
-        return;
+#if GB_GD_CHECKPOINT_POLL
+        // GucciBot (2026-12-24): where GD may run its own tryPlaceCheckpoint
+        // (an iPhone), it also has to take back the one it made: at a respawn,
+        // a gamemode change or a checkpoint placed by hand, a leftover one
+        // would be stored later, from another attempt. Nothing to do where the
+        // hook below sees every call: then there never is one.
+        PlayerObject::removePendingCheckpoint();
+#endif
     }
 
     // Replaces GD's placement with a timeout, so holding the key does not
     // spray checkpoints. 0.2s in quick mode, 1s otherwise, measured on the
     // game state's own clock rather than real time.
     void tryPlaceCheckpoint() {
+        if (gucci::gdcheckpoints::bypassPlacing())  // test builds only
+            return PlayerObject::tryPlaceCheckpoint();
         if (!GameManager::get()->getGameVariable("0027"))
             return;
         double const timeout = this->m_quickCheckpointMode ? 0.2 : 1.0;

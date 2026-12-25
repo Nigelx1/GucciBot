@@ -273,6 +273,18 @@ namespace gucci::gdcheckpoints {
             return std::find(s_adopted.begin(), s_adopted.end(), cp) != s_adopted.end();
         }
 
+        // GucciBot (2026-12-24): checkpoints GD made but hasn't stored as a
+        // practice checkpoint yet, each with GucciBot's half from the moment
+        // GD made it: its delayed auto checkpoint (m_pendingCheckpoint, stored
+        // about 250 ticks later) and the platformer checkpoints touched before
+        // practice mode went on. No reference is held; `made` (GD's count at
+        // its making) tells a new one at a freed one's address apart.
+        struct Early {
+            SavedCheckpointState state;
+            int made = 0;
+        };
+        std::vector<Early> s_early;
+
         // On one of GucciBot's lists already: its own checkpoints, and the
         // ones its resets hand GD for a moment (handleResetWithCheckpoints).
         bool known(GucciPracticeFix const& pf, CheckpointObject* cp) {
@@ -343,9 +355,60 @@ namespace gucci::gdcheckpoints {
             InTick,  // inside an update, at the start of the next tick: the net
         };
 
+        Early* earlyOne(CheckpointObject* cp) {
+            for (auto& e : s_early)
+                if (e.state.m_checkpoint == cp && e.made == cp->m_commandIndex)
+                    return &e;
+            return nullptr;
+        }
+
+        // GucciBot (2026-12-24): GD makes these at the end of a tick too (the
+        // 2.2081 Windows binary: update calls tryPlaceCheckpoint right before
+        // processCheckpoints), so the look that saves a stored one is also the
+        // right moment to keep GucciBot's half of one that isn't stored yet.
+        void keepEarly(PlayLayer* pl, GucciPracticeFix& pf, Moment when) {
+            auto* gdList = pl->m_checkpointArray;
+            auto* pending = pl->m_player1->m_pendingCheckpoint;
+            std::erase_if(s_early, [&](Early const& e) {
+                auto* cp = e.state.m_checkpoint;
+                return (cp != pending && !gdList->containsObject(cp)) || e.made != cp->m_commandIndex;
+            });
+            auto const keep = [&](CheckpointObject* cp) {
+                if (!cp || earlyOne(cp) || known(pf, cp))
+                    return;
+                Early e;
+                e.state = pf.createCheckpoint(cp, GucciEngine::get()->updater.getFrame());
+                e.made = cp->m_commandIndex;
+                if (when == Moment::InTick) {
+                    nodePosition(e.state.m_player1);
+                    nodePosition(e.state.m_player2);
+                }
+                s_early.push_back(e);
+            };
+            keep(pending);
+            if (!pl->m_isPracticeMode)
+                for (unsigned i = 0; i < gdList->count(); ++i)
+                    keep(static_cast<CheckpointObject*>(gdList->objectAtIndex(i)));
+        }
+
         void save(PlayLayer* pl, CheckpointObject* cp, Moment when) {
             auto* gb = GucciEngine::get();
             auto& pf = gb->practiceFix;
+            // Made earlier than GD stored it: with the player and the frame of
+            // then, as its level is. Not in the step-back store, which goes by
+            // frame and is past that one.
+            if (auto* e = earlyOne(cp)) {
+                static bool s_logged = false;
+                if (!s_logged) {
+                    s_logged = true;
+                    log::info("[GucciBot] Checkpoint: GD stored one it made earlier, at frame {} (now {}): saved "
+                              "from that frame. Logged once.",
+                              e->state.m_frameOffset, gb->updater.getFrame());
+                }
+                pf.m_savedCheckpoints.push_back(e->state);
+                s_early.erase(s_early.begin() + (e - s_early.data()));
+                return;
+            }
             uint32_t const frame = gb->updater.getFrame();
             pf.saveCurrent(cp, frame);
             if (when == Moment::InTick) {
@@ -389,6 +452,7 @@ namespace gucci::gdcheckpoints {
             if (pl == gucci::SLRenderer::get()->m_quittingLayer)
                 return;
             auto* gdList = pl->m_checkpointArray;
+            keepEarly(pl, gb->practiceFix, when);
             // Nothing new: GD's list is the adopted ones, in order (GD adds at
             // the end and takes from either end). Always so where the hooks
             // see every checkpoint: both are empty there.
@@ -448,6 +512,7 @@ namespace gucci::gdcheckpoints {
 
     void clear() {
         s_adopted.clear();
+        s_early.clear();
     }
 
 } // namespace gucci::gdcheckpoints

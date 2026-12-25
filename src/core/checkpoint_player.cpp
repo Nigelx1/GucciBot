@@ -106,7 +106,9 @@ namespace gucci {
         p->m_ringJumpRelated = m_ringJumpRelated;
         p->GB_FIELD(m_ringRelatedSet, m_usedRings) = m_ringRelatedSet;
         p->m_objectSnappedTo = m_objectSnappedTo;
+#if !GB_GD_CHECKPOINT_POLL
         p->m_pendingCheckpoint = m_pendingCheckpoint;
+#endif  // else GD's own, which it frees itself: a kept one could be gone (hooks/gd_checkpoints.hpp)
         p->m_onFlyCheckpointTries = m_onFlyCheckpointTries;
         p->m_maybeSpriteRelated = m_maybeSpriteRelated;
         p->m_useLandParticles0 = m_useLandParticles0;
