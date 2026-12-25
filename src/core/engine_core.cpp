@@ -3510,7 +3510,9 @@ namespace gucci {
         showHitboxes = pick(false, "hack_hitboxes", nullptr);
         pathPreview = pick(false, "hack_trajectory", nullptr);
         pathLength = pick(312, "hack_trajectory_len", nullptr);
-        pathMovingObjects = pick(false, "hack_trajectory_moving", nullptr);
+        // On by default since 2026-12-25 (Nigel), under a new key: Geode writes a
+        // default it reads into the save, so the old one holds "off" for everyone.
+        pathMovingObjects = pick(true, "hack_trajectory_moving2", nullptr);
         pathMoveStepInterval = std::clamp(pick(1, "hack_trajectory_move_interval", nullptr), 1, 30);
         layoutMode = pick(false, "hack_layout_mode", "hack_layoutMode");
         noMirrorEffect = pick(false, "hack_no_mirror", "hack_noMirror");

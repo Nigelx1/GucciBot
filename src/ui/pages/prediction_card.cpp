@@ -52,10 +52,10 @@ namespace gucci::ui::pages {
             if (kit::SliderRow("Length", "How far ahead, in ticks; at 240 TPS, 240 is one second", &gb->pathLength,
                                kMinPathTicks, kMaxPathTicks, "%d ticks"))
                 mod->setSavedValue<int>("hack_trajectory_len", gb->pathLength);
-            if (kit::SwitchRow("Moving objects", "Blocks and hazards that are moving keep moving along the lines. "
-                                                 "Off: they stay where they are now",
+            if (kit::SwitchRow("Moving objects", "On by default. Blocks and hazards that are moving keep moving along the "
+                                                 "lines. Off: they stay where they are now",
                                &gb->pathMovingObjects))
-                saveSwitch("hack_trajectory_moving", gb->pathMovingObjects);
+                saveSwitch("hack_trajectory_moving2", gb->pathMovingObjects);
             if (gb->pathMovingObjects &&
                 kit::SliderRow("Move them every", "Places them every this many ticks of a line instead of every "
                                                   "tick: faster, less exact",

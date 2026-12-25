@@ -1036,7 +1036,7 @@ namespace gucci {
         // they will be, not frozen where they are now. Off by default -- it
         // costs frames. Step Interval runs the move step every N predicted
         // frames instead of every one, trading accuracy for speed.
-        bool pathMovingObjects = false;
+        bool pathMovingObjects = true;
         int pathMoveStepInterval = 1;
         // Pathfinder v2 step 1: draw, per frame, whether pressing would change
         // anything at all from here. Diagnostic only -- the search does not
