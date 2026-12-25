@@ -937,10 +937,36 @@ int main() {
         // UTF-8: plain, accented, CJK, an emoji, the last code point, a NUL.
         for (std::string const t : {std::string(""), std::string("Perfect"), std::string("C:\\Users\\x\\fw_1.wav"),
                                     std::string("Vid\xC3\xA9" "o.ogg"), std::string("\xE5\xAE\x8C\xE7\x92\xA7"),
-                                    std::string("\xF0\x9F\x8E\xAF 1f"), std::string("\xF4\x8F\xBF\xBF"),
-                                    std::string("a\0b", 3)}) {
+                                    std::string("\xF0\x9F\x8E\xAF 1f"), std::string("\xF4\x8F\xBF\xBF")}) {
             CHECK(valid(t));
             CHECK(bandText(t) == t);
+        }
+        // UTF-8 with a control character: emptied. A NUL ended the path early
+        // where the file was opened, so a DLL passed for a picture by its name
+        // (saved.json's names only go through bandText).
+        {
+            using gucci::bandpath::hasControl;
+            using gucci::bandpath::Kind;
+            using gucci::bandpath::ofKind;
+            std::string const dll("avformat-62.dll\0.png", 20);
+            CHECK(ofKind(dll, Kind::Picture) && valid(dll) && hasControl(dll));
+            CHECK(bandText(dll).empty() && bandFile(dll, Kind::Picture).empty());
+            CHECK(bandText(std::string("a\0b", 3)).empty());
+            for (int c = 0; c < 0x100; ++c) {
+                std::string const t = std::string("bands/a") + static_cast<char>(c) + "b.ogg";
+                bool const control = c < 0x20 || c == 0x7F;
+                CHECK(hasControl(t) == control);
+                if (c < 0x80)
+                    CHECK(bandText(t) == (control ? std::string() : t));
+            }
+        }
+        // Which band sounds play from their file, not decoded whole first.
+        {
+            using gucci::bandpath::playsFromFile;
+            CHECK(!playsFromFile(1, 100) && !playsFromFile(500, 88'200) && !playsFromFile(30'000, 5'292'000));
+            CHECK(playsFromFile(30'001, 5'292'176) && playsFromFile(8'000'000, 1'411'200'000));
+            CHECK(playsFromFile(10'000, (std::uint64_t{16} << 20) + 1) && !playsFromFile(10'000, std::uint64_t{16} << 20));
+            CHECK(playsFromFile(0, 0));
         }
         // Not UTF-8: lone surrogates (what matjson makes of the escape for
         // one), a cut-off character, stray continuation bytes, overlong
@@ -1818,6 +1844,7 @@ int main() {
                 std::string const name(u.begin(), u.end());
                 bool const isOwn = std::find(own.begin(), own.end(), name) != own.end();
                 CHECK(bandSound(name) == isOwn);
+                CHECK(gucci::bandpath::packsBundled(name) == (isOwn ? name : std::string()));
                 if (!isOwn && (ofKind(name, Kind::Sound) || ofKind(name, Kind::Picture))) {
                     leftOut++;
                     CHECK(inModFolders(name));
@@ -1851,6 +1878,7 @@ int main() {
               "fw_assets/fw_1.wav", "x/fw_1.wav", "fw_1.wav.wav", "\xEF\xBD\x86w_1.wav", "fw\xE2\x80\x8B_1.wav",
               "big_brrr.mp3", "big_brrr_brrrbot.mp3", "jupiter_music.mp3", "juice_song.ogg"}) {
             CHECK(!bandSound(t) && !modsOwnName(t, Kind::Sound));
+            CHECK(gucci::bandpath::packsBundled(t).empty());  // a sound pack's: the default clip
             CHECK(sound(t).empty() && picture(t).empty());
         }
 

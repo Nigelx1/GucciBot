@@ -211,7 +211,9 @@ namespace gucci::fwio {
     }
 
     // A band's text, legend group, sound or picture as loadTiers reads it
-    // from a settings text (or saved.json): empty when it isn't UTF-8. The
+    // from a settings text (or saved.json): empty when it isn't UTF-8, or has
+    // a control character in it (bandpath::hasControl; the band editor's own
+    // fields take none). The
     // sound's and the picture's names become file paths, and on Windows a
     // path made from text that isn't UTF-8 throws and closes the game (found
     // by an independent review: JSON's escape for half of a surrogate pair is
@@ -219,7 +221,7 @@ namespace gucci::fwio {
     // Bells, the shape, the window as its label. (A settings text's sound
     // and picture go through bandFile, which checks this too.)
     inline std::string bandText(std::string s) {
-        return utf8::valid(s) ? s : std::string();
+        return utf8::valid(s) && !bandpath::hasControl(s) ? s : std::string();
     }
 
     // A band's sound or picture as loadTiers reads it from a settings text:

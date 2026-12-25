@@ -30,6 +30,35 @@ static std::unordered_set<std::string> s_failed;
 // brought in later is found then. Emptied with the cache.
 static std::unordered_map<std::string, std::string> s_onDisk;
 
+// GucciBot (2026-12-24): the files too long to decode whole
+// (bandpath::playsFromFile), each with the streams it plays from: one per
+// voice, as FMOD plays a stream once at a time. At most MAX_ACTIVE_VOICES,
+// used again once a voice has ended. Emptied with the cache.
+static std::unordered_map<std::string, std::vector<FMOD::Sound*>> s_streams;
+
+static FMOD::Sound* openStream(FMOD::System* sys, std::string const& key) {
+    FMOD::Sound* s = nullptr;
+    if (sys->createSound(key.c_str(), FMOD_DEFAULT | FMOD_LOOP_OFF | FMOD_CREATESTREAM, nullptr, &s) != FMOD_OK)
+        return nullptr;
+    return s;
+}
+
+// A stream of the pool that no voice is playing, or a new one.
+static FMOD::Sound* freeStream(FMOD::System* sys, std::string const& key, std::vector<FMOD::Sound*>& pool,
+                               std::vector<FMOD::Channel*> const& voices) {
+    for (auto* s : pool) {
+        bool busy = false;
+        for (auto* c : voices) {
+            FMOD::Sound* cur = nullptr;
+            busy |= c && c->getCurrentSound(&cur) == FMOD_OK && cur == s;
+        }
+        if (!busy) return s;
+    }
+    auto* s = openStream(sys, key);
+    if (s) pool.push_back(s);
+    return s;
+}
+
 bool FrameWindowSound::ensureChannelGroup(FMOD::System* sys) {
     if (!sys) return false;
     if (s_group) return true;
@@ -94,22 +123,38 @@ void FrameWindowSound::play(std::string const& path, float volume) {
     FMOD::Sound* sound = nullptr;
     if (auto it = s_cache.find(key); it != s_cache.end()) {
         sound = it->second;
-    } else {
+    } else if (!s_streams.contains(key)) {
         // GucciBot (2026-11-29): not a file FMOD couldn't open before, so a
         // file that isn't a sound is read once, not at every marker. Found
         // by an independent review.
         if (s_failed.contains(key)) return;
 
-        FMOD_RESULT res = sys->createSound(
-            key.c_str(), FMOD_DEFAULT | FMOD_LOOP_OFF | FMOD_CREATESAMPLE,
-            nullptr, &sound);
-        if (res != FMOD_OK || !sound) {
+        // GucciBot (2026-12-24): opened as a stream first, which reads only
+        // its start, for its length. A long one stays one: 32 MB of mp3 can be
+        // hours, over a gigabyte decoded, more than a phone has.
+        FMOD::Sound* stream = openStream(sys, key);
+        if (!stream) {
             s_failed.insert(key);
             return;
         }
+        unsigned int ms = 0, bytes = 0;
+        if (stream->getLength(&ms, FMOD_TIMEUNIT_MS) != FMOD_OK) ms = 0;
+        if (stream->getLength(&bytes, FMOD_TIMEUNIT_PCMBYTES) != FMOD_OK) bytes = 0;
+        if (gucci::bandpath::playsFromFile(ms, bytes)) {
+            s_streams[key].push_back(stream);
+        } else {
+            stream->release();
+            FMOD_RESULT res = sys->createSound(
+                key.c_str(), FMOD_DEFAULT | FMOD_LOOP_OFF | FMOD_CREATESAMPLE,
+                nullptr, &sound);
+            if (res != FMOD_OK || !sound) {
+                s_failed.insert(key);
+                return;
+            }
 
-        sound->setMode(FMOD_LOOP_OFF);
-        s_cache[key] = sound;
+            sound->setMode(FMOD_LOOP_OFF);
+            s_cache[key] = sound;
+        }
     }
 
     auto& channels = s_activeChannels[key];
@@ -126,6 +171,9 @@ void FrameWindowSound::play(std::string const& path, float volume) {
         if (channels.front()) channels.front()->stop();
         channels.erase(channels.begin());
     }
+
+    if (!sound) sound = freeStream(sys, key, s_streams[key], channels);
+    if (!sound) return;
 
     FMOD::Channel* channel = nullptr;
     if (sys->playSound(sound, s_group, false, &channel) == FMOD_OK && channel) {
@@ -148,6 +196,9 @@ void FrameWindowSound::clearCache() {
         if (sound) sound->release();
     }
     s_cache.clear();
+    for (auto& [path, pool] : s_streams)
+        for (auto* s : pool) s->release();
+    s_streams.clear();
     s_failed.clear();
     s_onDisk.clear();
     s_activeChannels.clear();

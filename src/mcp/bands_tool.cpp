@@ -8,12 +8,14 @@
 #include "mcp_server.hpp"
 
 #include "analysis/ac/shim.hpp"
+#include "analysis/ac/sound.hpp"
 #include "hacks/safemode.hpp"
 #include "ui/band_files.hpp"
 #include "core/geode_compat.hpp" // pathToString on both Geodes
 
 #include <Geode/Geode.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 
@@ -44,6 +46,8 @@ namespace gucci::mcp {
         props["folder"] = str("a folder, as Import folder picks it");
         props["export"] = str("a pack name: Export pack with that name");
         props["import"] = str("a pack .zip, as Import a pack picks it");
+        props["play"] = str("a band's sound by its name (bands/x.mp3), played as a marker plays it; empty: only "
+                            "answers voices");
         auto saved = matjson::Value::object();
         saved["type"] = "boolean";
         saved["description"] = "true: also every fwac_ key as it would be written to saved.json now";
@@ -57,7 +61,8 @@ namespace gucci::mcp {
             "The Calculate Bands card's files, test launches only. choose+kind+band: a file brought in and set on "
             "that band (the picker's own code). folder: Import folder. export: Export pack under that name. import: "
             "Import a pack. Each answers ok, note and path (the band's new Sound/Image, the pack's file, or the "
-            "folder). Always answers sounds and images (what's in bands/), pack_name, folder, packs_folder, and "
+            "folder). play: a band's sound, and voices (each one playing: position and length in ms, stream or "
+            "not) with their peak level. Always answers sounds and images (what's in bands/), pack_name, folder, packs_folder, and "
             "bands (each band's sound and image).",
             schema,
             [](matjson::Value const& a) -> matjson::Value {
@@ -88,6 +93,44 @@ namespace gucci::mcp {
                     put(bf::exportPack(name));
                 } else if (a.contains("import")) {
                     put(bf::importPack(u8path(a["import"].asString().unwrapOr(""))));
+                }
+                if (a.contains("play")) {
+                    if (auto const s = a["play"].asString().unwrapOr(""); !s.empty())
+                        FrameWindowSound::play(s, 1.f);
+                    auto voices = matjson::Value::array();
+                    if (auto* group = FrameWindowSound::channelGroup()) {
+                        int n = 0;
+                        group->getNumChannels(&n);
+                        for (int i = 0; i < n; ++i) {
+                            FMOD::Channel* c = nullptr;
+                            FMOD::Sound* s = nullptr;
+                            if (group->getChannel(i, &c) != FMOD_OK || !c || c->getCurrentSound(&s) != FMOD_OK || !s)
+                                continue;
+                            unsigned int at = 0, len = 0;
+                            FMOD_MODE mode = 0;
+                            c->getPosition(&at, FMOD_TIMEUNIT_MS);
+                            s->getLength(&len, FMOD_TIMEUNIT_MS);
+                            s->getMode(&mode);
+                            auto v = matjson::Value::object();
+                            v["ms"] = static_cast<int64_t>(at);
+                            v["length"] = static_cast<int64_t>(len);
+                            v["stream"] = (mode & FMOD_CREATESTREAM) != 0;
+                            voices.push(v);
+                        }
+                        // The level of what the group mixed last (test_mute
+                        // sits after it); measured from the first call on.
+                        FMOD::DSP* head = nullptr;
+                        if (group->getDSP(FMOD_CHANNELCONTROL_DSP_HEAD, &head) == FMOD_OK && head) {
+                            head->setMeteringEnabled(false, true);
+                            FMOD_DSP_METERING_INFO info = {};
+                            head->getMeteringInfo(nullptr, &info);
+                            float peak = 0.f;
+                            for (int i = 0; i < info.numchannels && i < 32; ++i)
+                                peak = std::max(peak, info.peaklevel[i]);
+                            out["peak"] = static_cast<double>(peak);
+                        }
+                    }
+                    out["voices"] = voices;
                 }
                 auto sounds = matjson::Value::array();
                 for (auto const& s : bf::imported(bf::Kind::Sound))
