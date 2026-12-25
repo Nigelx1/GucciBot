@@ -372,6 +372,20 @@ void ObjectCache::applyOnce(Pose& p, const Op& op) {
             if (turn && p.canRotateFree) poseRotateOwn(p, r);
             break;
         }
+        case OpKind::Follow: {
+            // processFollowActions 0x23090f-0x2309b0 on one entry of the array
+            // (world/rotate.cpp (F3)): moveObjects' stamp, then the step in
+            // doubles, y first.
+            if (!p.skipLast && p.marker != op.commandIndex) {
+                p.lastX = (float)p.x;
+                p.lastY = (float)p.y;
+                p.marker = op.commandIndex;
+            }
+            const FollowStep s = followStep(op);
+            if (s.dy != 0.0) p.y += s.dy;
+            if (s.dx != 0.0 && !p.noMoveX) p.x += s.dx;
+            break;
+        }
         case OpKind::RotateAbout:
         case OpKind::Scale:
             // Not ported, and not portable as arithmetic: rotateObjects
@@ -433,7 +447,8 @@ int ObjectCache::multiplicity(const Op& op, int slot) const {
         case OpKind::Translate: return WorldDef::countIn(m_def->staticMembers(group), slot);
         case OpKind::TranslateOptimized: return WorldDef::countIn(m_def->optimizedMembers(group), slot);
         case OpKind::Toggle:
-        case OpKind::Place: return WorldDef::countIn(m_def->members(group), slot);
+        case OpKind::Place:
+        case OpKind::Follow: return WorldDef::countIn(m_def->members(group), slot);
         case OpKind::Rotate:
             // m_groups when the static array has members, m_optimizedGroups
             // otherwise (world/rotate.cpp (R5)); the op says which it walked.

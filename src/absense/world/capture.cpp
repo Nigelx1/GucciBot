@@ -15,6 +15,7 @@
 #include "absense/compat/bot.hpp"
 #include "absense/world/rotate.hpp"
 #include "absense/world/def.hpp"
+#include "absense/world/materialize.hpp"
 #include "absense/world/offsets.hpp"
 #include "absense/world/world.hpp"
 
@@ -340,18 +341,62 @@ WorldState World::captureLive(GJBaseGameLayer* pl, bool withActions) {
         // for a kept start, which leaves the commands out.
         {
             std::vector<WCmd> cmds;
+            // GucciBot (2026-12-22, path preview): the groups something the
+            // run does not model is moving right now (see below): the area
+            // effects and the like marked above, and the commands not ported.
+            std::vector<uint16_t> unknown;
+            if (g_captureRotates) unknown = uncertain;
             for (const GroupCommandObject2& c : em->m_unkVector560) {
                 if (c.m_doUpdate) continue;
                 // GucciBot (2026-11-15, rotate lane): a rotate command, in a
                 // capture for a run that models rotates (world/rotate.hpp):
                 // whichever mode made it, a running one is a plain command.
-                const bool ported = (c.m_commandType == off::kCmdMove && !c.m_lockToCameraX && !c.m_lockToCameraY) ||
-                                    (g_captureRotates && c.m_commandType == off::kCmdRotate);
+                // And a follow command, whose group is left out when nothing
+                // a copy can meet goes with it, like a rotate's
+                // (WorldDef::groupMatters).
+                const bool turns = g_captureRotates && (c.m_commandType == off::kCmdRotate ||
+                                                        c.m_commandType == off::kCmdFollow);
+                if (turns && def && !def->groupMatters(c.m_targetGroupID)) continue;
+                const bool ported =
+                    (c.m_commandType == off::kCmdMove && !c.m_lockToCameraX && !c.m_lockToCameraY) || turns;
                 if (!withActions || !ported) {
                     markUncertain(uncertain, c.m_targetGroupID);
                     markUncertain(uncertain, c.m_centerGroupID);
+                    if (g_captureRotates) markUncertain(unknown, c.m_targetGroupID);
                 }
                 if (withActions) cmds.push_back(importCommand(c, def, remaps));
+            }
+            // GucciBot (2026-12-22, path preview): a rotate or a follow whose
+            // group, or whose center, something unknown moves as well cannot
+            // be got right: it is left out, and its objects are carried on at
+            // the speed they have, as they are in a run without rotates
+            // (carriedMovers) - not carried and turned at once. What such a
+            // group leads in turn goes the same way.
+            if (!unknown.empty() && def && withActions) {
+                const auto isUnknown = [&unknown](uint16_t g) {
+                    return std::find(unknown.begin(), unknown.end(), g) != unknown.end();
+                };
+                const std::shared_ptr<const MaterialDef> md = materialDef(defHolder);
+                const auto lost = [&](const WCmd& c) {
+                    if (c.commandType != off::kCmdRotate && c.commandType != off::kCmdFollow) return false;
+                    const uint16_t target = (uint16_t)WorldDef::clampGroup(c.targetGroup);
+                    if (isUnknown(target)) return true;
+                    if (md) {
+                        const auto with = md->coGroupsOf(target);  // of its members a copy can meet
+                        if (std::any_of(with.begin(), with.end(), isUnknown)) return true;
+                    }
+                    const int center = def->centerOf(c.centerGroup);
+                    if (center < 0) return false;
+                    const auto of = def->groupsOf(center);
+                    return std::any_of(of.begin(), of.end(), isUnknown);
+                };
+                for (;;) {
+                    const auto it = std::find_if(cmds.begin(), cmds.end(), lost);
+                    if (it == cmds.end()) break;
+                    markUncertain(uncertain, it->targetGroup);
+                    markUncertain(unknown, it->targetGroup);
+                    cmds.erase(it);
+                }
             }
             // A partial import leaves the shared last import alone, so the runs
             // begun around a kept start's capture still share theirs.

@@ -98,6 +98,41 @@
 //      the OBB2D at +0x2e0 when there is none, else recomputes it while +0x369
 //      is set); its angle is vtable +0x580, m_startRotationX (+0x3d4) +
 //      m_rotationXOffset (+0x2a8). +0x490 is getObjectRect through 0x197850.
+//
+// FOLLOW TRIGGERS (GucciBot 2026-12-22, path preview; the same binary, read
+// with capstone). A run that models rotates models these too: a follow copies
+// how far its center went this step, and what circles in a level is usually a
+// group that follows an object a rotate turns (Artemis 13's portals).
+//
+// (F1) EffectGameObject::triggerObject 0x4a6666, object 1347: with no
+//      condition and no mode, GJEffectManager::createFollowCommand 0x25cae0
+//      (m_followXMod +0x630, m_followYMod +0x634, m_duration +0x5bc, target
+//      +0x5c8, center +0x5cc, uid +0x39c, control +0x698): a new command at
+//      the end of the vector with +0xd0 = 2, +0xc0 / +0xc8 = the two mods and
+//      +0x18 = the duration as doubles; both mods 0 set +0x70 and +0x72. It
+//      has no action: step() only finishes it at its duration (-1: never).
+// (F2) prepareMoveActions case 2 (0x25f93a), in command order: the node of
+//      EM +0x710[target * 1000 + center], made by its first command (tag:
+//      the target; +0xc8: that command) and put at the end of EM +0x7a8.
+//      Each command writes its center (+0x74) and mods (+0x80 / +0x88) over
+//      the node's: the last one counts, they are not added up. Without
+//      m_finishRelated: step(dt); with it: node +0x78 = 1. Then the tail
+//      every command takes, its thirds cleared.
+// (F3) processMoveActionsStep 0x22b5d0 runs processFollowActions 0x230580
+//      after the rotates, the moves, follow player Y and the advanced
+//      follows. Per node in order: the center object as in (R5), none passes
+//      the node. One whose marker is not the command index gets its last
+//      position and marker set where it stands. dx = (posX - (double)lastX)
+//      * +0x80, dy the same in y with +0x88 (so a center that did not move
+//      still hands on what the float rounded off). Both 0 and node +0x78
+//      clear: passed - except that with the center's +0x513 set and the
+//      node moving on its step before (EM +0x568 holds target * 2000 +
+//      center) the objects' last positions are stamped once with no move,
+//      which nothing a copy reads can tell and is not ported. Otherwise the
+//      first command's +0x30 / +0x38 += dx / dy, and every entry of
+//      m_groups[target] (+0xf18): the stamp of moveObjects (world/step.cpp
+//      (f)), posY += dy when that is not 0, posX += dx when that is not 0
+//      and +0x2c8 is clear, all in doubles, then updateObjectSection.
 
 #include "absense/world/rotate.hpp"
 
@@ -419,8 +454,10 @@ void checkLevel(GJBaseGameLayer* pl) {
 
 bool levelOk() { return g_levelChecked && g_levelOk; }
 
-bool wantedForRun(GJBaseGameLayer* pl) {
-    if (!g_rotate || World::disabled || !haveNodes(pl)) return false;
+bool wantedForRun(GJBaseGameLayer* pl) { return g_rotate && readyForRun(pl); }
+
+bool readyForRun(GJBaseGameLayer* pl) {
+    if (World::disabled || !haveNodes(pl)) return false;
     if (!g_levelChecked || g_levelFor != pl) checkLevel(pl);
     if (!g_levelOk) return false;
     if (!buildChain(pl)) return false;
@@ -449,7 +486,9 @@ bool wantedForRun(GJBaseGameLayer* pl) {
     const CCAffineTransform a = liveTransform(pl, angle, c);
     const CCAffineTransform b = onNode(g_chain.mine[0], angle, c);
     g_runChecks++;
-    if ((g_runChecks & (g_runChecks - 1)) == 0 || g_runChecks % 4096 == 0) {
+    // (Every 65536th, not every 4096th: each drawn line of the path preview is
+    // a run start too, several a frame. GucciBot, 2026-12-22)
+    if ((g_runChecks & (g_runChecks - 1)) == 0 || g_runChecks % 65536 == 0) {
         geode::log::info("[AbsPF] World: rotate so far: {} run starts ({} with another T), {} rotate ops, {} objects "
                          "written, {} restores checked, {} restore misses",
                          g_runChecks - 1, g_runFails, g_ops, g_writes, g_restoreChecks, g_restoreMisses);

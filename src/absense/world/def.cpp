@@ -835,11 +835,78 @@ void WorldDef::build(GJBaseGameLayer* layer) {
             if (!kindShipped(t.kind)) {
                 m_groupModelled[g] = 0;
                 // A run with rotates runs the default mode (world/rotate.cpp
-                // (R1)): no aim, follow or dynamic rotate.
-                if (!(t.kind == Kind::Rotate && !t.useTarget && !t.directionMode && !t.paramsMissing)) {
+                // (R1)): no aim, follow or dynamic rotate. And the follow
+                // trigger, which has only the one.
+                if (!(t.kind == Kind::Rotate && !t.useTarget && !t.directionMode && !t.paramsMissing) &&
+                    !(t.kind == Kind::Follow && !t.paramsMissing)) {
                     m_groupModelledRotate[g] = 0;
                 }
             }
+        }
+    }
+
+    // GucciBot (2026-12-24, path preview): and the groups a remapped spawn can
+    // hand a trigger instead of its own. No object names those as such, so a
+    // run moved their objects and never showed it: they stood still.
+    for (const auto& table : remapTables) {
+        for (const auto& [from, to] : table) {
+            for (const Lists<int>* list : {&m_members, &m_static, &m_optimized}) {
+                for (int s : list->at(clampGroup(to))) flags[(std::size_t)s] |= kReferenced;
+            }
+        }
+    }
+
+    // GucciBot (2026-12-22, path preview): groupMatters. The groups with an
+    // object a copy can meet, then - until no more come up - the ones that
+    // hold the center such a group's rotate, follow or aimed move goes by.
+    // A remapped spawn hands a trigger other groups than its own: `aims` are
+    // the numbers that can end up as such a group once remapped, `centers` the
+    // ones that can end up as the center (applyRemap looks a number up in one
+    // table after the other, so a remap's output can be remapped again).
+    turns = false;
+    m_groupMatters.assign((std::size_t)kGroupLimit, 0);
+    for (std::size_t g = 0; g < (std::size_t)kGroupLimit; g++) {
+        for (const Lists<int>* list : {&m_members, &m_static}) {
+            for (int s : list->at(g)) {
+                if (flags[(std::size_t)s] & kCollidable) m_groupMatters[g] = 1;
+            }
+        }
+    }
+    std::vector<int> goBy;
+    for (std::size_t i = 0; i < triggers.size(); i++) {
+        const TriggerDef& t = triggers[i];
+        const bool aimed = t.useTarget || t.directionMode;
+        if (t.kind == Kind::Follow || (t.kind == Kind::Rotate && !aimed)) turns = true;
+        if (t.kind == Kind::Follow || t.kind == Kind::Rotate || (t.kind == Kind::Move && aimed)) goBy.push_back((int)i);
+    }
+    std::vector<uint8_t> aims = m_groupMatters;
+    std::vector<uint8_t> centers((std::size_t)kGroupLimit, 0);
+    bool more = !goBy.empty();
+    const auto isCenter = [&](int group) {
+        const std::size_t g = clampGroup(group);
+        if (centers[g]) return;
+        centers[g] = 1;
+        more = true;
+        const int s = centerOf(group);
+        if (s < 0) return;
+        for (uint16_t h : groupsOf(s)) m_groupMatters[h] = aims[h] = 1;
+    };
+    while (more) {
+        more = false;
+        for (const auto& table : remapTables) {
+            for (const auto& [from, to] : table) {
+                if (aims[clampGroup(to)] && !aims[clampGroup(from)]) {
+                    aims[clampGroup(from)] = 1;
+                    more = true;
+                }
+                if (centers[clampGroup(from)]) isCenter(to);
+            }
+        }
+        for (int i : goBy) {
+            const TriggerDef& t = triggers[(std::size_t)i];
+            if (!aims[clampGroup(t.target)]) continue;
+            isCenter(t.center);
+            isCenter(t.targetModCenter);
         }
     }
 

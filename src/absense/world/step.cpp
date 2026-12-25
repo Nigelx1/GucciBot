@@ -396,6 +396,16 @@ void emitOp(Run& run, const Op& op) {
     if (it == ws.reach.end() || it->first != g) it = ws.reach.insert(it, {g, GroupReach{}});
     GroupReach& r = it->second;
     r.ops++;
+    const auto widen = [](double& net, double& lo, double& hi, double d) {
+        net += d;
+        if (std::isnan(net)) {
+            lo = -std::numeric_limits<double>::infinity();
+            hi = std::numeric_limits<double>::infinity();
+            return;
+        }
+        lo = std::min(lo, net);
+        hi = std::max(hi, net);
+    };
     switch (op.kind) {
         case OpKind::Translate:
         case OpKind::TranslateOptimized:
@@ -407,20 +417,20 @@ void emitOp(Run& run, const Op& op) {
             // TranslateOptimized only moves decoration and has none).
             if (op.kind != OpKind::TranslateOptimized) {
                 const int k = op.kind == OpKind::Place ? 1 : 0;
-                const auto widen = [](double& net, double& lo, double& hi, float d) {
-                    net += (double)d;
-                    if (std::isnan(net)) {
-                        lo = -std::numeric_limits<double>::infinity();
-                        hi = std::numeric_limits<double>::infinity();
-                        return;
-                    }
-                    lo = std::min(lo, net);
-                    hi = std::max(hi, net);
-                };
-                widen(r.netX[k], r.loX[k], r.hiX[k], op.dx);
-                widen(r.netY[k], r.loY[k], r.hiY[k], op.dy);
+                widen(r.netX[k], r.loX[k], r.hiX[k], (double)op.dx);
+                widen(r.netY[k], r.loY[k], r.hiY[k], (double)op.dy);
             }
             break;
+        case OpKind::Follow: {
+            // GucciBot (2026-12-22, path preview): a follow walks m_groups, as
+            // the silent move does, so its steps go into that sum.
+            const FollowStep s = followStep(op);
+            r.x += std::fabs(s.dx);
+            r.y += std::fabs(s.dy);
+            widen(r.netX[1], r.loX[1], r.hiX[1], s.dx);
+            widen(r.netY[1], r.loY[1], r.hiY[1], s.dy);
+            break;
+        }
         case OpKind::Rotate:
             // GucciBot (2026-11-15, rotate lane): a turn about a centre can
             // carry a member anywhere on its circle, which no signed sum
@@ -591,16 +601,6 @@ void prepareRotate(RotateRegistry& reg, WCmd& c, uint32_t index, float dt, bool 
     }
 }
 
-// The centre object of processRotationActions (R5): the group's parent, or
-// the group's only object.
-int rotateCenter(const WorldDef& def, int center) {
-    if (center <= 0) return -1;
-    const int parent = def.parentOf(center);
-    if (parent >= 0) return parent;
-    const auto members = def.members(center);
-    return members.size() == 1 ? members[0] : -1;
-}
-
 MoveNode& nodeFor(std::vector<MoveNode>& nodes, int group) {
     for (MoveNode& n : nodes) {
         if (n.group == group) return n;
@@ -651,7 +651,7 @@ void processRotations(Run& run, std::vector<WCmd>& cmds, RotateRegistry& reg, st
     for (uint32_t index : reg.list) {
         WCmd& c = cmds[index];
         if (c.unk204 != (int)ws.commandIndex || c.interpRelatedFalse) continue;
-        const int centerSlot = rotateCenter(def, c.centerGroup);
+        const int centerSlot = def.centerOf(c.centerGroup);
         const int group = (int)WorldDef::clampGroup(c.targetGroup);
         const bool optimized = def.staticMembers(group).empty();
         const double delta = optimized ? c.interpOne2 - c.interpZero2 : c.interpOne1 - c.interpZero1;
@@ -727,6 +727,85 @@ void processRotations(Run& run, std::vector<WCmd>& cmds, RotateRegistry& reg, st
     }
 }
 
+// GucciBot (2026-12-22, path preview): a follow node of one step, world/
+// rotate.cpp (F2).
+struct FollowNode {
+    int key = 0;  // what the game keeps it under: target * 1000 + center
+    int target = 0;
+    int center = 0;
+    double modX = 0.0, modY = 0.0;
+    bool force = false;  // node +0x78
+    uint32_t first = 0;  // its first command, which keeps the sum
+};
+
+// prepareMoveActions' case 2 (0x25f93a), up to the tail every command takes.
+void prepareFollow(std::vector<FollowNode>& nodes, WCmd& c, uint32_t index, float dt) {
+    const int key = (int)((uint32_t)c.targetGroup * 1000u + (uint32_t)c.centerGroup);
+    auto it = std::find_if(nodes.begin(), nodes.end(), [key](const FollowNode& n) { return n.key == key; });
+    if (it == nodes.end()) {
+        FollowNode n;
+        n.key = key;
+        n.target = c.targetGroup;
+        n.first = index;
+        it = nodes.insert(nodes.end(), n);
+    }
+    it->center = c.centerGroup;
+    it->modX = c.followXMod;
+    it->modY = c.followYMod;
+    if (c.finishRelated) it->force = true;
+    else stepCommand(c, dt);
+}
+
+// processFollowActions 0x230580, world/rotate.cpp (F3): each node's group goes
+// as far as its center has gone this step, times the node's factors.
+void processFollows(Run& run, std::vector<WCmd>& cmds, const std::vector<FollowNode>& nodes) {
+    WorldState& ws = *run.ws;
+    const WorldDef& def = *run.def;
+    for (const FollowNode& n : nodes) {
+        const int centerSlot = def.centerOf(n.center);
+        if (centerSlot < 0) continue;
+        if (!run.cache || !run.log) {
+            markUncertain(ws, n.target);
+            continue;
+        }
+        // A center the World does not follow: where this group goes is not
+        // known for sure either.
+        for (uint16_t g : def.groupsOf(centerSlot)) {
+            if (std::binary_search(ws.uncertainGroups.begin(), ws.uncertainGroups.end(), g)) {
+                markUncertain(ws, n.target);
+                break;
+            }
+        }
+        const Pose& c = run.cache->pose(*run.log, centerSlot);
+        if (c.uncertain) markUncertain(ws, n.target);
+        // A center nothing moved this step is stamped where it stands first,
+        // which leaves what its float last position rounded off as the step.
+        const bool moved = c.marker == ws.commandIndex;
+        const float lastX = moved ? c.lastX : (float)c.x;
+        const float lastY = moved ? c.lastY : (float)c.y;
+        FollowStep s;
+        s.dx = (c.x - (double)lastX) * n.modX;
+        s.dy = (c.y - (double)lastY) * n.modY;
+        if (s.dx == 0.0 && s.dy == 0.0 && !n.force) continue;
+        WCmd& first = cmds[n.first];
+        first.currentX = s.dx + first.currentX;
+        first.currentY = s.dy + first.currentY;
+        const int group = (int)WorldDef::clampGroup(n.target);
+        if (debugGroup(group)) {
+            g_debugNotes->push_back(fmt::format("  step: group {} follows group {} by ({:.4f},{:.4f}); {} objects", group,
+                                                n.center, s.dx, s.dy, def.members(group).size()));
+        }
+        if (def.members(group).empty()) continue;
+        Op op;
+        op.tick = (uint32_t)ws.tick;
+        op.commandIndex = ws.commandIndex;
+        op.kind = OpKind::Follow;
+        op.group = group;
+        setFollowStep(op, s);
+        emitOp(run, op);
+    }
+}
+
 }  // namespace
 
 void stepTickBegin(Run& run, float dt, PlayerObject* const* copies, int count) {
@@ -797,7 +876,7 @@ void stepTick(Run& run, float dt) {
     const bool rotates = ws.rotate;
     for (const WCmd& c : *ws.cmds) {
         if (c.disabled) continue;
-        if (rotates && c.commandType == off::kCmdRotate) {
+        if (rotates && (c.commandType == off::kCmdRotate || c.commandType == off::kCmdFollow)) {
             // Modelled (world/rotate.cpp): stepped and applied below.
             anyMove = true;
             continue;
@@ -824,12 +903,19 @@ void stepTick(Run& run, float dt) {
     nodes.clear();
     static RotateRegistry rotateReg;
     rotateReg.clear();
+    static std::vector<FollowNode> follows;
+    follows.clear();
     std::vector<WCmd>& cmds = ws.cmds.edit();
     for (std::size_t i = 0; i < cmds.size(); i++) {
         WCmd& c = cmds[i];
         if (c.disabled) continue;
         if (rotates && c.commandType == off::kCmdRotate) {
             prepareRotate(rotateReg, c, (uint32_t)i, dt, intermediate, run.def && run.def->rotateReplace);
+            commandTail(c, false);
+            continue;
+        }
+        if (rotates && c.commandType == off::kCmdFollow) {
+            prepareFollow(follows, c, (uint32_t)i, dt);
             commandTail(c, false);
             continue;
         }
@@ -932,6 +1018,10 @@ void stepTick(Run& run, float dt) {
             }
         }
     }
+
+    // ... -> processFollowActions 0x230580, after the moves (world/rotate.cpp
+    // (F3)): a follow sees what its center did on this very step.
+    if (rotates && run.def && !follows.empty()) processFollows(run, cmds, follows);
 
     // postMoveActions 0x260800, fact (k).
     std::erase_if(cmds, [](const WCmd& c) { return c.doUpdate; });

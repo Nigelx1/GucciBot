@@ -5988,7 +5988,17 @@ TrajectoryPlayerData Trajectory::simulate(GJBaseGameLayer* pl, bool p1,
     world::WorldState displayWorld;
     bool displayWorldOn = false;
     if (!world::World::disabled) {
+        // GucciBot (2026-12-22): a level with Rotate or Follow triggers has the
+        // line run them too (world/rotate.hpp). Without it, what they moved
+        // was carried straight on at this tick's speed, so a portal going
+        // round in a circle was drawn flying off (Artemis 13).
+        const auto level = world::WorldDef::get(pl);
+        const bool turns = level && level->turns && m_displayMovers.on && world::rotate::readyForRun(pl);
+        world::g_captureRotates = turns;
         displayWorld = world::World::captureLive(pl);
+        world::g_captureRotates = false;
+        displayWorld.rotate = turns;
+        displayWorld.rotateChain = turns ? world::rotate::chainKey() : 0;
         displayWorldOn = !world::World::disabled;
     }
     // ... and it steps the level's triggers like a run (world/step.cpp), with a

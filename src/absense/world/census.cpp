@@ -235,8 +235,8 @@ Census takeCensus(GJBaseGameLayer* pl, const std::shared_ptr<const WorldDef>& de
         for (std::size_t i = 0; i < a.ids.size(); i++) out.ids += (i ? "," : "") + std::to_string(a.ids[i]);
         // GucciBot (2026-11-15, rotate lane): with the test switch pf_rotate
         // on, a rotate in the default mode runs too (world/rotate.hpp); the
-        // other modes stay in `unmodelled` below.
-        out.shipped = kindShipped(out.kind) || (g_rotate && out.kind == Kind::Rotate);
+        // other modes stay in `unmodelled` below. So does a follow.
+        out.shipped = kindShipped(out.kind) || (g_rotate && (out.kind == Kind::Rotate || out.kind == Kind::Follow));
         out.tier = tierOf(out.kind);
         out.count = a.count;
         out.walk = a.walk;
