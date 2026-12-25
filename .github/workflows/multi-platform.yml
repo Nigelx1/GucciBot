@@ -21,8 +21,10 @@ jobs:
       matrix:
         config:
           - { name: Windows, os: windows-latest, target: Win64, gd: win }
-          - { name: macOS, os: macos-latest, target: MacOS, gd: mac }
-          - { name: iOS, os: macos-latest, target: iOS, gd: ios }
+          # Not macos-latest: its jobs can wait a long time for a machine (see
+          # multi-platform-2209.yml). Both files are cross-built all the same.
+          - { name: macOS, os: macos-26-intel, target: MacOS, gd: mac }
+          - { name: iOS, os: macos-26-intel, target: iOS, gd: ios }
           - { name: Android64, os: ubuntu-latest, target: Android64, gd: android }
           - { name: Android32, os: ubuntu-latest, target: Android32, gd: android }
 
