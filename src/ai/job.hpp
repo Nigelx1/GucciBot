@@ -50,6 +50,8 @@ namespace gucci::ai::job {
     bool busy();
     // The running job holds or drives the real game.
     bool holdsGame();
+    // Stops the job that does (core/runaway.hpp).
+    void cancelHolder();
 
     // Once a drawn frame, before the frame is drawn: a slice of the running
     // job. Returns the milliseconds it took (0 when nothing ran).

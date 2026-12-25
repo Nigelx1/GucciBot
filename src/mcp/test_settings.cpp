@@ -12,6 +12,7 @@
 #include "audio/bigbrrr.hpp"
 #include "audio/clicks.hpp"
 #include "core/GucciBot.hpp"
+#include "core/runaway.hpp"
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
 #include "hacks/legit.hpp"
@@ -781,6 +782,20 @@ namespace gucci::testset {
                                      static_cast<int>(wantInt("test_gd_checkpoints", val, 0, 2));
                              }});
 #endif
+                // TEST ONLY: the net under a player whose numbers broke
+                // (core/runaway.hpp). Not saved.
+                v.push_back({"test_break_player", "text", Store::Memory,
+                             [] { return matjson::Value(runaway::testBreak()); },
+                             [](matjson::Value const& val, bool) {
+                                 if (!runaway::setTestBreak(wantString("test_break_player", val)))
+                                     throw ToolError("test_break_player: step_nan, move_nan, move_inf, move_far, "
+                                                     "late_nan, late_inf, late_far, move_speed_nan, late_speed_nan or "
+                                                     "empty");
+                             }});
+                v.push_back({"test_runaway_net", "bool", Store::Memory, [] { return matjson::Value(runaway::g_on); },
+                             [](matjson::Value const& val, bool) {
+                                 runaway::g_on = wantBool("test_runaway_net", val);
+                             }});
                 v.push_back({"test_mute", "bool", Store::Memory, [] { return matjson::Value(g_muted); },
                              [](matjson::Value const& val, bool) {
                                  bool const on = wantBool("test_mute", val);

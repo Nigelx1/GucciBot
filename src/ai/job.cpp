@@ -154,6 +154,10 @@ namespace gucci::ai::job {
         return it != s_jobs.end() && it->second.job && it->second.job->holdsGame();
     }
 
+    void cancelHolder() {
+        if (holdsGame()) (void)cancel(s_running);
+    }
+
     double tick() {
         if (!s_running) {
             if (s_queue.empty()) return 0.0;

@@ -8,6 +8,7 @@
 #include "analysis/ac/framewindow.hpp"
 #include "core/bot_switch.hpp"
 #include "core/mcp_only.hpp"
+#include "core/runaway.hpp"
 #include "hooks/gd_checkpoints.hpp"
 #include "hooks/util_midhook.hpp"
 #include "core/gd_addresses.hpp"
@@ -926,6 +927,7 @@ static void tickStartWork(bool inUpdate = true) {
     auto* pl = PlayLayer::get();
     if (!pl)
         return;
+    gucci::runaway::tickTop(pl);  // before the state is kept
     if (!pl->m_playerDied && upd.keepsStepBacks() && !SLRenderer::get()->isRecording()) {
         // Absense's pathfinder asks for a frame only every few ticks while it
         // searches (Silicate's m_storeEvery); otherwise every tick, as always.
@@ -1030,6 +1032,7 @@ static void tickCommandsWork() {
     if (!gb->enabled || !pl || pl->m_playerDied)
         return;
     auto& upd = gb->updater;
+    gucci::runaway::tickTop(pl);  // GD places the player in its sections next
     upd.m_runningTick.note(pl->m_gameState.m_totalTime, upd.getFrame());
     if (gb->replay.seedsGdRandom())
         gb->replay.seedGdRandom(upd.getFrame());
@@ -1502,6 +1505,7 @@ class $modify(GB7CCDirector, CCDirector) {
         gb->updater.updateAudioSpeedhack();
 
         auto* pl = PlayLayer::get();
+        gucci::runaway::serviceFrame(pl);
 
         auto* sl = SLRenderer::get();
         // A render outlives its level when the level goes by any way other

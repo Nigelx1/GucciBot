@@ -700,8 +700,10 @@ namespace gucci::mcp {
                     if (!a.contains("key") || !a.contains("value"))
                         throw ToolError("give key and value, or reset: true, or list: true");
                     // Not under a run that owns the game: a rate or a render
-                    // folder changing under it is a test of nothing.
-                    requireFreeRun();
+                    // folder changing under it is a test of nothing. Except the
+                    // broken player (core/runaway.hpp), which is there to break one.
+                    if (argStr(a, "key") != "test_break_player")
+                        requireFreeRun();
                     return testset::set(argStr(a, "key"), a["value"]);
                 },
             });

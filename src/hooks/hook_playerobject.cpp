@@ -6,6 +6,7 @@
 #include "hooks/pause_hold.hpp"
 #include "hooks/util_midhook.hpp"
 #include "core/gd_addresses.hpp"
+#include "core/runaway.hpp"
 #include "core/tick2209.hpp"
 #include "absense/compat/bot.hpp"
 #include "absense/trajectory/trajectory.hpp"
@@ -312,6 +313,9 @@ class $modify(GB7PlayerObject, PlayerObject) {
         if (real)
             upd.m_lastPlayerX = upd.m_currentPlayerX;
 
+        if (real && !gucci::runaway::beforeMove(this, dt))
+            return;
+
         // Player 2 was already stepped inside player 1's split loop this tick.
         if (auto* eng = cbf::Engine::get(); eng->m_p2Handled && !eng->m_midStep) {
             if (auto* pl = PlayLayer::get(); pl && this == pl->m_player2) {
@@ -328,6 +332,7 @@ class $modify(GB7PlayerObject, PlayerObject) {
                 tickprobe::lastDt += dt;
         }
         if (real && this->cbfSplitUpdate(dt)) {
+            gucci::runaway::afterMove(this);
             upd.m_currentPlayerX = this->getPositionX();
             if (tickprobe::armed) {
                 if (auto* ppl = PlayLayer::get(); ppl && this == ppl->m_player1)
@@ -338,6 +343,8 @@ class $modify(GB7PlayerObject, PlayerObject) {
 
         PlayerObject::update(dt);
 
+        if (real)
+            gucci::runaway::afterMove(this);
         if (real)
             upd.m_currentPlayerX = this->getPositionX();
         // Absense's look-ahead steps its copies with the delta the real game

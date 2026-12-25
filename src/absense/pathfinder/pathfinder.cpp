@@ -21,6 +21,7 @@
 #include "absense/route/planner.hpp"
 #include "absense/world/world.hpp"
 #include "absense/compat/modal.hpp"
+#include "core/runaway.hpp"
 #include "ui/ui.hpp"
 
 #include <string_view>
@@ -1330,6 +1331,9 @@ void AbsensePathfinder::tick() {
     m_deadline = frameStart + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(budget));
 
     while (isRunning() && secondsSince(frameStart) < budget) {
+        // The player's numbers broke (core/runaway.hpp): no more ticks on it,
+        // the next frame stops the search.
+        if (gucci::runaway::pending()) goto done;
         switch (m_phase) {
             case Phase::Restoring:
                 if (m_restorePending) {
