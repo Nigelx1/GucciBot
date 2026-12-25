@@ -717,6 +717,12 @@ void GucciUpdater::runUpdates(std::function<void(float)> update, float realDt, b
         update(realDt * m_speedhack);
     }
 
+    // GucciBot (2026-12-24): with a tick rate of 1 at 0.01x the next tick is
+    // minutes away. The level stood still to be looked at, and nothing marked
+    // the attempt: that's done after a tick (hacks/safemode.cpp, postUpdate).
+    if (m_lockDelta && isPlayLayer && totalStepCount == 0)
+        gucci::safemode::markWithoutATick(false);
+
     if (liveClock)
         live.endFrame(this->getFrame());
 
