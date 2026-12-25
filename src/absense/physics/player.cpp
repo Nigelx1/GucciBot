@@ -204,14 +204,18 @@ void ringJump(PlayerObject* player, RingObject* ring) {
     if (player->m_isDead) return;
     if (!ring) return;
 
+    // GucciBot (2026-12-24): once per press, multi activate or not: the game
+    // asks its fired set about every ring (0x398c4a-0x398cea), and only a new
+    // press empties it (pushButton 0x397fcc). Letting multi activate rings past
+    // it was fine for an orb that uses the press up, but a toggle orb doesn't
+    // (0x398f96), so a held button fired one on every tick, and with one that
+    // turns gravity round the hold line went level.
+    if (player->GB_FIELD(m_ringRelatedSet, m_usedRings).count(ring->m_uniqueID)) return;
     // Once per contact - unless the ring is marked multi activate, which the
     // game fires again on every new press while the player is still on it
     // (measured on a black orb: seven clicks on seven ticks, seven drops,
     // with the ring in the fired set the whole time).
-    if (!ring->m_isMultiActivate) {
-        if (player->GB_FIELD(m_ringRelatedSet, m_usedRings).count(ring->m_uniqueID)) return;
-        if (Bot::get()->trajectory().ringUsedThisContact(player, ring)) return;
-    }
+    if (!ring->m_isMultiActivate && Bot::get()->trajectory().ringUsedThisContact(player, ring)) return;
 
     bool isCustomOrTeleportRing =
         (ring->m_objectType == GameObjectType::CustomRing) ||
