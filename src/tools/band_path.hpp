@@ -139,6 +139,20 @@ namespace gucci::bandpath {
         return (n.size() == 1 && n[0] >= '0' && n[0] <= '9') || n == "\xC2\xB9" || n == "\xC2\xB2" || n == "\xC2\xB3";
     }
 
+    // A control character (0x00 to 0x1F, 0x7F). No band's name or file has
+    // one: a NUL ends a path early where it's opened, so
+    // "avformat-62.dll", a NUL and ".png" is a picture by its name (ofKind)
+    // and opens the DLL. Refused where the text is read (fwio::bandText;
+    // plainPart below for a settings text's file names).
+    inline bool hasControl(std::string_view text) {
+        for (char const ch : text) {
+            unsigned char const c = static_cast<unsigned char>(ch);
+            if (c < 0x20 || c == 0x7F)
+                return true;
+        }
+        return false;
+    }
+
     // One folder or file name in a path inModFolders takes: not empty; no
     // ':' (a drive, C: or C:x, and Windows' file:stream and COM1: forms); no
     // control character (a NUL would end the path early where it's opened);
@@ -148,11 +162,8 @@ namespace gucci::bandpath {
     inline bool plainPart(std::string_view part) {
         if (part.empty() || part.front() == '.' || part.front() == ' ' || part.back() == '.' || part.back() == ' ')
             return false;
-        for (char ch : part) {
-            unsigned char const c = static_cast<unsigned char>(ch);
-            if (c < 0x20 || c == 0x7F || ch == ':')
-                return false;
-        }
+        if (hasControl(part) || part.find(':') != std::string_view::npos)
+            return false;
         return !deviceName(part);
     }
 
@@ -276,6 +287,26 @@ namespace gucci::bandpath {
         if (name == "fw_default.mp3")
             return true;
         return name.size() == 10 && name[0] >= '0' && name[0] <= '6' && name.substr(1) == "f SFX.mp3";
+    }
+
+    // The mod's own sound a sound pack's band asks for by name (its "bundled"
+    // entry), as the band gets it: only one the mod sets on a band itself
+    // (bandSound). Any other, one of the songs the player typed in the Sound
+    // field by hand say, comes in as no sound of its own, which plays the
+    // window's clip, so the rest of the pack still comes in.
+    inline std::string packsBundled(std::string_view name) {
+        return bandSound(name) ? std::string(name) : std::string();
+    }
+
+    // A band sound this long (over 30 seconds, or over 16 MB once decoded:
+    // many channels, a high rate) is played from its file as it goes, not
+    // decoded whole first (FrameWindowSound::play): the 32 MB an ogg or mp3
+    // may be can hold hours, gigabytes decoded. No length FMOD could tell (0)
+    // counts as long.
+    inline constexpr std::uint64_t kLongSoundMs = 30'000;
+    inline constexpr std::uint64_t kLongSoundBytes = std::uint64_t{16} << 20;
+    inline bool playsFromFile(std::uint64_t ms, std::uint64_t decodedBytes) {
+        return ms == 0 || ms > kLongSoundMs || decodedBytes > kLongSoundBytes;
     }
 
     // A name in the config folder's bands/, spelled as the mod writes it:

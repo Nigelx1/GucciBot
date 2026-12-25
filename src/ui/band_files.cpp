@@ -693,6 +693,7 @@ namespace gucci::ui::bandfiles {
         std::vector<Item> items;
         std::set<std::string> used;
         std::set<int> bandsSeen;
+        std::string notBandSounds;  // the bands whose bundled name isn't one a band gets
         for (size_t i = 0; i < list.size(); ++i) {
             auto const& b = list[i];
             if (!b.isObject()) {
@@ -731,7 +732,9 @@ namespace gucci::ui::bandfiles {
                     r.note = fmt::format("{}: band {}'s sound ({}) isn't one this version has.", fname, it.band, s);
                     return r;
                 }
-                it.bundled = s;
+                it.bundled = gucci::bandpath::packsBundled(s);
+                if (it.bundled.empty())
+                    notBandSounds += (notBandSounds.empty() ? "" : ", ") + std::to_string(it.band);
             }
             items.push_back(std::move(it));
         }
@@ -777,6 +780,9 @@ namespace gucci::ui::bandfiles {
                     return giveUp(err);
             if (auto err = writeWhole(staging / kPackMarker, {}); !err.empty())
                 return giveUp(err);
+            // A long sound that has played keeps its file open (FrameWindowSound,
+            // a stream), and Windows won't move a folder with an open file in it.
+            FrameWindowSound::clearCache();
             if (fs::exists(target, ec)) {
                 fs::path old = staging;
                 old += "-old";
@@ -840,6 +846,10 @@ namespace gucci::ui::bandfiles {
         r.ok = true;
         r.path = utf8(target);
         r.note = fmt::format("\"{}\" is in: sounds for {} band{}.", name, set, set == 1 ? "" : "s");
+        if (!notBandSounds.empty())
+            r.note += fmt::format(" In the pack, band {} had one of GucciBot's songs, which a pack can't set: it "
+                                  "plays the default sound instead.",
+                                  notBandSounds);
         if (!unmatched.empty()) {
             std::string list;
             for (size_t i = 0; i < unmatched.size(); ++i)
