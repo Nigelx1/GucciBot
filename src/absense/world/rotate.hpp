@@ -10,6 +10,10 @@
 // centre or none, times360, any easing, lock object rotation, commands merged
 // on one (target, centre), and a move and a rotate on one group in one tick.
 // Aim, follow and dynamic rotates keep marking their groups uncertain.
+// GucciBot (2026-12-22, path preview): and the follow trigger (1347), whose
+// center a rotate usually turns (world/rotate.cpp (F1)-(F3)). The drawn path
+// preview runs both in every level that has either, whatever the switch says:
+// the switch is about the pathfinder's search, which got slower with them.
 //
 // The rotated position comes out of live cocos nodes in the game (the layer's
 // m_areaTransformNode, whose nodeToWorldTransform holds the angle and the
@@ -49,6 +53,8 @@ bool levelOk();
 // parent of the chain can change during a level). Refreshes the private chain
 // from the live one, which every transform of the run is then worked out on.
 bool wantedForRun(GJBaseGameLayer* pl);
+// The same without the switch: the drawn path preview (Trajectory::simulate).
+bool readyForRun(GJBaseGameLayer* pl);
 
 // The transform processRotationActions reads out of m_areaTransformNode for
 // `angle` about `c`, worked out on the private chain the last run start set

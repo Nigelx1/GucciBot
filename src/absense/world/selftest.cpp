@@ -873,6 +873,9 @@ std::shared_ptr<WorldDef> rotateDef(bool replace) {
     statics[6] = {7};
     def->setGroups(groups, statics, optimized, 8);
     def->rotateReplace = replace;
+    // Slot 6 is the parent of group 4: a center for slot 7 to go round
+    // (checkFollow).
+    def->groupParents = {{4, 6}};
     return def;
 }
 
@@ -920,6 +923,22 @@ WCmd moveCommand(int uid, int target, double dx, double duration) {
     c.duration = duration;
     c.actionType1 = 1;
     c.actionValue1 = dx;
+    c.triggerUid = 600 + uid;
+    return c;
+}
+
+WCmd followCommand(int uid, int target, int center, double modX, double modY, double duration) {
+    WCmd c = freshCommand(uid);
+    c.commandType = off::kCmdFollow;
+    c.targetGroup = target;
+    c.centerGroup = center;
+    c.followXMod = modX;
+    c.followYMod = modY;
+    c.duration = duration;
+    if (modX == 0.0 && modY == 0.0) {
+        c.finished = true;
+        c.finishRelated = true;
+    }
     c.triggerUid = 600 + uid;
     return c;
 }
@@ -1058,6 +1077,82 @@ const char* checkRotateMerge() {
     return nullptr;
 }
 
+// GucciBot (2026-12-22, path preview): the follow step, world/rotate.cpp (F1)-
+// (F3).
+const char* checkFollow() {
+    {
+        // Slot 7 turns a quarter about slot 6 in one tick, and group 2 (slot 1
+        // once, slot 3 twice) follows it: on the same tick, each entry by as
+        // much as slot 7 went, the y at half.
+        RotateRig r;
+        r.ws.cmds.edit().push_back(followCommand(1, 2, 6, 1.0, 0.5, -1.0));
+        r.ws.cmds.edit().push_back(rotateCommand(2, 6, 4, 90.0f, 0.0, false));
+        r.tick();
+        r.tick();
+        const Pose c0 = rotateBase(7), c1 = r.cache.pose(r.log, 7);
+        const Pose a0 = rotateBase(1), a1 = r.cache.pose(r.log, 1);
+        const Pose b0 = rotateBase(3), b1 = r.cache.pose(r.log, 3);
+        const double dx = c1.x - c0.x, dy = c1.y - c0.y;
+        if (closeTo(dx, 0.0) && closeTo(dy, 0.0)) return "follow check: the center did not turn";
+        if (!closeTo(a1.x - a0.x, dx) || !closeTo(a1.y - a0.y, dy * 0.5)) {
+            return "follow check: an object did not go as far as its center";
+        }
+        if (!closeTo(b1.x - b0.x, 2.0 * dx) || !closeTo(b1.y - b0.y, dy)) {
+            return "follow check: an object in the group twice did not go twice as far";
+        }
+        if (a1.marker != r.ws.commandIndex) return "follow check: a follow did not stamp the last position";
+        if (a1.rot != a0.rot) return "follow check: a follow turned an object";
+        if (!bitEqual(a1, r.cache.replayFromBase(r.log, 1))) return "follow check: a followed pose comes out two ways";
+    }
+    {
+        // It ends at its duration, one step after the one that finished it,
+        // while the center goes on; and the step is the double the game
+        // takes: the center's place less its float last one.
+        RotateRig r;
+        r.ws.cmds.edit().push_back(moveCommand(1, 6, 60.0, 1.0));
+        r.ws.cmds.edit().push_back(followCommand(2, 1, 6, 1.0, 1.0, 0.1));
+        Pose want = rotateBase(0);
+        int going = 0;
+        for (int t = 0; t < 60; t++) {
+            const auto has = [&r]() {
+                return std::any_of(r.ws.cmds->begin(), r.ws.cmds->end(),
+                                   [](const WCmd& c) { return c.commandType == off::kCmdFollow; });
+            };
+            const bool before = has();
+            r.tick();
+            if (!before) continue;
+            going++;
+            const Pose c = r.cache.pose(r.log, 7);
+            const bool moved = c.marker == r.ws.commandIndex;
+            want.x += c.x - (double)(moved ? c.lastX : (float)c.x);
+            want.y += c.y - (double)(moved ? c.lastY : (float)c.y);
+        }
+        const Pose got = r.cache.pose(r.log, 0);
+        if (going < 24 || going > 26) return "follow check: a follow did not run for its duration";
+        if (std::memcmp(&got.x, &want.x, sizeof(double)) != 0 || std::memcmp(&got.y, &want.y, sizeof(double)) != 0) {
+            return "follow check: a follow's steps are not the center's";
+        }
+        if (closeTo(got.x, rotateBase(0).x)) return "follow check: a follow moved nothing";
+        if (closeTo(got.x - rotateBase(0).x, r.cache.pose(r.log, 7).x - rotateBase(7).x)) {
+            return "follow check: a follow did not stop";
+        }
+    }
+    {
+        // Two follows of one group and center: the last one's factors count.
+        RotateRig r;
+        r.ws.cmds.edit().push_back(moveCommand(1, 6, 12.0, 0.0));
+        r.ws.cmds.edit().push_back(followCommand(2, 1, 6, 1.0, 1.0, -1.0));
+        r.ws.cmds.edit().push_back(followCommand(3, 1, 6, 0.25, 0.0, -1.0));
+        r.tick();
+        r.tick();
+        const Pose p = r.cache.pose(r.log, 0);
+        if (!closeTo(p.x - rotateBase(0).x, 3.0) || p.y != rotateBase(0).y) {
+            return "follow check: the last follow of a pair did not count alone";
+        }
+    }
+    return nullptr;
+}
+
 const char* checkRotateBranches() {
     // A long rotate and a move on one group, an in-place one on another, a
     // locked one on a third, and the centre itself moving: stepped straight
@@ -1070,6 +1165,7 @@ const char* checkRotateBranches() {
         cmds.push_back(rotateCommand(3, 2, 0, 400.0f, 0.4, false));
         cmds.push_back(rotateCommand(4, 5, 6, 77.0f, 0.3, true));
         cmds.push_back(moveCommand(5, 6, 30.0, 0.5));
+        cmds.push_back(followCommand(6, 3, 6, 1.0, 0.5, 0.45));
     };
     RotateRig a;
     setUp(a);
@@ -1111,6 +1207,7 @@ const char* rotateSelfTest() {
     rotate::setLoneChain(true);
     const char* bad = checkRotateGeometry();
     if (!bad) bad = checkRotateMerge();
+    if (!bad) bad = checkFollow();
     if (!bad) bad = checkRotateBranches();
     rotate::setLoneChain(false);
     return bad;

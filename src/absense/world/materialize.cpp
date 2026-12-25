@@ -514,12 +514,17 @@ std::shared_ptr<const std::vector<Carry>> carriedMovers(const BaseTable& table, 
     // lock's axis with no input.
     std::vector<std::pair<uint16_t, uint8_t>> followed;
     for (const WCmd& c : *ws.cmds) {
-        if (ws.rotate && c.commandType == off::kCmdRotate) {
+        if (ws.rotate && (c.commandType == off::kCmdRotate || c.commandType == off::kCmdFollow)) {
             // GucciBot (2026-11-15, rotate lane): a run that models rotates
             // follows the groups its rotate commands turn (world/step.cpp),
-            // on both axes - unless it already gave the group up.
-            const uint16_t g = (uint16_t)WorldDef::clampGroup(c.targetGroup);
-            if (!std::binary_search(ws.uncertainGroups.begin(), ws.uncertainGroups.end(), g)) followed.push_back({g, 3});
+            // on both axes. (2026-12-22: and those of its follow commands,
+            // on the axes they have a factor for. One it gave up is not in
+            // the list: world/capture.cpp took it out, and its objects are
+            // carried.)
+            const uint8_t axes = c.commandType == off::kCmdRotate
+                                     ? (uint8_t)3
+                                     : (uint8_t)((c.followXMod != 0.0 ? 1 : 0) | (c.followYMod != 0.0 ? 2 : 0));
+            followed.push_back({(uint16_t)WorldDef::clampGroup(c.targetGroup), axes});
             continue;
         }
         if (c.commandType != off::kCmdMove) continue;

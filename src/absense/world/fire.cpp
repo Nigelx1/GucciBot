@@ -592,6 +592,9 @@ void triggerRotateCommand(Run& run, const TriggerDef& d, std::span<const int> ke
     const int control = remapped(run, keys, d.control);
     const float angle = (float)d.times360 * 360.0f + d.degrees;
     WCmd c = freshCommand(ws.nextCommandUid++);
+    // Decoration alone (GucciBot, 2026-12-22): nothing a copy can meet goes
+    // with it, so there is nothing to step.
+    if (!run.def->groupMatters(target)) return;
     c.centerGroup = center;
     c.triggerUid = d.uid;
     c.duration = (double)d.duration;
@@ -613,6 +616,34 @@ void triggerRotateCommand(Run& run, const TriggerDef& d, std::span<const int> ke
     if (g_debugNotes) {
         g_debugNotes->push_back(fmt::format("  World: rotate {} fires: group {} about {} by {} over {} s{}", d.uid,
                                             target, center, angle, d.duration, d.lockRotation ? " (locked)" : ""));
+    }
+    ws.cmds.edit().push_back(c);
+}
+
+// GucciBot (2026-12-22, path preview): EffectGameObject::triggerObject's follow
+// (0x4a6666), then createFollowCommand 0x25cae0: world/rotate.cpp (F1).
+void triggerFollowCommand(Run& run, const TriggerDef& d, std::span<const int> keys) {
+    WorldState& ws = *run.ws;
+    const int target = remapped(run, keys, d.target);
+    const int center = remapped(run, keys, d.center);
+    const int control = remapped(run, keys, d.control);
+    WCmd c = freshCommand(ws.nextCommandUid++);
+    if (!run.def->groupMatters(target)) return;  // (see triggerRotateCommand)
+    c.targetGroup = target;
+    c.centerGroup = center;
+    c.triggerUid = d.uid;
+    c.controlId = control;
+    c.commandType = off::kCmdFollow;
+    c.followXMod = (double)d.followXMod;
+    c.followYMod = (double)d.followYMod;
+    c.duration = (double)d.duration;
+    if (c.followXMod == 0.0 && c.followYMod == 0.0) {
+        c.finished = true;
+        c.finishRelated = true;
+    }
+    if (g_debugNotes) {
+        g_debugNotes->push_back(fmt::format("  World: follow {} fires: group {} follows {} x{} y{} over {} s", d.uid,
+                                            target, center, d.followXMod, d.followYMod, d.duration));
     }
     ws.cmds.edit().push_back(c);
 }
@@ -1866,6 +1897,15 @@ void fire(Run& run, int defIdx, std::span<const int> keys, int playerUid, double
             // dynamic rotates are still not ported.
             if (ws.rotate && !d.useTarget && !d.directionMode) {
                 triggerRotateCommand(run, d, keys);
+                return;
+            }
+            markFireUncertain(*run.def, ws, d, remapped(run, keys, d.target), remapped(run, keys, d.center));
+            markUncertain(ws, remapped(run, keys, d.targetModCenter));
+            return;
+        case Kind::Follow:
+            // GucciBot (2026-12-22, path preview): in a run that models rotates.
+            if (ws.rotate) {
+                triggerFollowCommand(run, d, keys);
                 return;
             }
             markFireUncertain(*run.def, ws, d, remapped(run, keys, d.target), remapped(run, keys, d.center));

@@ -21,6 +21,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <span>
@@ -476,6 +477,9 @@ struct WorldState {
     // the key of the private chain it checked (rotate::chainKey). False in
     // every other state, which then runs exactly as before: a rotate command
     // marks its groups uncertain.
+    // GucciBot (2026-12-22, path preview): such a run models follow commands
+    // too (world/rotate.cpp (F1)-(F3)), and the drawn path preview is one
+    // whenever its level has either trigger, the switch on or off.
     bool rotate = false;
     uint64_t rotateChain = 0;
     // The level's points and the time it has been running (the layer's +0x864
@@ -543,6 +547,11 @@ enum class OpKind : uint8_t {
     // claimed move (dx, dy) and kRotFinish for m_finishRelated; without: the
     // rotation alone. `rr` is the objects' own rotation.
     Rotate = 6,
+    // GucciBot (2026-12-22, path preview): one node of processFollowActions
+    // 0x230580 on m_groups[group] (world/rotate.cpp (F3)), only ever emitted
+    // by a run with WorldState::rotate. Its step is two doubles, not floats
+    // like a move's: followStep.
+    Follow = 7,
 };
 
 inline constexpr uint8_t kRotCenter = 1;
@@ -572,6 +581,20 @@ struct Op {
 
 // Every field the same bit for bit.
 bool bitEqual(const Op& a, const Op& b);
+
+// The step of an OpKind::Follow, kept bit for bit in the op's `rt` (no other
+// kind that has one uses it, so the op stays the size it was).
+struct FollowStep {
+    double dx = 0.0;
+    double dy = 0.0;
+};
+static_assert(sizeof(FollowStep) <= sizeof(Op::rt));
+inline void setFollowStep(Op& op, const FollowStep& s) { std::memcpy(op.rt.data(), &s, sizeof(s)); }
+inline FollowStep followStep(const Op& op) {
+    FollowStep s;
+    std::memcpy(&s, op.rt.data(), sizeof(s));
+    return s;
+}
 
 struct Chunk {
     // Unique for the life of the process. Open chunks and sealed ones draw

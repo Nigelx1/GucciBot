@@ -468,6 +468,19 @@ class WorldDef {
         const std::size_t g = clampGroup(group);
         return g < m_groupModelledRotate.size() && m_groupModelledRotate[g] != 0;
     }
+    // GucciBot (2026-12-22, path preview): whether it matters where the
+    // members of a group go: a copy can collide with one of them, or one is
+    // the center that a rotate, a follow or an aimed move of a group that
+    // matters goes by. A run that models rotates and follows leaves the rest
+    // alone: most of what turns in a level is decoration, and the path
+    // preview steps every command for every tick of every line.
+    bool groupMatters(int group) const {
+        const std::size_t g = clampGroup(group);
+        // (A def not built from a level, the self-test's own: every group.)
+        return g >= m_groupMatters.size() || m_groupMatters[g] != 0;
+    }
+    // ... and whether the level has a rotate or a follow such a run models.
+    bool turns = false;
     // GJEffectManager +0x818 when the level was read (world/rotate.cpp (R3)):
     // a rotate command replaces the older ones its target has this tick.
     bool rotateReplace = false;
@@ -494,6 +507,15 @@ class WorldDef {
     // slot) sorted by group. tryGetMainObject 0x224520 asks it first.
     std::vector<std::pair<int, int>> groupParents;
     int parentOf(int group) const;
+    // The center object a rotate or a follow goes by (world/rotate.cpp (R5)):
+    // the group's parent, or the group's only object; -1 when it has neither.
+    int centerOf(int group) const {
+        if (group <= 0) return -1;
+        const int parent = parentOf(group);
+        if (parent >= 0) return parent;
+        const auto only = members(group);
+        return only.size() == 1 ? only[0] : -1;
+    }
 
     // Group array members that are not in m_objects (none are expected).
     int strayMembers = 0;
@@ -523,6 +545,7 @@ class WorldDef {
     Lists<int> m_targeting;
     std::vector<uint8_t> m_groupModelled;
     std::vector<uint8_t> m_groupModelledRotate;
+    std::vector<uint8_t> m_groupMatters;
 };
 
 }  // namespace world
