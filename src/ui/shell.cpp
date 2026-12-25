@@ -5383,8 +5383,12 @@ namespace gucci::ui {
         // chopped the song into noise.
         void quietWhilePathfinding() {
             static bool s_quiet = false;
-            bool const quiet = absense::isRunning() || absense::startPending() || Pathfinder::get()->active ||
-                               gucci::ai::job::busy();
+            // Only while a run has the game: an AI run that's over can go on
+            // training for minutes, in the menu too. And never in a render, which
+            // would have no sound: a start pressed meanwhile waits for its end.
+            bool const run = absense::isRunning() || absense::startPending() || Pathfinder::get()->active ||
+                             gucci::ai::job::holdsGame();
+            bool const quiet = run && PlayLayer::get() && !SLRenderer::get()->isRecording();
             if (quiet == s_quiet)
                 return;
             s_quiet = quiet;
