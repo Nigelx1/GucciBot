@@ -57,6 +57,14 @@ inline bool activatingPortal(GJBaseGameLayer* pl, PlayerObject* player,
             CopyPlayersScope copies(pl, player);
             pl->playerWillSwitchMode(player, portal);
         }
+        // GucciBot (2026-12-22): collisionCheckObjects 0x214fc5-0x214fe4, the
+        // same for every gamemode portal but the cube's: in a dual part the
+        // ground goes on being the dual portal's. Without it the floor after
+        // the solo portal was worked out from the last gamemode portal.
+        if (portal->m_objectType != GameObjectType::CubePortal && pl->m_gameState.m_isDualMode &&
+            pl->m_gameState.m_lastActivatedPortal2) {
+            pl->m_gameState.m_lastActivatedPortal1 = pl->m_gameState.m_lastActivatedPortal2;
+        }
 
         bool isTheSame =
             ((portal->m_objectType == GameObjectType::ShipPortal) &&
