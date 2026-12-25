@@ -90,6 +90,9 @@ namespace gucci::ui {
     // has the same two faults on Windows.
     bool shiftHeld();
 
+    // On the main menu, the first time ever: a line that says how the menu opens.
+    void startNote();
+
     // Human-readable name of a hotkey ("Left Alt", "F5", "Shift+Right",
     // "Unbound").
     std::string keyName(int keyCode);

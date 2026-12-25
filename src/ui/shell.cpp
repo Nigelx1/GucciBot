@@ -438,7 +438,16 @@ namespace gucci::ui {
             case 0x0D: return "Enter";
             case 0x10: return "Shift";
             case 0x11: return "Ctrl";
+#if defined(GEODE_IS_MACOS)
+            // Alt's name there; either side of the keyboard (hacks/keybinds.cpp).
+            case 0x12:
+            case 0xA4:
+            case 0xA5: return "Option";
+#else
             case 0x12: return "Alt";
+            case 0xA4: return "Left Alt";
+            case 0xA5: return "Right Alt";
+#endif
             case 0x13: return "Pause";
             case 0x14: return "Caps Lock";
             case 0x1B: return "Escape";
@@ -462,8 +471,6 @@ namespace gucci::ui {
             case 0xA1: return "Right Shift";
             case 0xA2: return "Left Ctrl";
             case 0xA3: return "Right Ctrl";
-            case 0xA4: return "Left Alt";
-            case 0xA5: return "Right Alt";
             case 0xBA: return ";";
             case 0xBB: return "=";
             case 0xBC: return ",";
@@ -480,6 +487,36 @@ namespace gucci::ui {
         char buf[16];
         std::snprintf(buf, sizeof(buf), "Key %d", k);
         return buf;
+    }
+
+    // GucciBot (2026-12-25, Nigel's ask): "some sort of starter notification
+    // that says to press left alt (or option on mac)", "a first and only first
+    // time thing". With whatever key it's on.
+    void startNote() {
+        constexpr const char* kShown = "start_message_shown";
+        if (Mod::get()->getSavedValue<bool>(kShown, false) || !botswitch::on() || standDownBot() || mcponly::launch())
+            return;
+        Mod::get()->setSavedValue(kShown, true);
+        // Next frame: the main menu calls this while it's being made.
+        Loader::get()->queueInMainThread([] {
+            std::string text = "Pause a level and press the GucciBot button to open the menu";
+#if !defined(GEODE_IS_MOBILE)
+            // As saved: the settings load with ImGui, which can be later.
+            int key = static_cast<int>(Mod::get()->getSavedValue<int64_t>("key_menu", Keys{}.onMenu));
+#if defined(GEODE_IS_WINDOWS)
+            if (key == 0)
+                key = Keys{}.onMenu;  // keepMenuKey
+#endif
+            if (key != 0)
+                text = fmt::format("Press {} to open GucciBot", keyName(key));
+#endif
+            text = branded(text);
+            auto* logo = disguised() ? nullptr : brand::pauseSprite(19.f);
+            auto* note = logo ? Notification::create(text, logo, 8.f) : Notification::create(text, NotificationIcon::Info, 8.f);
+            if (note)
+                note->show();
+            log::info("[start message] {}", text);
+        });
     }
 
     int activeThemeId() {
