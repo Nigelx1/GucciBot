@@ -3759,6 +3759,7 @@ namespace gucci::mcp {
         registerUiPressTools(server);
         registerSearchTools(server);
         registerShareTools(server);
+        registerOpeningVideoTools(server);
         registerBandsTools(server);
         registerLayoutTools(server);
         registerLayoutCensusTools(server);

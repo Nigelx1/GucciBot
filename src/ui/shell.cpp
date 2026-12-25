@@ -19,6 +19,7 @@
 #include "hacks/legit.hpp"
 #include "hacks/safemode.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
+#include "ui/opening_video.hpp"
 #include "ui/ui.hpp"
 #include "ui/brand.hpp"
 #include "ui/cursor.hpp"
@@ -340,6 +341,7 @@ namespace gucci::ui {
             // menu staying selected after the menu closes".)
             g_captureTarget = nullptr;
             g_menuClosed = true;
+            openingvideo::answered();
         }
         g_open = open;
     }
@@ -3517,6 +3519,14 @@ namespace gucci::ui {
                 }
         }
 
+        // The opening video's one switch, in Settings and as the first thing the
+        // menu ever shows after it has played.
+        void openingVideoSwitch() {
+            bool on = openingvideo::on();
+            if (kit::SwitchRow("Play it when the game opens", "On, it plays every time. Off, it doesn't", &on))
+                openingvideo::setOn(on);
+        }
+
         void pageSettings() {
             // The master switch (core/bot_switch.hpp), asked for by dihmaster500.
             kit::BeginCard(brandName(), "Done botting? Switch it off: it leaves the game until you switch it back on, "
@@ -3545,6 +3555,26 @@ namespace gucci::ui {
             // for, for the move from GD 2.2081 to 2.2091 (core/gd_version.hpp).
             kit::Hint(branded(gucci::buildLabel()).c_str());
             kit::EndCard();
+
+            // The opening video (ui/opening_video.hpp). Not on phones, which have
+            // nothing to decode it with.
+            if constexpr (openingvideo::available()) {
+                kit::BeginCard("Opening video", "The video that plays when the game opens. Click or press Esc to "
+                                                "skip it.");
+                openingVideoSwitch();
+                char const* whyNot = openingvideo::whyNot();
+                if (whyNot)
+                    ImGui::BeginDisabled();
+                if (kit::Button("Watch it again", Tone::Plain)) {
+                    setOpen(false);
+                    openingvideo::watchAgain();
+                }
+                if (whyNot) {
+                    ImGui::EndDisabled();
+                    kit::Hint(whyNot);
+                }
+                kit::EndCard();
+            }
 
             // Auto safe mode and the cheat dot (hacks/safemode.hpp), dihmaster500's ask.
             kit::BeginCard("Safe mode", "While a cheat is on, a run doesn't count: no completion, no new best, "
@@ -5286,6 +5316,32 @@ namespace gucci::ui {
                 setOpen(false);
         }
 
+        // The first time the menu opens after the opening video has played, its
+        // switch is all there is (Nigel, 2026-12-25: "the switch should be like
+        // the first thing you see, and what you do with it is the default").
+        // Done opens the menu; from then on the switch is in Settings.
+        void drawOpeningVideoQuestion() {
+            auto const& io = ImGui::GetIO();
+            ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
+                                    ImVec2(0.5f, 0.5f));
+            float const width = std::max(450.f, std::min(450.f * look().roomScale(), io.DisplaySize.x - 2.f * kMenuMargin));
+            ImGui::SetNextWindowSize(ImVec2(width, 0.f), ImGuiCond_Always);
+            bool open = true;  // closed through setOpen, as the main window is
+            if (ImGui::Begin(fmt::format("{}###openingvideo", brandName()).c_str(), &open,
+                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
+                kit::BeginCard("Opening video", "It plays when the game opens. Leave this on to see it every time, or "
+                                                "switch it off.");
+                openingVideoSwitch();
+                kit::Hint("You can change it later in Settings.");
+                if (kit::Button("Done", Tone::Accent))
+                    openingvideo::answered();
+                kit::EndCard();
+            }
+            ImGui::End();
+            if (!open)
+                setOpen(false);
+        }
+
         // Juice's song (audio/juice_song.hpp) as the frame ends, on every way
         // out of frame(): it stops the first frame the Credits page isn't drawn.
         struct SongFrameEnd {
@@ -5478,6 +5534,10 @@ namespace gucci::ui {
             if (!g_open)
                 return;
             MenuSeeThrough const seeThrough;  // Settings > Look > Menu opacity
+            if (openingvideo::asking()) {
+                drawOpeningVideoQuestion();
+                return;
+            }
             if (g_compact) {
                 drawCompact();
             } else {

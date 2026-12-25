@@ -19,6 +19,7 @@
 #include "core/geode_compat.hpp" // gucci::webTimeout
 #include "core/update_files.hpp"
 #include "hacks/safemode.hpp"
+#include "ui/opening_video.hpp"
 #include "ui/ui.hpp"
 
 #include <Geode/Geode.hpp>
@@ -177,7 +178,9 @@ class $modify(GBUpdateMenu, MenuLayer) {
     bool init() {
         if (!MenuLayer::init())
             return false;
-        gucci::updates::menuShown();
+        // After the opening video, if it plays.
+        gucci::openingvideo::menuShown(this);
+        gucci::openingvideo::whenOver([] { gucci::updates::menuShown(); });
         return true;
     }
 };

@@ -14,7 +14,7 @@ namespace gucci {
         close();
     }
 
-    bool VideoDecoder::open(const std::filesystem::path& path) {
+    bool VideoDecoder::open(const std::filesystem::path& path, int maxWidth) {
         close();
         // UTF-8, which FFmpeg takes file names in. path.string() is the ANSI
         // code page on Windows, and throws for a name it can't spell: a video
@@ -98,10 +98,9 @@ namespace gucci {
         // (build -g, reverted -i). Cuts both the color-conversion cost and
         // the per-frame RGBA-buffer/GPU-texture-upload cost roughly in
         // proportion to the pixel count reduction.
-        constexpr int kMaxOutWidth = 1280;
-        if (m_width > kMaxOutWidth && m_width > 0) {
-            m_outWidth = kMaxOutWidth;
-            m_outHeight = std::max(2, (int)((int64_t)m_height * kMaxOutWidth / m_width) & ~1);
+        if (m_width > maxWidth && maxWidth > 0) {
+            m_outWidth = maxWidth;
+            m_outHeight = std::max(2, (int)((int64_t)m_height * maxWidth / m_width) & ~1);
         } else {
             m_outWidth = m_width;
             m_outHeight = m_height;

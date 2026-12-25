@@ -223,6 +223,8 @@ namespace gucci::mcp {
     void registerSearchTools(Server& server);
     // gucci_share: what Share my windows saved, or why it can't (share_tool.cpp).
     void registerShareTools(Server& server);
+    // gucci_opening_video: the opening video, test launches only (opening_video_tool.cpp).
+    void registerOpeningVideoTools(Server& server);
     // gucci_bands: the Bands card's files and sound packs (bands_tool.cpp).
     void registerBandsTools(Server& server);
     // gucci_layout: the menu's Windows layout, for tests (layout_tool.cpp).
