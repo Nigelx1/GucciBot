@@ -1,5 +1,5 @@
 @echo off
-REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, the holds a pause ends, Compact Mode's tab hotkeys, macro names in any language, the GD 2.209 safety block's words, and the Frame Editor's rules.
+REM Offline tests: the GBR6 sub-tick and TPS sections, Check Macro, Macro Tools, the random teleport's pick, the animations' time under Frame extrapolation, other bots' formats, the menu art's PNG reader, Share my windows' picture and macro file, Hitborders' shapes, the AI pilot's networks, Ship Steering's controller, Save's rule, the queues, the Trainer lane's rules, Possible positions' math, the update checker's release files, Calculate's bands and settings import, the check every JSON text a player hands the mod passes, the holds a pause ends, Compact Mode's tab hotkeys, macro names in any language, the GD 2.209 safety block's words, safe mode's rules about one attempt, and the Frame Editor's rules.
 
 setlocal
 REM Always this folder's own files. Started from another folder, this used to compile and test that
@@ -207,6 +207,12 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_safety_report_tests.cpp /Fe:build\run_safety_report_tests.exe /Fo:build\ || exit /b 1
 
 build\run_safety_report_tests.exe || exit /b 1
+
+REM Safe mode's rules about one attempt (src/hacks/run_rules.hpp): what marks it as cheated and what is kept from counting.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_run_rules_tests.cpp /Fe:build\run_run_rules_tests.exe /Fo:build\ || exit /b 1
+
+build\run_run_rules_tests.exe || exit /b 1
 
 REM Frame Editor rules (src/tools/edit_core, ported from Absense's macro editor).
 cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
