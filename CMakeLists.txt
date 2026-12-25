@@ -12,7 +12,7 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(GucciBot VERSION 2.0.2 LANGUAGES CXX)
+project(GucciBot VERSION 2.1.0 LANGUAGES CXX)
 
 file(GLOB_RECURSE SOURCES src/*.cpp)
 
@@ -202,7 +202,7 @@ if (WIN32)
 endif()
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
-    MOD_VERSION="2.0.2"
+    MOD_VERSION="2.1.0"
     # The Geode major this file is built for (5 or 6, from the SDK's VERSION
     # file above): the Settings page's "for GD ... (Geode ...)" line
     # (src/core/gd_version.hpp buildLabel).
@@ -300,7 +300,7 @@ if(GB_GEODE6)
     file(WRITE "${GB_MOD_ROOT}/mod.json" "${GB_MOD_JSON}")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/logo.png" "${GB_MOD_ROOT}/logo.png" COPYONLY)
     # Geode shows about.md on the mod's page, so the 2.2091 file's copy says
-    # which GD and Geode it's for and what comes later (macOS and Android).
+    # which GD, Geode and platforms it's for.
     # The two lines that name 2.2081 are swapped word for word.
     # If the requirements line was reworded, it's still found by its start
     # ("- Geometry Dash 2.2081") and replaced whole. Any other
@@ -309,9 +309,9 @@ if(GB_GEODE6)
     # the 2.2091 build (it runs on every push to master), but the warning says
     # to give that line a proper swap here.
     if(GB_PLATFORMS STREQUAL "win")
-        set(GB_ABOUT_NEEDS "- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GB_PACKAGE_GEODE}. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}: everything, at any tick rate. macOS and Android on GD ${GEODE_GD_VERSION} come later. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder.")
+        set(GB_ABOUT_NEEDS "- Geometry Dash ${GEODE_GD_VERSION} on Windows, with Geode ${GB_PACKAGE_GEODE}. It has everything, at any tick rate. This copy was built for Windows only. The file on GucciBot's release page runs on macOS and Android too. For another GD version, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder.")
     else()
-        set(GB_ABOUT_NEEDS "- Geometry Dash ${GEODE_GD_VERSION} on ${GB_PLATFORM_NAMES}, with Geode ${GB_PACKAGE_GEODE} or a later Geode 6. This file is a preview of GucciBot on GD ${GEODE_GD_VERSION}. On Windows it has everything, at any tick rate. It's experimental on macOS and Android, where some things still need Windows (see Platforms). There is no iOS version for GD ${GEODE_GD_VERSION} yet. For another GD version or platform, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder.")
+        set(GB_ABOUT_NEEDS "- Geometry Dash ${GEODE_GD_VERSION} on ${GB_PLATFORM_NAMES}, with Geode ${GB_PACKAGE_GEODE} or a later Geode 6. On Windows it has everything, at any tick rate. macOS and Android are experimental, and some things still need Windows (see Platforms). iPhone and iPad have GucciBot on the older GD version only. For another GD version, use the GucciBot file made for it.\n- Keep only one GucciBot file in your mods folder.")
     endif()
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/about.md" GB_ABOUT)
     string(REPLACE

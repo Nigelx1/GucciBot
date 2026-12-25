@@ -1,8 +1,120 @@
-# GucciBot 2.0: release notes
+# GucciBot 2.0 and 2.1: release notes
 
-> Every item under "Since 2.0.0-beta.5" was checked against beta.5's source: "New" means beta.5 didn't have it, "Changed" means beta.5 had it and it works differently now, and "Fixes" were bugs in beta.5. "Not tested yet" means nobody has tried it in the game. "Checked in a test game" means Claude tried it in a test copy of the game through Assistant Access, but no player has yet.
+> Newest version first. Every item under "Since 2.0.0-beta.5" was checked against beta.5's source: "New" means beta.5 didn't have it, "Changed" means beta.5 had it and it works differently now, and "Fixes" were bugs in beta.5. "Not tested yet" means nobody has tried it in the game. "Checked in a test game" means Claude tried it in a test copy of the game through Assistant Access, but no player has yet.
 
 ---
+
+## 2.1.0
+
+The first big update to 2.0. GucciBot for GD 2.2091 now runs on Mac and Android too, and on Windows it has everything the GD 2.2081 file has. Layout mode is finished, Show Trajectory follows turning objects and draws player 2, Calculate has presets and never touches your macro, tick rate changes play on the right tick, renders keep their background, and Compact Mode has tabs. It's two files on one release, as before.
+
+Most lines end with how they were checked. "Checked in a game" means Claude tried it in a test copy of the game on a Windows PC, not that a player has. We haven't tested any of 2.1 on a Mac, an iPhone, an iPad or an Android device yet.
+
+### New
+
+- **GucciBot for GD 2.2091 runs on Mac and Android too,** in the same file as Windows: Macs with Apple silicon or Intel, and Android phones and tablets, 64- or 32-bit. That file needs **Geode 6.1.0 or later** now, not 6.0.0. As on GD 2.2081, tick rates under 162 TPS run at 240 off Windows, and phones can't render. iPhone and iPad stay on GD 2.2081 until Geode is ready for them on 2.2091. *The Mac and Android builds compile and are in the file, but nobody we know of has run them on a real device yet.*
+- **Safe mode on GD 2.2091 covers Mac and Android.** An attempt with nothing of GucciBot's on counts like normal, and one with the bot or a cheat doesn't. Two things differ from Windows for now. If the bot or a cheat was on in a platformer level, your checkpoints from that visit aren't saved; leave the level and open it again, and new ones save as usual. And your deaths are never sent to GD's servers, cheat or not. **Settings > Diagnostics** has a new block, **GD 2.209 safety**, that shows what GucciBot checks. *The build and the offline tests passed. Not run on a real Mac or phone.*
+- **The Pathfinder works on GD 2.2091.** So do moving objects in Show Trajectory, in Frame extrapolation and in the Survival Indicator. On Mac and Android the Pathfinder runs without knowing what move and rotate triggers will do, as on GD 2.2081. *Checked in a game (GD 2.2091): of 35 test levels, one for each kind of trigger GucciBot follows, all but two come out the same as on GD 2.2081, and the Pathfinder beat Stereo Madness from the start. The two are the Random trigger, where GD picks, and the Progress trigger, which GD 2.2081 doesn't have.*
+- **GD 2.2091 runs at every tick rate on Windows.** That file could only run at 240, or at 162 and up, so a 60, 120 or 144 TPS macro played wrong there. Now every rate works, a macro can change its tick rate halfway, and **High TPS precision** has a working switch. *Checked in a game: a recording and its replay matched on every tick at 60, 120, 144, 240, 360, 480 and 1000 TPS, and the same macro did on GD 2.2081 and 2.2091. Not tested with Click Between Frames itself.*
+- **Layout mode is finished.** A level you open with it on shows only its gameplay, in plain blue: no decoration, no shaders, no tints. Blocks, orbs and portals the creator hid show up. It plays exactly like the real level, and it counts as a cheat until you close it. Switching it changes the next level you open. Before, most of the decoration stayed, in white and gray (khoa's and DenisGMD's reports). *Checked in a game (both GD versions).*
+- **Show Trajectory knows what Rotate, Follow and Move triggers move.** The lines meet a turning portal or spike where it will be, not where it is now. That needs Windows: on Mac and phones an object a Rotate or Follow trigger moves is still carried straight on. A level with dozens of turning groups of solid blocks can run slower with the lines on. *Checked in a game (both GD versions) against the real player: in 35 random levels 115 of 420 lines were wrong before, and 1 is now. An object that a Scale trigger moves can still be off.*
+- **Show Trajectory draws player 2 in a dual.** Its line starts at the dual portal and ends at the solo portal. *Checked in a game (both GD versions).*
+- **Calculate has presets.** **Speed** finds the same tight windows in about half the work, and anything wider than your bands need shows as 11+ (or higher, if your bands go further). It gives no suggestions for suspicious clicks, and a window with a gap in it smaller than a frame can come out a little wider. **Accuracy** measures finer and takes 2 to 6 times the work. **Nigel's** is how Nigel has it, look and bells included. **Defaults** goes back to the normal count and leaves your look alone. Each one says how many settings would change and asks first (DenisGMD's request; Speed and Accuracy start from his settings). The old row called Preset is now **Counting rules**. *Checked in a game (GD 2.2081).*
+- **Calculate measures letting go of a dash orb,** in every gamemode. The switch is **Dash orb releases** (Measurement card), on by default. A level with dash orbs gets more rows, so its window counts and L* can go up compared with 2.0.2. Turn it off for the old count. *Checked in a game (GD 2.2081): the windows matched releases that were really played. The wave on a pink orb wasn't checked.*
+- **The Joint setup sweep works in cube, ball, UFO and spider too,** with the new switch **Across releases** (Calculate, off by default). It tests back-to-back clicks together, so a click whose timing depends on the one before it shows its real range, like "Can be from 5 to 11" (DenisGMD's report that the sweep did nothing outside platformer). *Checked in a game (GD 2.2091).*
+- **Compact Mode has four tabs:** Macro, Calculate, Render and Practice. Change them with the arrows at the top of the small window, or with **Shift+Right** and **Shift+Left**, which you can rebind. **Full menu** opens the page that goes with the tab. *Checked in a game (GD 2.2081).*
+- **Text size goes up to 2.00x** (Settings > Look). It stopped at 1.40x. The menu, its windows and the boxes over the level grow with the text. *Checked in a game (GD 2.2081) at two window sizes.*
+- **Import a theme someone shared** (Themes, Your themes). **Import from file** reads a theme's file and **Paste** reads the same text from the clipboard. Either opens in the theme editor, so you see it on the menu before you save it. **Copy** puts one of your own on the clipboard (DenisGMD's request). *Importing checked in a game (GD 2.2081). Paste and Copy not tested.*
+- **Click packs import straight from a .zip** (Click sounds, **Import a .zip**). It finds the pack inside, whatever the folders are called, and never replaces a pack you have. A .zip dropped into the click pack folder is unpacked when you open the page (a player's report). *Checked in a game (GD 2.2081), with packs built like ZCB's.*
+- **Merge can keep B's frame numbers** (Macro Tools). Pick a frame, and the first macro plays up to it and the second from it on, every click on the frame it already has. Two attempts at one level join without trimming either (DenisGMD's request). *Checked in a game (GD 2.2081).*
+- **The HUD has an Outline switch** (Hacks > HUD, under Look): a black edge around the corner labels, so you can read them on a white level. Off by default. It's there for the Chat font; the Big font has a black edge already. *Checked in a game (both GD versions).*
+- **Two new pages: what GucciBot does on your PC** (what it connects to, writes, reads and changes) **and what it's built on** (every library, font, song and sound, with its license). They're on GitHub, linked from the README. The package carries the license texts too.
+- **Every file GitHub builds has a signed record** of the public code it was built from, so anyone can check that a download is ours. *Checked on both files.*
+
+### Fixes
+
+**Macros**
+
+- **A tick rate change in a macro plays on its own tick.** It came one tick late, so everything after it was a little off. A macro you timed by hand around that plays slightly differently now. **Imported a macro with tick rate changes from Silicate, yBot or TcBot with an older GucciBot? Import the original file again.** The menu reminds you once if you used **Import a macro** and haven't changed the macro since. It can't tell for one made with **Convert**, so convert the original again (it's in `replays/converted`). *Checked in a game (both GD versions): recordings with rate changes match their replay on every tick.*
+- **Switching from Play to Record right before a tick rate change keeps the macro's own rate.** The rest was recorded at a rate the macro didn't know about. *Checked in a game (both GD versions).*
+- **A macro that broke only on the first attempt plays on every attempt now.** GD's camera waits when a level opens, and follows you right away after a death. In a level whose objects move with the camera, a macro recorded after a death broke in the same place every time the level was opened (DenisGMD's report). GucciBot now starts the level the way the macro was recorded. A macro from an older version, or another bot, learns its start after one good run. *Checked in a game (GD 2.2081), not on DenisGMD's own level.*
+- **Random triggers in a macro go the way they went in the recording,** also after the macro's own deaths: random spawn delays, random targets, Random triggers and random teleports. This works for macros recorded from this version on. In older ones, random spawn delays, random targets and Random triggers still go by GD's own random. *Checked in a game (GD 2.2081): ten test levels, each played twice, were as recorded.*
+- **A macro no longer starts with what the last attempt left behind:** a held button, a fall or a gravity flip. In some levels that sent its second run another way than its first. Macros recorded from this version on start clean. Older ones mostly play as they always did. *Checked in a game (GD 2.2081).*
+- **A restart inside a macro no longer makes the rest of it one tick late.** Macros recorded from this version on play right. Older ones play as they always did. *Checked in a game (GD 2.2081).*
+- **A macro loaded early in an attempt uses its own random numbers from there on,** so it no longer breaks there because of them. If it needs another start and none of its clicks has gone by, the level starts over by itself. In rare cases only the next attempt is right. *Checked in a game (GD 2.2081).*
+- **Pausing the game ends a hold, like plain GD.** If you let go while the game was paused, the icon kept holding after you resumed, and a recording got your next click as a second press. *Checked in a game (GD 2.2081).*
+- **Pausing in the middle of a macro's hold no longer breaks playback.** *Checked in a game (GD 2.2081).*
+- **Setting Play while you hold a button no longer leaves the icon held.** *Checked in a game (GD 2.2081).*
+- **Going a step back puts everything back where it was.** On GD 2.2091, and on Mac and phones, a trigger with a delay fired a tick early after Step back or Prevent death, so a macro made that way could die when you played it. With **Lock delta** off, the player came back in an older spot than the level. *Checked in a game on Windows (both GD versions). The part for Mac and phones was only tried on a PC.*
+- **With Maintain gravity on, Sub-tick clicks keep their exact time.** Every click was saved on the edge of its tick, so the setting did nothing there (a player's report). *Checked in a game (both GD versions).*
+- **Macros can be named in any language.** A name with accents, Cyrillic, Japanese or other letters used to be saved under a garbled file name on Windows. Macros an older version saved like that are renamed once, with everything that belongs to them, and nothing is ever replaced. *Checked in a game (GD 2.2081).*
+- **Polish, Czech, Turkish, Romanian, Greek and Cyrillic letters show in the menu** instead of ?. Japanese, Chinese and Korean ones still show as ?. *Checked in a game (GD 2.2081).*
+- **Renaming or deleting a macro takes its frame windows along,** also when the two names differ only in capital letters. *Checked in a game (GD 2.2081).*
+
+**Practice, playing and safe mode**
+
+- **A practice respawn keeps each player's own gamemode,** size and speed, even next to a mod that works those out for start positions. In a dual, both players could come back as the same gamemode (DenisGMD's report). *Checked in a game (GD 2.2081) with a stand-in for such a mod, not with Mega Hack itself.*
+- **On iPhone, a practice checkpoint GD makes early comes back exactly.** Its automatic checkpoints in the ship, UFO, wave and swing, and a platformer checkpoint you touched before practice mode went on, put a later player into an older level. *Checked in a game on a PC (GD 2.2081), never on an iPhone.*
+- **Clicking before a level starts can't crash the game anymore** with Click Between Frames installed, Lock delta on and the bot Off (DenisGMD's report). *Checked in a game (GD 2.2091).*
+- **Another mod can't close the game by breaking your icon's position.** If your icon ends up at an impossible position, GucciBot puts it back, stops what it was doing, restarts the attempt and tells you. *Checked in a game (GD 2.2081).*
+- **Death Tracker no longer counts the bot's attempts.** A macro in safe mode, Calculate and the Pathfinder could end up in its history, and with Show Trajectory on it could skip your real deaths (found through DenisGMD's report of a lost history; how that one got lost isn't clear yet). *Checked in a game (both GD versions) with a stand-in for Death Tracker, not with the mod itself.*
+- **Frame extrapolation no longer makes saws, particles and animations race or crawl** at high TPS, at other Game speeds or in a render. Faded objects no longer blink, and its switch now tells you it needs Lock delta off. *Checked in a game (GD 2.2081).*
+- **Slow motion with Lock delta off slows the whole level down.** Saws, colors and particles kept their full speed. With Frame extrapolation on, a pause in a slow part no longer puts the level back at full speed. *Checked in a game (GD 2.2081).*
+- **Slow motion in the editor's playtest runs at its real speed.** A half-speed trigger ran at a quarter there. *Checked in a game (GD 2.2081).*
+- **Safe mode: frame advance counts as a cheat even if you only switch it on and off,** and so do Show Trajectory, hitboxes and hitborders if you only look at them in the pause menu. Before, such an attempt could still count. *Checked in a game (GD 2.2091).*
+- **Safe mode: the first clean attempt after a cheated one adds to your attempts again.** *Checked in a game (GD 2.2091).*
+
+**Calculate**
+
+- **Calculate never changes your macro.** Where a macro was already broken, the **Joint setup sweep** could quietly move a click to the nearest frame that survives, and leave it there. In 2.0.2 that could happen in platformer levels. Now Calculate only measures. *Checked in a game (GD 2.2091).*
+- **Calculate is right around tick rate changes in a macro.** *Checked in a game: 4 of 6 windows next to a change were wrong before, none are now.*
+- **Calculate is right near Time Warp triggers.** A click close to one could come out too narrow or too wide. Calculating a level with Time Warps takes about 10% longer now. *Checked in a game (both GD versions): of 8 clicks around four Time Warps, 7 were wrong on GD 2.2081 and 3 on 2.2091. None are now.*
+- **Calculate measures clicks in the first moments of a level that moves things with the camera.** It used to say they couldn't be measured. *Checked in a game (GD 2.2081).*
+- **Calculate no longer breaks macros in levels with Advanced Random triggers.** After one run, every later attempt took other random picks until you opened the level again. *Checked in a game (GD 2.2081).*
+- **When your macro dies during a run, Calculate says which clicks can be wrong and what to try.** It used to say that no window meant anything and that the macro was fine. *Checked by the build and the offline tests only.*
+- **In a macro recorded with CBF, a test always moves presses that share a tick together.** One on the very edge of its tick could land a frame early. *Checked by the offline tests only.*
+
+**Pathfinder and Show Trajectory**
+
+- **The floor after a portal is right,** in the Pathfinder and in Show Trajectory. They could think you were falling when you had landed, or use the wrong floor after a solo portal. *Checked in a game (GD 2.2081): the Pathfinder now finishes Dry Out and Jumper from the start in our test, where it stopped at 63.6% and 51.4%.*
+- **Show Trajectory's hold line is right after a toggle orb.** It went flat where the orb turns gravity over (DenisGMD's report). The Pathfinder's runs had the same mistake. *Checked in a game (GD 2.2081).*
+- **A second level with Sequence triggers no longer crashes the game** while the Pathfinder, Show Trajectory's moving objects or Frame extrapolation is on. *Checked in a game (both GD versions).*
+- **A Pathfinder search no longer starts by itself in the next level** when you ask for one and leave the level right away. *Checked in a game (both GD versions).*
+- **The attempt after you stop a Classic search counts like any other.** *Checked in a game (GD 2.2081).*
+- **A search no longer hangs in front of the end wall** when another mod holds up GD's end animation. After five seconds it counts the level as beaten and saves the macro (DenisGMD's report). *Checked in a game (GD 2.2081) with a test mod that blocks the animation; we don't know yet which mod did it.*
+- **An AI run shows which macro it was saved as,** with a **Load** button (DenisGMD's report). It was saved before too, but only a small line said so. *Checked in a game (GD 2.2081).*
+- **AI runs work with Click Between Frames and its physics bypass on.** The run was worked out with the other mod's physics, so the real game didn't confirm it. GucciBot now pauses Click Between Frames for AI runs, as it does for macros and searches. *Checked in a game (GD 2.2091).*
+
+**Renders**
+
+- **Renders no longer lose the background.** At random moments a video could show a level with its background gone and a white block in the top right quarter (a player's report). *Checked in a game (GD 2.2081) set up to hit it on purpose, not on that player's PC.*
+- **Closing the game no longer loses the video.** The game now finishes the file first: after Stop you get the whole video, and in the middle of a render you get what was rendered so far, so it can be played. If that takes a while, the window's title says how many frames are left. The game never waits longer than a minute, so a slow encoder can lose its last frames. *Checked in a game (GD 2.2081) with x264 and SVT-AV1. What happens when an encoder hangs for good was only tested outside the game.*
+- **Closing the game during a render or a Calculate run keeps your music and effects volumes.** They could be saved at full volume, or at zero. *The render half was checked in a game (GD 2.2081).*
+- **A render no longer crashes because of another mod's sound.** Mods with a sound system of their own (Voice Control is one) could close the game. GucciBot now records the game's own sound only. *Checked in a game (GD 2.2081) with a test mod, not with Voice Control itself.*
+- **A stopped render can't get stuck anymore.** Very rarely the video was never finished, and no other render could start until you restarted the game. *Checked with a test program.*
+- **A render with File name left blank never replaces an older video.** *Checked in a game (GD 2.2081).*
+- **The title card fits any number of window sizes.** With nine or more, the list ran off the bottom. *Checked in a game (GD 2.2081).*
+- **A preset file whose name your PC can't spell no longer closes the game** when the Render page opens. *Checked in a game (GD 2.2081).*
+
+**The menu**
+
+- **The JMF Trainer page no longer moves the page list.** Opening it pushed the list up, so your next click landed on the wrong page (DenisGMD's report). *Checked in a game.*
+- **A box that says "Programmer error" can't pop up over the menu anymore.** *Not tested in a game.*
+
+### Safer
+
+- **Web pages can't talk to Assistant Access.** While it was on, a page open in your browser could have sent it commands. It now answers only programs on your own PC. *Checked in a game with requests like a web page's.*
+- **A render preset from someone else can't make your PC contact another computer.** A network folder, a web address and FFmpeg options that name files are left out when a preset loads, and the message says so. A render is always written as a file, too. *Checked in a game.*
+- **A sound pack can't fill up your memory anymore.** A band's sound over 30 seconds plays from its file instead of being unpacked into memory first. A pack that asks for one of GucciBot's own songs gets the default sound for that band, and the rest of it still comes in. *Checked in a game (GD 2.2081).*
+
+### Changed
+
+- **Calculate says when Max window stops inside your bands.** A click that reaches Max window counts as exactly that many frames, so with bands that go further, easy clicks landed in the wrong band and L* came out wrong. The page says what to set. *Checked in a game (GD 2.2081).*
+- **The settings that decide how a click is counted are grayed out while Calculate runs,** so every click of a run is counted the same way. *Checked in a game (GD 2.2081).*
+- **The Render card says when it's still finishing the last video,** and a video whose end couldn't be written (a full disk) says **Render failed**. *Checked in a game (GD 2.2081).*
+- **The Showcase render preset has no fades now,** and it leaves the bitrate at 0. The video is lossless either way. *Checked in a game (GD 2.2081).*
+- **A grayed-out Save says what it needs:** a recording, a name, or both. *Checked in a game (GD 2.2081).*
+- **On the Credits page, the last group is called Source code and ideas used.**
 
 ## 2.0.2
 
