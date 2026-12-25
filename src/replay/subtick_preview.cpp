@@ -169,6 +169,13 @@ namespace scbf {
         auto const changesHold = [pl, gb](PlayerButtonCommand const& cmd) {
             if (!scbf::isLivePress(cmd))
                 return false;
+            // GucciBot (2026-12-24, issue #34): under Maintain gravity an
+            // upside down player's button is the key turned around, so a
+            // release looked like no change and the tick never ran. There the
+            // key itself counts.
+            if (gb->replay.m_maintainGravity)
+                return static_cast<int>(cmd.m_button) == 1 &&
+                       scbf::LiveRecorder::get().keys()[cmd.m_isPlayer2] != cmd.m_isPush;
             // GucciBot (2026-10-23): the player the queued side moves (Flip
             // 2-Player Controls swaps them outside platformer; player 1 in a
             // 1-player level), not the side read as a player.

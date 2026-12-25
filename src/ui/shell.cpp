@@ -2058,14 +2058,10 @@ namespace gucci::ui {
                           Tone::Warn);
 #endif
                 engineSwitch("Split the tick at each click", nullptr, &gb->replay.m_scbfTickSplit, "scbf_tick_split");
-                // Either of these records on whole ticks instead, silently.
+                // This records on whole ticks instead, silently.
                 if (gb->updater.inputFpsActive())
                     kit::Note("Input FPS (Hacks > Engine) is set, so clicks record on whole input ticks: sub-tick "
                               "recording is off.",
-                              Tone::Warn);
-                else if (gb->replay.m_maintainGravity)
-                    kit::Note("Maintain gravity records its own inputs on whole ticks: sub-tick recording is off while "
-                              "it's on.",
                               Tone::Warn);
                 // anticroom's count, which starts over at each respawn
                 // (replay/scbf_input.hpp): clicks only, not releases (D12).
