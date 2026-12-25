@@ -633,7 +633,7 @@ namespace gucci::ui {
             return disguised() ? macroExtension() : std::string(".brrr");
         }
 
-        void noteOldTpsImport(std::string const& name);
+        void noteOldTpsImport(std::string const& name, std::filesystem::path const& file);
 
         // With an extension, that one file: one name may be saved under
         // several themes, and a Saved macros row names one of them.
@@ -647,7 +647,7 @@ namespace gucci::ui {
                 if (std::filesystem::exists(path, ec)) {
                     gb->replay.load(path);
                     gb->replayName = name;
-                    noteOldTpsImport(name);
+                    noteOldTpsImport(name, path);
                     return;
                 }
             }
@@ -1113,10 +1113,7 @@ namespace gucci::ui {
         // said to delete it. So imported/index.json keeps the SHA-256 of the
         // macro file each import wrote ("macroSha256", by nudge as "macros"
         // is), and a name an import takes goes from every other file's entry.
-        std::string macroFileSha256(std::string const& name) {
-            auto const file = GucciEngine::get()->findMacroFile(name);
-            if (file.empty())
-                return "";
+        std::string fileSha256(std::filesystem::path const& file) {
             std::string unreadable;
             auto const bytes = readAll(file, &unreadable);
             if (!unreadable.empty())
@@ -1124,35 +1121,42 @@ namespace gucci::ui {
             return geode::sha256(std::span<uint8_t const>(bytes)).toString();
         }
 
+        std::string macroFileSha256(std::string const& name) {
+            auto const file = GucciEngine::get()->findMacroFile(name);
+            return file.empty() ? "" : fileSha256(file);
+        }
+
         // GucciBot (2026-12-24): a macro an older build made of another bot's
         // file plays its TPS changes one frame early now (macro_convert.hpp).
         // Said once, when it's loaded. The key of an import with a frame shift
         // ("0+1") has "+tps" on it since; TcBot's has no shift. A GucciBot
         // macro's key is "0", and its changes are right as they are.
-        void noteOldTpsImport(std::string const& name) {
+        // `file` is the one that was loaded: two macros can have one name in two
+        // themes' formats, and findMacroFile could name the other.
+        void noteOldTpsImport(std::string const& name, std::filesystem::path const& file) {
             auto const& acts = GucciEngine::get()->replay.m_actionAtom.m_actions;
             if (std::none_of(acts.begin(), acts.end(),
                              [](auto const& x) { return x.m_type == gb::ActionType::TPS && x.m_frame > 1; }))
                 return;
             auto const indexFile = importedDir() / "index.json";
             auto parsed = geode::utils::file::readJson(indexFile);
-            auto const hash = macroFileSha256(name);
+            auto const hash = fileSha256(file);
             if (!parsed || !parsed.unwrap().isObject() || hash.empty())
                 return;
             auto index = std::move(parsed).unwrap();
             for (auto& entry : index) {
                 auto const& seen = std::as_const(entry);
-                auto const file = textAt(seen, "file");
+                auto const from = textAt(seen, "file");
                 if (!seen["macroSha256"].isObject() || seen["toldTps"].asBool().unwrapOr(false))
                     continue;
                 for (auto const& wrote : seen["macroSha256"]) {
                     auto const key = wrote.getKey().value_or("");
                     if (wrote.asString().unwrapOr("") != hash || key.ends_with("+tps") ||
-                        (key.find('+') == std::string::npos && !file.ends_with(".tcm")))
+                        (key.find('+') == std::string::npos && !from.ends_with(".tcm")))
                         continue;
-                    showNotice(fmt::format("\"{}\" was imported by an older GucciBot, so its TPS changes play one frame "
+                    showNotice(fmt::format("\"{}\" was imported by an older {}, so its TPS changes play one frame "
                                            "early now. Import {} again to fix that.",
-                                           name, file),
+                                           name, brandName(), from),
                                NotificationIcon::Warning, 8.f);
                     entry.set("toldTps", true);
                     (void)geode::utils::file::writeStringSafe(indexFile, index.dump());
