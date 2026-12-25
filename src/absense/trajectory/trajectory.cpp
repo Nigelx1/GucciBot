@@ -237,6 +237,18 @@ static bool manualPredictionInput() {
     return !Bot::get()->isPlaying() && !Bot::get()->autoclicker().m_enabled->inner();
 }
 
+// GucciBot (2026-12-22): GJBaseGameLayer::update stores the tick's ceiling once
+// the players have had their collision passes (0x238806), and the next tick's
+// pass reads it back (checkCollisions 0x213c4b): when the ceiling is not where
+// it was, the floor and the ceiling are on the move, and a player landing on
+// one keeps its speed to go along with it. A simulated tick never stored it, so
+// past a portal that sets another floor and ceiling every landing counted as
+// one on a moving floor: a ship that had come down on the floor stayed there
+// some 40 ticks after the press that should have lifted it.
+static void storeCeiling(GJBaseGameLayer* pl) {
+    pl->m_gameState.GB_FIELD(m_unkUint17, m_maxPortalY) = pl->getMaxPortalY();
+}
+
 TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
                                                PlayerObject* player,
                                                PlayerObject* other, int mode,
@@ -529,6 +541,7 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
                 this->iterate(pl, other, mode | TrajectoryMode::Player2, colors,
                               hasPerformedClickOther, stepCountP2, config);
         }
+        storeCeiling(pl);
         // GJBaseGameLayer::update 0x238990: the contacts no copy touched on
         // this tick are forgotten (a prediction with the World only), after the
         // spawn walk of a prediction that steps the triggers.
@@ -1260,6 +1273,7 @@ struct PortalState {
     // writes it through playerWillSwitchMode, so an abandoned branch used to
     // leave its own portal's kind behind for the branch that replaced it.
     uint32_t groundMode = 0;
+    float ceiling = 0.0f;  // the tick before's (storeCeiling), past both runs of bytes as well
     static size_t headBytes(const GJGameState& gs) {
         return std::min<size_t>(0x1a0, (size_t)((const char*)&gs.m_spawnChannelRelated0 - (const char*)&gs.m_cameraZoom));
     }
@@ -1271,12 +1285,14 @@ struct PortalState {
         std::memcpy(head.data(), &gs.m_cameraZoom, headBytes(gs));
         std::memcpy(portals.data(), &gs.m_lastActivatedPortal1, portalBytes(gs));
         groundMode = world::off::dualGroundMode(pl);
+        ceiling = gs.GB_FIELD(m_unkUint17, m_maxPortalY);
     }
     void put(GJBaseGameLayer* pl) const {
         GJGameState& gs = pl->m_gameState;
         std::memcpy(&gs.m_cameraZoom, head.data(), headBytes(gs));
         std::memcpy(&gs.m_lastActivatedPortal1, portals.data(), portalBytes(gs));
         world::off::dualGroundMode(pl) = groundMode;
+        gs.GB_FIELD(m_unkUint17, m_maxPortalY) = ceiling;
     }
 };
 
@@ -2941,6 +2957,7 @@ struct Trajectory::Sim {
             pl->m_gameState.m_timeModRelated = queuedMod;
             pl->m_gameState.m_timeModRelated2 = queuedMod2;
         }
+        storeCeiling(pl);
         // The spawn walk, when no copy's tick got as far as it (world/fire.cpp (w)).
         if (worldStep && run.walks && !run.walked) world::checkSpawnObjects(run);
         // GJBaseGameLayer::update 0x238990: forget the pads, portals and
@@ -6972,6 +6989,7 @@ bool Trajectory::subtickBranch(GJBaseGameLayer* pl, bool p1, float fraction, boo
         copy->update(rest);
         copy->updateRotation(rest);
         if (pl->checkCollisions(copy, m_delta, false) == 1) hasDied(copy);
+        storeCeiling(pl);
         path.push_back(copy->getPosition());
 
         const int mode = (hold ? TrajectoryMode::Hold : TrajectoryMode::Release) |
@@ -6985,6 +7003,7 @@ bool Trajectory::subtickBranch(GJBaseGameLayer* pl, bool p1, float fraction, boo
         for (int i = 0; i < ticks; i++) {
             if (moving && (moveEvery <= 1 || (i + 1) % moveEvery == 0)) g_displayMoving.place(i + 1);
             if (this->iterate(pl, copy, mode, colors, held, steps, config)) break;
+            storeCeiling(pl);
             path.push_back(copy->getPosition());
         }
 
