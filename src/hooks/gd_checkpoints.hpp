@@ -58,15 +58,18 @@
 // init): GD keeps the layer, its list and practice mode through the quit's
 // fade and goes on updating it. Windows is unchanged, in both files.
 //
-// What it can't tell: every checkpoint new in GD's list is taken for one GD
-// made at the end of the tick that just ended. Two of GD's own ways store an
-// older one, and neither is handled (2.1): GD's delayed auto checkpoint in the
-// ship, UFO, wave and swing (PlayerObject::tryPlaceCheckpoint makes it into
-// m_pendingCheckpoint and stores it about 250 ticks later; GucciBot's
-// replacement of that function never makes one, and whether the iPhone runs
-// GD's own is not known), and a platformer checkpoint GD stored in normal
-// mode before practice mode went on. A respawn to either would put GucciBot's
-// later player and frame over GD's older level.
+// Two of GD's own ways store a checkpoint later than it was made (2.1; before,
+// a respawn there put GucciBot's later player and frame over GD's older
+// level): GD's delayed auto checkpoint in the ship, UFO, wave and swing
+// (PlayerObject::tryPlaceCheckpoint makes it into m_pendingCheckpoint and
+// stores it about 250 ticks later, 50 in quick mode), and a platformer
+// checkpoint GD stored in normal mode before practice mode went on. Each look
+// keeps GucciBot's half of those the moment GD makes them (keepEarly), and
+// they're saved with that when they become practice checkpoints. GucciBot's
+// replacement of tryPlaceCheckpoint never makes a delayed one, and whether the
+// iPhone runs GD's own is not known. GD drops a delayed one itself (a respawn,
+// a gamemode change, one placed by hand), so removePendingCheckpoint does run
+// GD's code here.
 
 #include "core/platform.hpp"
 
@@ -93,6 +96,7 @@ namespace gucci::gdcheckpoints {
     // TEST ONLY, GB_FORCE_PORTABLE builds (never shipped): GucciBot's
     // checkpoint hooks step aside so GD does the job with its own code, as its
     // iOS build seems to. 1: the hooks that place one (UILayer::onCheck,
+    // PlayerObject::tryPlaceCheckpoint,
     // processCheckpoints' catch, markCheckpoint, storeCheckpoint; on Windows
     // GD's processCheckpoints calls markCheckpoint as a real function, so the
     // last two have to step aside too). 2: also the ones that take them away
