@@ -29,9 +29,9 @@ You need **Geometry Dash 2.2081** with **[Geode](https://geode-sdk.org/) 5.10.1 
 The release has **two files**, one for each GD version **(new in 2.0)**. Take the one for your game, and keep only that one in your mods folder:
 
 - **GD 2.2081** (Geode 5): `nigelx1.guccibot2208.geode`, for Windows, Mac, iPhone, iPad and Android.
-- **GD 2.2091** (Geode 6.1.0 or later): `nigelx1.guccibot2209.geode`, for Windows, Mac and Android **(Mac and Android are new in 2.1)**.
+- **GD 2.2091** (Geode 6.1.0 or later): `nigelx1.guccibot2209.geode`, for Windows, Mac, iPhone, iPad and Android **(all but Windows are new in 2.1)**.
 
-On an iPhone or iPad it's always the 2208 file: GD 2.2091 there waits for Geode itself.
+**iPhone and iPad on GD 2.2091: new and not tested on a real iPhone yet.** Safe mode doesn't work there yet. Anything the bot does can count as your own progress and be sent to GD's servers.
 
 Not sure which you have? Open Geode's mod list: Geode itself is listed there with its version. Geode 5 means GD 2.2081, Geode 6 means GD 2.2091 (on Geode 6.0.0, update Geode first; [more in the README](../README.md#which-gd-and-geode-do-i-have)). Each file is over 200 MB, because the renderer, the music and the JMF Trainer's video come with it.
 
@@ -60,7 +60,7 @@ The **Open Mods Folder** button always finds it. By hand:
 ### How well each platform is tested
 
 - **Windows** is home and gets the most testing, on both GD versions.
-- **Mac and Android on GD 2.2091** are experimental: as far as we know, nobody has run them on a real Mac or phone yet **(new in 2.1)**.
+- **Mac, Android, iPhone and iPad on GD 2.2091** are experimental: as far as we know, nobody has run them on a real Mac or phone yet **(new in 2.1)**. Safe mode doesn't work on iPhone and iPad there yet.
 - **Android** on GD 2.2081 has run on a phone.
 - **Mac, iPhone and iPad** on GD 2.2081 have had little testing. The Mac build runs on Apple silicon and on Intel Macs **(new in 2.0)**; nobody has tried it on an Intel Mac yet.
 - **Rendering and Video Mode** work on Windows and Mac **(Mac is new in 2.0, and not tried on a Mac yet)**. They don't work on phones yet.
@@ -271,8 +271,8 @@ The Pathfinder finds its own way through a level. It tries moves in a copy of th
 1. Open the level.
 2. Go to the **Pathfinder** page.
 3. Set **Engine** to **Search** (that's the default), and the **Search** row under it to **Absense** (also the default).
-4. Press **Start**.
-5. Watch. The game pauses now and then while it thinks. When it beats the level, it saves the macro and says **Macro saved as "..."**, on the page too. It's named after the level. **Mode** goes back to what it was before the run, so to replay it or run Calculate on it, click its name in **Saved macros** first (section 4).
+4. Press **Start**, right under them.
+5. Watch. The game's sound is off while it runs **(new in 2.1)**, and it pauses now and then while it thinks. When it beats the level, it saves the macro and says **Macro saved as "..."**, on the page too. It's named after the level. **Mode** goes back to what it was before the run, so to replay it or run Calculate on it, click its name in **Saved macros** first (section 4).
 
 **Tip:** empty the **Name** box on the Macro page before you press Start. If a name is in it, the Pathfinder saves over that macro instead (a backup of the old one is kept by default).
 
@@ -283,6 +283,7 @@ In a test on Stereo Madness it took about 2 minutes. Harder levels can take much
 - **Remember solutions** (off by default) lets it reuse what got past a spot last time.
 - **Rotate triggers (experimental)** (off by default, Windows only) makes its copy of the game turn rotating blocks the way the game does. On some levels that makes the search slower, so it's off **(new in 2.0)**.
 - The **AI** engine is an early AI: a small network, trained on human play, decides each click. It comes with the mod, so its **Start** works, but it's weak and beats very few levels. **Practice** (on by default) keeps it trying a level: after each death it changes the decision most likely to be the mistake and tries again from just before it. With **Practice** off it plays alone, and each time it gets further it trains its network on that run (self-training: slow, one level at a time). When it beats the level, the run is saved in **Saved macros** as **"AI - Level name"**, and when a run stops without beating it, its furthest attempt is saved as **"AI - Level name furthest"** (a number is added if that name is taken). To get a level done, use **Search**.
+- **AI base** (with **Engine** on **AI**) picks which AI a run starts from **(new in 2.1)**: the built-in one (the default), this level's self-trained one, your own, or one you imported. **Export** saves a trained AI as a file you can send, and **Import** adds one somebody sent you. A broken file, or one made for another version, is refused with the reason.
 
 How good is it? In Claude's test runs it beat all 22 of RobTop's main levels from scratch, Geometrical Dominator included (Deadlocked on an online copy of it, because RobTop's own needs 30 secret coins the test saves don't have), plus The Nightmare, Bloodbath, Slaughterhouse, GRIEF, Forest Temple and Stalemate. It can't beat everything yet: LIMBO, ORBIT and Heliopolis are still out of reach. A Pathfinder run counts as a cheat.
 
@@ -349,7 +350,7 @@ All on the **Macro** page:
 
 - **Show hitboxes** (the **Hitboxes** card) draws the collision boxes. **Show Trajectory**, in the same card, draws lines ahead of you: green if you hold, red if you let go. In a dual, player 2 gets lines too, from the dual portal to the solo portal **(new in 2.1)**.
   - On Windows the lines know what Move, Rotate and Follow triggers will move **(Rotate and Follow are new in 2.1)**. On a Mac or a phone, moving objects are drawn going straight on.
-  - If the game slows down in a level with dozens of turning groups of solid blocks, switch off **Moving objects**, right under **Show Trajectory** (it's there while Show Trajectory is on).
+  - If the game slows down in a level with dozens of turning groups of solid blocks, switch off **Moving objects**, right under **Show Trajectory** (it's there while Show Trajectory is on, and on by default since 2.1).
 - **Hitborders** (new in 2.0) grows every hitbox by the size of yours, so you can think of yourself as a point. Red is where your center dies.
 - **Frame stepper:** pause and move one tick at a time. On a keyboard: **V** pauses, **C** steps one frame (change them in Settings > Keybinds).
 - **Speed:** **Tick rate** and **Game speed**. Type a value or use **-** and **+**.
@@ -371,6 +372,7 @@ On other pages:
 - Cheats include a macro playing or recording, noclip, speedhack, hitboxes while you play, Calculate, the Pathfinder and Click Indicators.
 - An attempt counts as cheated even if you only switched frame advance on and off, or only looked at Show Trajectory, hitboxes or hitborders from the pause menu **(new in 2.1)**.
 - **On Mac and Android with GD 2.2091,** safe mode works as on Windows, with two differences for now **(new in 2.1)**. If the bot or a cheat was on in a platformer level, your checkpoints from that visit aren't saved; leave the level and open it again, and new ones save as usual. And your deaths are never sent to GD's servers, cheat or not.
+- **On iPhone and iPad with GD 2.2091, safe mode doesn't work yet.** Anything the bot does can count as your own progress and be sent to GD's servers.
 - **Settings > Safe mode** has **Auto safe mode** and **Green dot when clean** (a green dot in the top-left corner while no cheat is on).
 - If you turn **Auto safe mode** off, a **red dot** shows in the top-left corner while a cheat is on (or was, this attempt). The run counts then, and the dot shows it was cheated.
 - The level's end screen shows the red dot whenever a cheat was on in that attempt, whatever safe mode did **(new in 2.0)**.

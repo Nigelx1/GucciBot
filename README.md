@@ -15,9 +15,12 @@ The newest release is **2.0.2**. It comes as **two files on the same release**, 
 | Your game | Your Geode | Download | Runs on |
 |---|---|---|---|
 | **GD 2.2081** | **Geode 5.10.1** or a later 5.x | `nigelx1.guccibot2208.geode` | Windows, Mac (Apple silicon and Intel), iPhone, iPad and Android (32- and 64-bit) |
-| **GD 2.2091** | **Geode 6.1.0** or a later Geode 6 | `nigelx1.guccibot2209.geode` | Windows, Mac (Apple silicon and Intel) and Android (32- and 64-bit) |
+| **GD 2.2091** | **Geode 6.1.0** or a later Geode 6 | `nigelx1.guccibot2209.geode` | Windows, Mac (Apple silicon and Intel), iPhone, iPad and Android (32- and 64-bit) |
 
-On an iPhone or iPad it's always the **2208** file: GucciBot isn't on GD 2.2091 there yet. Updating from 2.0.2 on GD 2.2091? Update Geode to 6.1.0 first: 2.0.2 ran on Geode 6.0.0, newer versions don't.
+Updating from 2.0.2 on GD 2.2091? Update Geode to 6.1.0 first: 2.0.2 ran on Geode 6.0.0, newer versions don't.
+
+> [!WARNING]
+> **iPhone and iPad on GD 2.2091: new and not tested on a real iPhone yet.** Safe mode doesn't work there yet. Anything the bot does can count as your own progress and be sent to GD's servers.
 
 The number in each name is the GD version it's for: **2208** is GD 2.2081, **2209** is GD 2.2091. The 2208 file is about 227 MB and the 2209 file about 228 MB, since the renderer, the music and the JMF Trainer's video ride along.
 
@@ -70,14 +73,14 @@ Both files are the same mod (`nigelx1.guccibot`), built for two different games.
 
 Windows is home, and gets the most testing. macOS, iOS and Android are newer: the Android build has run on a phone, the rest has had little testing, the Pathfinder runs off Windows without the trigger model (not tested on a device yet), and rendering and Video Mode work on Windows and Mac (the Mac's are new in 2.0 and not tested on a Mac yet; [the full list](about.md#platforms)). The Mac build runs on Intel Macs too, new in 2.0, but nobody has run it on one yet.
 
-### GD 2.2091: Windows, Mac and Android
+### GD 2.2091: every platform
 
 The 2209 file is the same GucciBot, built from the same code for GD 2.2091. It needs **Geode 6.1.0** or later.
 
 - **Windows** has everything the 2208 file has, at every tick rate. In our tests a recording and its replay matched on every tick at seven rates from 60 to 1000 TPS. Calculate and the Pathfinder are new there and were checked mostly on GD 2.2081.
-- **Mac and Android** are new in 2.1 and experimental. As far as we know, nobody has run them on a real Mac or phone yet, so if something looks wrong, [open an issue](https://github.com/Nigelx1/GucciBot/issues/new/choose). What still needs Windows is the same as on GD 2.2081 ([the full list](about.md#platforms)).
+- **Mac, Android, iPhone and iPad** are new in 2.1 and experimental. As far as we know, nobody has run them on a real Mac or phone yet, so if something looks wrong, [open an issue](https://github.com/Nigelx1/GucciBot/issues/new/choose). What still needs Windows is the same as on GD 2.2081 ([the full list](about.md#platforms)).
 - **Safe mode on Mac and Android** works by the same rule: an attempt with nothing of GucciBot's on counts like normal, one with the bot or a cheat doesn't. Two things differ for now. If the bot or a cheat was on in a platformer level, your checkpoints from that visit aren't saved; leave the level and open it again, and new ones save as usual. And your deaths are never sent to GD's servers, cheat or not.
-- **iPhone and iPad** wait for Geode itself. Until then they have GucciBot on GD 2.2081 only.
+- **iPhone and iPad** are new in 2.1 too, and nobody has tried them on a real iPhone yet. **Safe mode doesn't work there yet: anything the bot does can count as your own progress and be sent to GD's servers.** The menu says so too.
 
 Macros use the same file format on both versions, and in our tests on earlier builds of the 2209 file they carried over: 13 macros, across every game mode, ended the same way on GD 2.2081 and on 2.2091. On slopes the two can differ by far less than a pixel, so a frame-perfect slope part is worth one check. A macro made on the other GD version says so when you load it.
 
@@ -104,13 +107,14 @@ Every feature and setting is in [about.md](about.md), the page Geode shows for t
 
 The biggest changes. Every one, with what was tested and what wasn't, is in the [release notes](docs/CHANGELOG_2_0.md).
 
-- **GD 2.2091 catches up:** the Pathfinder, every tick rate and tick rate changes inside a macro on Windows, and first versions for Mac and Android.
+- **GD 2.2091 catches up:** the Pathfinder, every tick rate and tick rate changes inside a macro on Windows, and first versions for Mac, Android, iPhone and iPad (no safe mode on iPhone and iPad there yet).
 - **Layout mode is finished:** only the gameplay, in plain blue, with hidden blocks and orbs shown.
 - **Calculate never changes your macro.** It gets **Presets** (Speed, Accuracy, Nigel's and Defaults: ready-made settings in one press, each asking first), clicks near Time Warp triggers and tick rate changes come out right, and letting go of a dash orb gets a window of its own in every gamemode. **Across releases** tests back-to-back clicks together outside platformer too.
 - **Macros play truer:** ones that broke only on the first attempt, ones with random triggers (recorded from 2.1 on), and ones with tick rate changes, which now start on the right tick.
 - **Renders** no longer lose the background, and closing the game finishes the video first.
-- **Show Trajectory** follows what Rotate and Follow triggers move (Windows), and draws player 2 from a dual portal to the solo portal.
-- **The menu:** Compact Mode has four tabs, Text size goes up to 2.00x, and Polish, Czech, Turkish, Romanian, Greek and Cyrillic letters show. Themes import from a file or from text (text isn't tested yet), click packs from a .zip.
+- **Show Trajectory** follows what Rotate and Follow triggers move (Windows), and draws player 2 from a dual portal to the solo portal. **Moving objects** is on by default now.
+- **The Pathfinder's page** starts with **Start**, and the game's sound is off while a run goes. **AI base** picks which AI an AI run starts from, and **Export** and **Import** share trained ones.
+- **The menu:** right-click works, so you can unbind a key with it. Compact Mode has four tabs, Text size goes up to 2.00x, and Polish, Czech, Turkish, Romanian, Greek and Cyrillic letters show. Themes import from a file or from text (text isn't tested yet), click packs from a .zip.
 
 ### New since 2.0.0-beta.5
 
@@ -186,10 +190,10 @@ What's tested and what isn't, plainly:
 
 - **Windows** is home and gets the most testing, on both GD versions.
 - **Mac, iPhone and iPad** on GD 2.2081 have had little testing, and **Android** has run on a phone there. The Mac build runs on Intel Macs too, but nobody has run it on one yet. Rendering and Video Mode on a Mac, and the Pathfinder off Windows, haven't been tried on a device.
-- **Mac and Android on GD 2.2091** are new, and as far as we know, nobody has run them on a real Mac or phone yet ([the details](#gd-22091-windows-mac-and-android)).
+- **Mac, Android, iPhone and iPad on GD 2.2091** are new, and as far as we know, nobody has run them on a real Mac or phone yet. Safe mode doesn't work on iPhone and iPad there yet ([the details](#gd-22091-every-platform)).
 - **The Pathfinder's AI engine** is early and weak: a small network that comes with the mod and beats very few levels. The search engine, the default, is the strong one.
 
-Still to come: iPhone and iPad on GD 2.2091, once Geode itself is ready for them there. Anything on `master` still waiting on its in-game test says so in its commit message.
+Anything on `master` still waiting on its in-game test says so in its commit message.
 
 ## Help and contact
 
@@ -261,7 +265,7 @@ It's built on [Silicate](https://git.puppy.lgbt/silicate/silicate) by peony, whi
 
 ## Building it
 
-- Targets: Geometry Dash 2.2081 on every platform, and GD 2.2091 with Geode 6 on Windows, macOS and Android. Every push to `master` builds both on GitHub Actions from the same code: `.github/workflows/multi-platform.yml` makes **one `.geode` with everything in it** for GD 2.2081 (all five platforms and every resource), and `.github/workflows/multi-platform-2209.yml` makes the one for GD 2.2091 (Windows, macOS and Android). Those two files *are* the release, named `nigelx1.guccibot2208.geode` and `nigelx1.guccibot2209.geode` on it: one build of each per commit.
+- Targets: Geometry Dash 2.2081 on every platform, and GD 2.2091 with Geode 6 on every platform too. Every push to `master` builds both on GitHub Actions from the same code: `.github/workflows/multi-platform.yml` makes **one `.geode` with everything in it** for GD 2.2081 (all five platforms and every resource), and `.github/workflows/multi-platform-2209.yml` makes the one for GD 2.2091 (all five platforms too). Those two files *are* the release, named `nigelx1.guccibot2208.geode` and `nigelx1.guccibot2209.geode` on it: one build of each per commit.
 - The renderer's FFmpeg files are too big for this repo (one is over GitHub's 100 MB limit), so they live in [guccibot-build-files](https://github.com/Nigelx1/guccibot-build-files); the build downloads them and checks their SHA-256 before packing them in.
 - `.\install_ci_build.bat` installs GitHub's build of the commit you have checked out (waiting if it's still building) and keeps a copy in `build\ci\`.
 - Requires the [Geode SDK](https://geode-sdk.org/) and its usual toolchain (CMake, Ninja, MSVC).
