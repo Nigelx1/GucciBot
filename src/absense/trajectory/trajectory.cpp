@@ -69,6 +69,11 @@ int Trajectory::getPredictionLength() {
            pl->m_gameState.m_timeWarp;
 }
 
+// GucciBot (2026-12-24): the loop that steps the copies runs the layer's clock
+// and a parked speed itself, once per tick (Copies::clockPerTick, set for as
+// long as such copies are stepped).
+static bool g_clockPerTick = false;
+
 bool Trajectory::iterate(GJBaseGameLayer* pl, PlayerObject* player, int mode,
                          float* colors, bool&, int& stepCount,
                          PredictionConfig config) {
@@ -91,8 +96,9 @@ bool Trajectory::iterate(GJBaseGameLayer* pl, PlayerObject* player, int mode,
     // world::applyParkedSpeed); this is the path a run without it keeps. The
     // run is asked (world::current), not World::disabled, so a level check
     // turning the World off between two slices of a paused search leaves the
-    // search on the clock it began with.
-    const bool clockPerCopy = world::current() == nullptr;
+    // search on the clock it began with. A drawn line runs them once per tick
+    // without the World too (g_clockPerTick).
+    const bool clockPerCopy = world::current() == nullptr && !g_clockPerTick;
     if (clockPerCopy) {
         pl->m_gameState.m_totalTime += physicsDt;
         pl->m_gameState.GB_FIELD(m_unkDouble3, m_bestTime) += physicsDt / timeWarp;
@@ -207,7 +213,6 @@ bool Trajectory::iterate(GJBaseGameLayer* pl, PlayerObject* player, int mode,
 
     if (!config.m_silent) {
         tickSegment(player, position, player->getPosition(), colors);
-        if (m_readLines) readLineTick(player);
     }
 
     // for (int i = 0; i < pl->m_objects->count(); i++) {
@@ -249,6 +254,47 @@ static void storeCeiling(GJBaseGameLayer* pl) {
     pl->m_gameState.GB_FIELD(m_unkUint17, m_maxPortalY) = pl->getMaxPortalY();
 }
 
+// GucciBot (2026-12-22): the copies that are in the level together, one or, in
+// a dual part, two. A dual or solo portal one of them crosses changes that in
+// the middle of a tick (dualPortal). A scripted run (Sim) is one of these, and
+// so is a drawn line: a line used to keep the copies it began with, so past a
+// dual portal player 1 went on alone, and past a solo portal both did.
+struct Trajectory::Copies {
+    // The copies whose tick is in progress, for their own code to reach back
+    // into; null outside a tick.
+    static inline Copies* current = nullptr;
+    struct Current {
+        Copies* was;
+        bool clockWas;
+        explicit Current(Copies* c) : was(current), clockWas(g_clockPerTick) {
+            current = c;
+            g_clockPerTick = c->clockPerTick;
+        }
+        ~Current() {
+            current = was;
+            g_clockPerTick = clockWas;
+        }
+        Current(const Current&) = delete;
+        Current& operator=(const Current&) = delete;
+    };
+
+    Trajectory* t = nullptr;
+    GJBaseGameLayer* pl = nullptr;
+    PlayerObject* players[2] = {nullptr, nullptr};
+    int masks[2] = {0, 0};
+    int count = 0;
+    // GucciBot (2026-12-24): true for a drawn line, whose loop moves the clock
+    // and hands a parked speed to every copy at the top of the tick, with the
+    // World or without it. Left to each copy's own iterate(), the second copy
+    // took the speed the first one had just parked: on a phone or a Mac a speed
+    // portal only one player of a dual touches was lost on that player's line.
+    bool clockPerTick = false;
+
+    void enterDual(PlayerObject* by, GameObject* portal);
+    void leaveDual(PlayerObject* by, GameObject* portal);
+    void syncRunPlayers(world::Run* run);
+};
+
 TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
                                                PlayerObject* player,
                                                PlayerObject* other, int mode,
@@ -265,8 +311,25 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
     int playerMask = (player == m_fakePlayer1) ? TrajectoryMode::Player1
                                                : TrajectoryMode::Player2;
 
-    std::array<PlayerObject*, 2> players = {player, other};
-    int count = (both && pl->m_gameState.m_isDualMode) ? 2 : 1;
+    // The copies this line has in the level. In a dual part both are stepped
+    // (simulate() has set them up), since either one's portal takes player 2
+    // out again. `both`: one input drives them and both are drawn. Without it
+    // (a two-player level) the input is the line's own player's; the other one
+    // keeps its button as it is and is only drawn once a dual portal further on
+    // brings it in: until then it has lines of its own.
+    Copies copies;
+    copies.t = this;
+    copies.pl = pl;
+    copies.players[0] = player;
+    copies.players[1] = other;
+    copies.masks[0] = playerMask;
+    copies.masks[1] = playerMask == TrajectoryMode::Player1 ? TrajectoryMode::Player2 : TrajectoryMode::Player1;
+    copies.count = pl->m_gameState.m_isDualMode ? 2 : 1;
+    copies.clockPerTick = true;
+    const int driven = both ? copies.count : 1;  // the copies this line's click is for
+    bool drawOther = both || copies.count == 1;
+    PredictionConfig unseen = config;
+    unseen.m_silent = true;
 
     auto& ac = Bot::get()->autoclicker();
     bool acEnabled = ac.m_enabled->inner();
@@ -298,8 +361,8 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
     m_runWidth = m_state->m_width->inner();
     m_mergeRuns = m_drawing && m_mergeEps > 0.0f && (m_recordOps ? m_recordMerge : colors[3] == 1.0f);
 
-    for (int i = 0; i < count; i++) {
-        PlayerObject* plr = players[i];
+    for (int i = 0; i < driven; i++) {
+        PlayerObject* plr = copies.players[i];
         CCPoint position = plr->getPosition();
         if (acDriven) {
             if (state.isClicking()) {
@@ -412,8 +475,11 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
 
     int predCount = 0;
     const int moveEvery = std::max(1, m_displayMovers.every);
+    // A dual or solo portal a copy crosses reaches this line (dualPortal).
+    Copies::Current currentCopies(&copies);
     for (int i = 0; i < iterations && i <= config.m_maxLength; i++) {
         uint64_t frame = Bot::get()->updater().getFrame() + i;
+        m_joinedNoUpdate = nullptr;  // only ever for the tick a copy joins in
         // The real tick this drawn tick produces, as a run's step sets it:
         // a phantom spot only counts around the moment it happened at.
         m_simRealTick = (int)frame + 1;
@@ -487,14 +553,20 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
         // at the top of the second, before its physics, as the game handles a
         // release queued for that tick.
         if (releaseNextTick && i == 1) {
-            for (int k = 0; k < count; k++) releaseJump(players[k]);
+            for (int k = 0; k < (both ? copies.count : 1); k++) releaseJump(copies.players[k]);
         }
 
-        const bool tickOther = both && pl->m_gameState.m_isDualMode && !breakIterationP2;
+        const bool tickOther = copies.count == 2 && !breakIterationP2;
+        // GucciBot (2026-12-22): player 1's collision pass comes first in the
+        // game, so a line that is player 2's own steps player 1 ahead of it: a
+        // portal of player 1's that moves the floor and the ceiling moves them
+        // for player 2 on that same tick.
+        const bool otherFirst = tickOther && other == m_fakePlayer1;
         // The prediction's own World run, when it steps the level's triggers.
         world::Run* displayRun = world::currentRun();
-        const bool worldTick = world::current() && (!breakIterationP1 || tickOther);
-        if (worldTick) {
+        const bool ticks = !breakIterationP1 || tickOther;
+        const bool worldTick = world::current() && ticks;
+        if (ticks) {
             // Once per tick for the copies this tick runs, as a Sim::step does
             // (see iterate): a speed parked on the last tick, the command index
             // the contact rule stamps with (processCommands 0x239cf0, without
@@ -511,14 +583,14 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
                 const float dt = world::stepDt();
                 displayRun->walks = world::walkModelled(*displayRun);
                 displayRun->walked = false;
-                displayRun->walkAfter = tickOther ? other : player;
+                displayRun->walkAfter = (tickOther && (!otherFirst || breakIterationP1)) ? other : player;
                 world::stepTickBegin(*displayRun, dt, ticking, n);
                 pl->m_gameState.m_commandIndex += 2;
                 displayRun->ws->commandIndex = pl->m_gameState.m_commandIndex;
                 world::stepTick(*displayRun, dt);
             } else {
                 world::applyParkedSpeed(pl, ticking, n);
-                pl->m_gameState.m_commandIndex += 2;
+                if (worldTick) pl->m_gameState.m_commandIndex += 2;
             }
             world::advanceClock(pl);
         }
@@ -528,6 +600,16 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
         // GucciBot: placed near the copies only every m_displayMovers.every
         // ticks; in between they keep where they were last put.
         if (moveEvery > 1 && i % moveEvery != 0) displayObjects = nullptr;
+        auto stepOther = [&] {
+            if (copies.count != 2 || breakIterationP2) return;
+            if (displayObjects) displayObjects->materializeNear(*displayRun, other);
+            breakIterationP2 =
+                this->iterate(pl, other, mode | copies.masks[1], colors,
+                              hasPerformedClickOther, stepCountP2, drawOther ? config : unseen);
+        };
+        if (otherFirst) stepOther();
+        // Player 2 is gone after a solo portal, and a line drawn for it ends.
+        if (copies.players[0] != player) breakIterationP1 = true;
         if (!breakIterationP1) {
             if (displayObjects) displayObjects->materializeNear(*displayRun, player);
             breakIterationP1 =
@@ -535,11 +617,16 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
                               hasPerformedClick, stepCountP1, config);
             predCount++;
         }
-        if (both && pl->m_gameState.m_isDualMode && !breakIterationP2) {
-            if (displayObjects) displayObjects->materializeNear(*displayRun, other);
-            breakIterationP2 =
-                this->iterate(pl, other, mode | TrajectoryMode::Player2, colors,
-                              hasPerformedClickOther, stepCountP2, config);
+        // Asked again after the first copy's pass, as the game asks: a dual
+        // portal it touched brings the other one in on this very tick, and a
+        // solo portal takes it out before its own.
+        if (copies.count == 1) drawOther = true;
+        if (!otherFirst) stepOther();
+        if (copies.players[0] != player) breakIterationP1 = true;
+        if (m_readLines) {
+            // Where the tick leaves each copy that is in the level and drawn.
+            if (!breakIterationP1) readLineTick(player);
+            if (copies.count == 2 && drawOther && !breakIterationP2) readLineTick(other);
         }
         storeCeiling(pl);
         // GJBaseGameLayer::update 0x238990: the contacts no copy touched on
@@ -551,8 +638,11 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
         } else if (world::WorldState* ws = world::current()) {
             world::ageContacts(*ws, pl->m_gameState.m_commandIndex);
         }
+        // The line's own player is gone, and the other one isn't drawn here.
+        if (breakIterationP1 && (!drawOther || copies.players[0] != player)) break;
     }
     m_simRealTick = -1;  // the drawn path is done: no tick to measure a spot against
+    m_joinedNoUpdate = nullptr;
     if (m_prof.on) {
         m_prof.loopNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             std::chrono::steady_clock::now() - loopStart)
@@ -2138,7 +2228,7 @@ void Trajectory::realStateChanged() {
 }
 
 // The clone a dual portal starts the copy of the other player from (see
-// Sim::enterDual). One object for the life of the process, like the real
+// Copies::enterDual). One object for the life of the process, like the real
 // players' checkpoints above: the containers inside it are not destroyed at
 // unload.
 namespace {
@@ -2188,25 +2278,7 @@ struct ProfLap {
 // of the other player in dual mode, when one input drives both. Every step
 // applies the tick's input to each copy and runs it; a death of either one
 // ends the run.
-struct Trajectory::Sim {
-    // The run whose tick is in progress, for the copies' own code to reach
-    // back into (a dual or solo portal changes how many copies the run has).
-    // Null outside a tick, so the drawn prediction - which runs the same
-    // physics without a Sim - keeps the copies it began with, as before.
-    static inline Sim* current = nullptr;
-    struct Current {
-        Sim* was;
-        explicit Current(Sim* s) : was(current) { current = s; }
-        ~Current() { current = was; }
-        Current(const Current&) = delete;
-        Current& operator=(const Current&) = delete;
-    };
-
-    Trajectory* t = nullptr;
-    GJBaseGameLayer* pl = nullptr;
-    PlayerObject* players[2] = {nullptr, nullptr};
-    int masks[2] = {0, 0};
-    int count = 0;
+struct Trajectory::Sim : Trajectory::Copies {
     bool down = false;
     float levelEnd = 0.0f;
     GJGameState savedState;
@@ -2606,182 +2678,10 @@ struct Trajectory::Sim {
         return other[std::min<size_t>((size_t)idx, other.size() - 1)];
     }
 
-    // Which copy the World's step hands the tick's parked speed and lock
-    // inputs to, after the run has gained or lost one.
-    void syncRunPlayers() {
-        if (!worldStep) return;
-        run.player1 = nullptr;
-        run.player2 = nullptr;
-        for (int i = 0; i < count; i++) {
-            if (players[i] == t->m_fakePlayer1) run.player1 = players[i];
-            else if (players[i] == t->m_fakePlayer2) run.player2 = players[i];
-        }
-    }
-
     // Two-player mode gives the second copy a script of its own; one copy
     // never has one.
     void syncSeparate() {
         separate = count == 2 && pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
-    }
-
-    // GJBaseGameLayer::toggleDualMode 0x2168d0, the branch that turns the dual
-    // part on (0x216979). The copy of the other player joins the run inside
-    // the collision pass that crossed the portal, where the game puts it: the
-    // dual flag is read again after player 1's pass (update 0x238517), so the
-    // new player gets its own collision pass in the same step - but not its
-    // update: the players moved before the passes, while the flag was off
-    // (m_joinedNoUpdate; the real game's player 2 stands on player 1's spot
-    // after the portal's tick).
-    void enterDual(PlayerObject* by, GameObject* portal) {
-        if (count != 1 || !t->m_fakePlayer1 || !t->m_fakePlayer2) return;
-        PlayerObject* lead = players[0];
-        PlayerObject* partner = lead == t->m_fakePlayer1 ? t->m_fakePlayer2 : t->m_fakePlayer1;
-        if (!partner || partner == lead) return;
-        pl->m_gameState.m_isDualMode = true;  // 0x2168f4
-        // Where the partner starts from. The game's player 2 has been standing
-        // still since the level was read (its update is behind the same dual
-        // flag), so it carries its own leftovers into the dual part; a copy
-        // takes the crossing copy's instead. The real player 2 is live in the
-        // dual part a run from before the portal is trying to reach, so reading
-        // it would answer the same script one way on one real tick and another
-        // way on the next - which is the one thing a run may not do. What
-        // toggleDualMode really decides - where the new player stands, its
-        // kind, its gravity and its speed - is the game's own, below.
-        if (!g_dualClone) g_dualClone = new SavedPlayerCheckpoint();
-        g_dualClone->capture(lead);
-        // 0x2169fb: copyAttributes first, as the game has it - it runs the
-        // game's own kind toggles, so the partner's node is the crossing
-        // copy's kind whatever the last run left it as (see begin()).
-        partner->copyAttributes(lead);
-        t->noteFakeMode(partner, modeOf(lead));
-        t->setFakeMode(partner, modeOf(lead));
-        // Which player a copy is stays its own: the checkpoint carries that
-        // flag with everything else, and the game reads it for the icon and
-        // for the player a landing or a jump is reported under.
-        const bool partnerIsSecond = partner->m_isSecondPlayer;
-        g_dualClone->apply(partner);
-        partner->m_isSecondPlayer = partnerIsSecond;
-        // 0x216956-0x216966: both players are told the level is in the dual part.
-        lead->m_unkA99 = true;
-        partner->m_unkA99 = true;
-        partner->setPosition(lead->getPosition());
-        partner->setRotation(lead->getRotation());
-        if (partner->getScaleX() != lead->getScaleX()) partner->setScaleX(lead->getScaleX());
-        if (partner->getScaleY() != lead->getScaleY()) partner->setScaleY(lead->getScaleY());
-        partner->m_spriteWidthScale = lead->m_spriteWidthScale;
-        partner->m_spriteHeightScale = lead->m_spriteHeightScale;
-        partner->m_holdingButtons = lead->m_holdingButtons;
-        partner->m_lastPosition = lead->m_lastPosition;
-        partner->m_maybeReducedEffects = true;
-        // A player the game has just put into the level is standing on nothing:
-        // the orbs the crossing copy is on are for the partner's own collision
-        // pass to find this tick, and one the crossing copy has already fired
-        // is still there for the new player to fire.
-        if (partner->m_touchingRings) partner->m_touchingRings->removeAllObjects();
-        partner->m_touchedRings.clear();
-        partner->GB_FIELD(m_ringRelatedSet, m_usedRings).clear();
-        {
-            const int pi = partner == t->m_fakePlayer2 ? 1 : 0;
-            t->m_ringTouch[pi].clear();
-            t->m_ringUsed[pi].clear();
-            t->m_ringsUsedHash[pi] = 0;
-        }
-        // 0x216a06-0x216a5b: the gravity and the y speed the dual part gives
-        // the new player - mirrored unless the level has unlinked dual gravity
-        // - and it is not standing on anything.
-        const bool unlinked = pl->m_gameState.m_unkBool31;
-        const bool up = unlinked ? lead->m_isUpsideDown : !lead->m_isUpsideDown;
-        if (partner->m_isUpsideDown != up) phys::flipGravityInner(partner, up);
-        partner->m_yVelocity = unlinked ? lead->m_yVelocity : -lead->m_yVelocity;
-        partner->m_isOnGround = false;
-        partner->m_isOnGround2 = false;
-        players[1] = partner;
-        masks[1] = lead == t->m_fakePlayer1 ? TrajectoryMode::Player2 : TrajectoryMode::Player1;
-        count = 2;
-        // Its collision pass runs in this step, its update from the next one:
-        // the game moves both players before either collision pass, and the
-        // dual flag was off when it moved them (Trajectory::m_joinedNoUpdate).
-        t->m_joinedNoUpdate = partner;
-        syncSeparate();
-        syncRunPlayers();
-        // The spawn walk goes after the last copy that ticks in the step
-        // (update 0x23861f, after both players' collision passes), which is
-        // the copy that has just joined.
-        if (worldStep && run.walks && !run.walked) run.walkAfter = partner;
-        // 0x216b1e: the portal the dual part was entered by, which the ground
-        // is worked out from while the level is in it (updateDualGround
-        // 0x2131aa). Then playerWillSwitchMode (0x216b33), with the copies in
-        // the layer's player slots and the flag the dual portal case holds
-        // over the call (0x21588d).
-        if (portal) pl->m_gameState.m_lastActivatedPortal2 = portal;
-        t->m_fakePlayer2->m_isBeingSpawnedByDualPortal = true;
-        {
-            phys::CopyPlayersScope copies(pl, by);
-            pl->playerWillSwitchMode(by, portal);
-        }
-        t->m_fakePlayer2->m_isBeingSpawnedByDualPortal = false;
-    }
-
-    // ... and the branch that turns it off (0x216b3d).
-    void leaveDual(PlayerObject* by, GameObject* portal) {
-        if (count != 2 || !t->m_fakePlayer1 || !t->m_fakePlayer2) return;
-        PlayerObject* p1copy = t->m_fakePlayer1;
-        PlayerObject* p2copy = t->m_fakePlayer2;
-        pl->m_gameState.m_isDualMode = false;  // 0x2168f4
-        p1copy->m_unkA99 = false;              // 0x216956-0x216966
-        p2copy->m_unkA99 = false;
-        // 0x216be1: the player that stays is player 1, and when it was player 2
-        // that crossed the portal, player 1 carries on from player 2's state.
-        if (by == p2copy) {
-            p1copy->copyAttributes(p2copy);
-            t->noteFakeMode(p1copy, modeOf(p2copy));
-            p1copy->m_holdingButtons = p2copy->m_holdingButtons;
-            p1copy->m_lastPosition = p2copy->m_lastPosition;
-        }
-        p2copy->releaseAllButtons();  // 0x216c1f
-        p2copy->setVisible(false);
-        // The level keeps the copy of player 1, so the run goes on with it. A
-        // run driven by player 2 (the second pass of a two-player decision) has
-        // it in the other slot: it moves into the driven one, because the copy
-        // that pass was following is the one the level has just taken away.
-        if (players[0] == p2copy) {
-            std::swap(players[0], players[1]);
-            std::swap(masks[0], masks[1]);
-        }
-        count = 1;
-        syncSeparate();
-        syncRunPlayers();
-        // The copy the spawn walk was waiting for may be the one just dropped,
-        // and it will not tick again: the walk goes with the copy whose tick
-        // this is (the crossing one). When that is the dropped copy itself,
-        // its own tick still runs to the end and takes the walk with it.
-        if (worldStep && run.walks && !run.walked && run.walkAfter != by) run.walkAfter = by;
-        // 0x216d06-0x216d8d: the portal the dual part was entered by is
-        // forgotten, and an effect portal hands the level its camera settings
-        // (the same ones playerWillSwitchMode takes on the way in).
-        pl->m_gameState.m_lastActivatedPortal2 = nullptr;
-        if (portal && portal->m_classType == GameObjectClassType::Effect) {
-            auto* e = static_cast<EffectGameObject*>(portal);
-            world::off::cameraFreeMode(pl) = e->m_cameraIsFreeMode;
-            world::off::cameraGridSnap(pl) = e->m_cameraDisableGridSnap;
-            if (e->m_cameraEditCameraSettings) {
-                world::off::cameraEasing(pl) =
-                    std::min(40.0f, std::max(1.0f, e->m_cameraEasingValue));
-                world::off::cameraPadding(pl) =
-                    std::min(1.0f, std::max(0.0f, e->m_cameraPaddingValue));
-            }
-        }
-        // 0x216d95-0x216df8: the ground goes back to the kind the copy of
-        // player 1 is in now (the game's own type numbers).
-        PlayerObject* stay = players[0];
-        int mode = 6;  // CubePortal
-        if (stay->m_isShip || stay->m_isBird || stay->m_isDart || stay->m_isSwing) mode = 5;  // ShipPortal
-        else if (stay->m_isBall) mode = 16;                                                   // BallPortal
-        else if (stay->m_isSpider) mode = 33;                                                 // SpiderPortal
-        {
-            phys::CopyPlayersScope copies(pl, by);
-            pl->updateDualGround(by, mode, false, 0.0f);
-        }
     }
 
     // The tick's input on every copy (the other copy's own script with
@@ -2942,6 +2842,7 @@ struct Trajectory::Sim {
                 pl->m_gameState.m_timeModRelated2 = false;
             }
         }
+        syncSeparate();  // a dual or solo portal on this tick changed how many copies there are
         // GucciBot (2026-10-23): a copy that has fallen out of the top of the
         // level is dead where it leaves, not where the game gets round to it
         // (Trajectory::inVoid). No object killed it: the run's killer is none.
@@ -3066,7 +2967,7 @@ struct Trajectory::Sim {
             }
             count = in.count;
             separate = in.separate;
-            syncRunPlayers();
+            syncRunPlayers(worldStep ? &run : nullptr);
         }
         for (int i = 0; i < count; i++) {
             PlayerObject* p = players[i];
@@ -3162,11 +3063,187 @@ struct Trajectory::Sim {
     }
 };
 
+// Which copy the World's step hands the tick's parked speed and lock
+// inputs to, after the run has gained or lost one.
+void Trajectory::Copies::syncRunPlayers(world::Run* run) {
+    if (!run) return;
+    run->player1 = nullptr;
+    run->player2 = nullptr;
+    for (int i = 0; i < count; i++) {
+        if (players[i] == t->m_fakePlayer1) run->player1 = players[i];
+        else if (players[i] == t->m_fakePlayer2) run->player2 = players[i];
+    }
+}
+
+// GJBaseGameLayer::toggleDualMode 0x2168d0, the branch that turns the dual
+// part on (0x216979). The copy of the other player joins the run inside
+// the collision pass that crossed the portal, where the game puts it: the
+// dual flag is read again after player 1's pass (update 0x238517), so the
+// new player gets its own collision pass in the same step - but not its
+// update: the players moved before the passes, while the flag was off
+// (m_joinedNoUpdate; the real game's player 2 stands on player 1's spot
+// after the portal's tick).
+void Trajectory::Copies::enterDual(PlayerObject* by, GameObject* portal) {
+    if (count != 1 || !t->m_fakePlayer1 || !t->m_fakePlayer2) return;
+    PlayerObject* lead = players[0];
+    PlayerObject* partner = lead == t->m_fakePlayer1 ? t->m_fakePlayer2 : t->m_fakePlayer1;
+    if (!partner || partner == lead) return;
+    pl->m_gameState.m_isDualMode = true;  // 0x2168f4
+    // Where the partner starts from. The game's player 2 has been standing
+    // still since the level was read (its update is behind the same dual
+    // flag), so it carries its own leftovers into the dual part; a copy
+    // takes the crossing copy's instead. The real player 2 is live in the
+    // dual part a run from before the portal is trying to reach, so reading
+    // it would answer the same script one way on one real tick and another
+    // way on the next - which is the one thing a run may not do. What
+    // toggleDualMode really decides - where the new player stands, its
+    // kind, its gravity and its speed - is the game's own, below.
+    if (!g_dualClone) g_dualClone = new SavedPlayerCheckpoint();
+    g_dualClone->capture(lead);
+    // 0x2169fb: copyAttributes first, as the game has it - it runs the
+    // game's own kind toggles, so the partner's node is the crossing
+    // copy's kind whatever the last run left it as (see begin()).
+    partner->copyAttributes(lead);
+    t->noteFakeMode(partner, modeOf(lead));
+    t->setFakeMode(partner, modeOf(lead));
+    // Which player a copy is stays its own: the checkpoint carries that
+    // flag with everything else, and the game reads it for the icon and
+    // for the player a landing or a jump is reported under.
+    const bool partnerIsSecond = partner->m_isSecondPlayer;
+    g_dualClone->apply(partner);
+    partner->m_isSecondPlayer = partnerIsSecond;
+    // 0x216956-0x216966: both players are told the level is in the dual part.
+    lead->m_unkA99 = true;
+    partner->m_unkA99 = true;
+    partner->setPosition(lead->getPosition());
+    partner->setRotation(lead->getRotation());
+    if (partner->getScaleX() != lead->getScaleX()) partner->setScaleX(lead->getScaleX());
+    if (partner->getScaleY() != lead->getScaleY()) partner->setScaleY(lead->getScaleY());
+    partner->m_spriteWidthScale = lead->m_spriteWidthScale;
+    partner->m_spriteHeightScale = lead->m_spriteHeightScale;
+    partner->m_holdingButtons = lead->m_holdingButtons;
+    partner->m_lastPosition = lead->m_lastPosition;
+    partner->m_maybeReducedEffects = true;
+    // A player the game has just put into the level is standing on nothing:
+    // the orbs the crossing copy is on are for the partner's own collision
+    // pass to find this tick, and one the crossing copy has already fired
+    // is still there for the new player to fire.
+    if (partner->m_touchingRings) partner->m_touchingRings->removeAllObjects();
+    partner->m_touchedRings.clear();
+    partner->GB_FIELD(m_ringRelatedSet, m_usedRings).clear();
+    {
+        const int pi = partner == t->m_fakePlayer2 ? 1 : 0;
+        t->m_ringTouch[pi].clear();
+        t->m_ringUsed[pi].clear();
+        t->m_ringsUsedHash[pi] = 0;
+    }
+    // 0x216a06-0x216a5b: the gravity and the y speed the dual part gives
+    // the new player - mirrored unless the level has unlinked dual gravity
+    // - and it is not standing on anything.
+    const bool unlinked = pl->m_gameState.m_unkBool31;
+    const bool up = unlinked ? lead->m_isUpsideDown : !lead->m_isUpsideDown;
+    if (partner->m_isUpsideDown != up) phys::flipGravityInner(partner, up);
+    partner->m_yVelocity = unlinked ? lead->m_yVelocity : -lead->m_yVelocity;
+    partner->m_isOnGround = false;
+    partner->m_isOnGround2 = false;
+    // GucciBot (2026-12-22): 0x216a7c-0x216af3, releaseButton inlined: in a
+    // two-player level player 2 comes in with its jump let go, whatever player
+    // 1 is holding. Its button is its own from here on.
+    if (pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode) partner->releaseButton(PlayerButton::Jump);
+    players[1] = partner;
+    masks[1] = lead == t->m_fakePlayer1 ? TrajectoryMode::Player2 : TrajectoryMode::Player1;
+    count = 2;
+    // Its collision pass runs in this step, its update from the next one:
+    // the game moves both players before either collision pass, and the
+    // dual flag was off when it moved them (Trajectory::m_joinedNoUpdate).
+    t->m_joinedNoUpdate = partner;
+    world::Run* run = world::currentRun();
+    syncRunPlayers(run);
+    // The spawn walk goes after the last copy that ticks in the step
+    // (update 0x23861f, after both players' collision passes), which is
+    // the copy that has just joined.
+    if (run && run->walks && !run->walked) run->walkAfter = partner;
+    // 0x216b1e: the portal the dual part was entered by, which the ground
+    // is worked out from while the level is in it (updateDualGround
+    // 0x2131aa). Then playerWillSwitchMode (0x216b33), with the copies in
+    // the layer's player slots and the flag the dual portal case holds
+    // over the call (0x21588d).
+    if (portal) pl->m_gameState.m_lastActivatedPortal2 = portal;
+    t->m_fakePlayer2->m_isBeingSpawnedByDualPortal = true;
+    {
+        phys::CopyPlayersScope copies(pl, by);
+        pl->playerWillSwitchMode(by, portal);
+    }
+    t->m_fakePlayer2->m_isBeingSpawnedByDualPortal = false;
+}
+
+// ... and the branch that turns it off (0x216b3d).
+void Trajectory::Copies::leaveDual(PlayerObject* by, GameObject* portal) {
+    if (count != 2 || !t->m_fakePlayer1 || !t->m_fakePlayer2) return;
+    PlayerObject* p1copy = t->m_fakePlayer1;
+    PlayerObject* p2copy = t->m_fakePlayer2;
+    pl->m_gameState.m_isDualMode = false;  // 0x2168f4
+    p1copy->m_unkA99 = false;              // 0x216956-0x216966
+    p2copy->m_unkA99 = false;
+    // 0x216be1: the player that stays is player 1, and when it was player 2
+    // that crossed the portal, player 1 carries on from player 2's state.
+    if (by == p2copy) {
+        p1copy->copyAttributes(p2copy);
+        t->noteFakeMode(p1copy, modeOf(p2copy));
+        p1copy->m_holdingButtons = p2copy->m_holdingButtons;
+        p1copy->m_lastPosition = p2copy->m_lastPosition;
+    }
+    p2copy->releaseAllButtons();  // 0x216c1f
+    p2copy->setVisible(false);
+    // The level keeps the copy of player 1, so the run goes on with it. A
+    // run driven by player 2 (the second pass of a two-player decision) has
+    // it in the other slot: it moves into the driven one, because the copy
+    // that pass was following is the one the level has just taken away.
+    if (players[0] == p2copy) {
+        std::swap(players[0], players[1]);
+        std::swap(masks[0], masks[1]);
+    }
+    count = 1;
+    world::Run* run = world::currentRun();
+    syncRunPlayers(run);
+    // The copy the spawn walk was waiting for may be the one just dropped,
+    // and it will not tick again: the walk goes with the copy whose tick
+    // this is (the crossing one). When that is the dropped copy itself,
+    // its own tick still runs to the end and takes the walk with it.
+    if (run && run->walks && !run->walked && run->walkAfter != by) run->walkAfter = by;
+    // 0x216d06-0x216d8d: the portal the dual part was entered by is
+    // forgotten, and an effect portal hands the level its camera settings
+    // (the same ones playerWillSwitchMode takes on the way in).
+    pl->m_gameState.m_lastActivatedPortal2 = nullptr;
+    if (portal && portal->m_classType == GameObjectClassType::Effect) {
+        auto* e = static_cast<EffectGameObject*>(portal);
+        world::off::cameraFreeMode(pl) = e->m_cameraIsFreeMode;
+        world::off::cameraGridSnap(pl) = e->m_cameraDisableGridSnap;
+        if (e->m_cameraEditCameraSettings) {
+            world::off::cameraEasing(pl) =
+                std::min(40.0f, std::max(1.0f, e->m_cameraEasingValue));
+            world::off::cameraPadding(pl) =
+                std::min(1.0f, std::max(0.0f, e->m_cameraPaddingValue));
+        }
+    }
+    // 0x216d95-0x216df8: the ground goes back to the kind the copy of
+    // player 1 is in now (the game's own type numbers).
+    PlayerObject* stay = players[0];
+    int mode = 6;  // CubePortal
+    if (stay->m_isShip || stay->m_isBird || stay->m_isDart || stay->m_isSwing) mode = 5;  // ShipPortal
+    else if (stay->m_isBall) mode = 16;                                                   // BallPortal
+    else if (stay->m_isSpider) mode = 33;                                                 // SpiderPortal
+    {
+        phys::CopyPlayersScope copies(pl, by);
+        pl->updateDualGround(by, mode, false, 0.0f);
+    }
+}
+
 void Trajectory::dualPortal(GJBaseGameLayer* pl, PlayerObject* copy, EffectGameObject* portal, bool toDual) {
-    Sim* s = Sim::current;
-    if (!s || s->pl != pl || !isFakePlayer(copy)) return;
-    if (toDual) s->enterDual(copy, portal);
-    else s->leaveDual(copy, portal);
+    Copies* c = Copies::current;
+    if (!c || c->pl != pl || !isFakePlayer(copy)) return;
+    if (toDual) c->enterDual(copy, portal);
+    else c->leaveDual(copy, portal);
 }
 
 bool Trajectory::simulatesBoth(GJBaseGameLayer* pl, bool p1) const {
@@ -3336,7 +3413,7 @@ RunResult Trajectory::steer(GJBaseGameLayer* pl, bool p1, int ticks, bool button
     for (int i = first; i < ticks && !prefixEnded; i++) {
         // The copy the run is driven by, read again every tick: a solo portal
         // a run crosses takes one of the two copies out of the level and hands
-        // the run to the other (Sim::leaveDual), so holding on to the one the
+        // the run to the other (Copies::leaveDual), so holding on to the one the
         // run began with would ask a copy that has left what kind it is.
         PlayerObject* const player = s.players[0];
         // Riding the orb spam: its own ticks, not "carry on". Carrying on is
@@ -5681,7 +5758,7 @@ std::shared_ptr<Trajectory::SimStart> Trajectory::advanceStart(GJBaseGameLayer* 
         // How far the lead copy got in each direction. Which copy leads is
         // read again every tick: a solo portal the plan crosses takes one of
         // the two out of the level and hands the run to the other
-        // (Sim::leaveDual), and the box has to follow the copy that carries on.
+        // (Copies::leaveDual), and the box has to follow the copy that carries on.
         cocos2d::CCPoint lo = s.players[0]->getPosition(), hi = lo;
         bool dead = false;
         int stepped = 0;  // the ticks actually run: the new start stands that much later
@@ -5969,7 +6046,10 @@ TrajectoryPlayerData Trajectory::simulate(GJBaseGameLayer* pl, bool p1,
     if (player->getScaleY() != realPlayer->getScaleY()) player->setScaleY(realPlayer->getScaleY());
     syncButtons(player, realPlayer);
 
-    if (clickBothPlayers) {
+    // GucciBot (2026-12-22): a dual part always has both copies, whoever the line
+    // is for (see runPrediction).
+    const bool withOther = clickBothPlayers || pl->m_gameState.m_isDualMode;
+    if (withOther) {
         otherPlayer->copyAttributes(otherRealPlayer);
         noteFakeMode(otherPlayer, modeOf(otherRealPlayer));  // (see above)
         otherPlayer->m_maybeReducedEffects = true;
@@ -5993,7 +6073,7 @@ TrajectoryPlayerData Trajectory::simulate(GJBaseGameLayer* pl, bool p1,
     clearKiller();
     deactivateAllRemembered();  // a paused search's activations are not this prediction's
     seedRingContacts(player);
-    if (clickBothPlayers) seedRingContacts(otherPlayer);
+    if (withOther) seedRingContacts(otherPlayer);
 
     float* colors = SLSettings::get()->trajectory.categories[mode & CLICK_MASK].colors.data();
 
@@ -6034,10 +6114,10 @@ TrajectoryPlayerData Trajectory::simulate(GJBaseGameLayer* pl, bool p1,
         displayRun.ws = &displayWorld;
         displayRun.log = &displayLog;
         displayRun.cache = &displayCache;
-        displayRun.player1 = p1 ? player : (clickBothPlayers ? otherPlayer : nullptr);
-        displayRun.player2 = !p1 ? player : (clickBothPlayers ? otherPlayer : nullptr);
+        displayRun.player1 = p1 ? player : (withOther ? otherPlayer : nullptr);
+        displayRun.player2 = !p1 ? player : (withOther ? otherPlayer : nullptr);
         player->m_lastPosition = realPlayer->m_lastPosition;
-        if (clickBothPlayers) otherPlayer->m_lastPosition = otherRealPlayer->m_lastPosition;
+        if (withOther) otherPlayer->m_lastPosition = otherRealPlayer->m_lastPosition;
         pl->m_gameState.m_currentChannel = displayWorld.channel;
     }
     // The drawn prediction's own objects (design step 8): the table of this
@@ -7047,7 +7127,7 @@ bool Trajectory::probeCollisions(GJBaseGameLayer* pl, const ProbeSetup& setup,
         why = "no player to copy";
         return false;
     }
-    if (m_drawing || m_simulating || m_search || m_leg || m_start || m_ghost || Sim::current) {
+    if (m_drawing || m_simulating || m_search || m_leg || m_start || m_ghost || Copies::current) {
         why = "the copies are busy (a run, a search, a ghost, a kept start or the drawn prediction)";
         return false;
     }
