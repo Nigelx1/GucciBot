@@ -88,9 +88,11 @@ namespace gucci::safemode {
     // of the level moved since it started. The way to test the guards where
     // Assistant Access can't: on a phone and on a Mac.
     safereport::Report safetyReport();
-    // That block is on the screen: from now on GD's records of a level may be
+    // The block's button was pressed: from now on GD's records of a level may be
     // read for it, on a Mac and a phone too (mayReadRecords, safemode_2209.cpp).
     void watchRecords();
+    // They may be read already: always where GD's byte checks passed.
+    bool recordsWatched();
 
     // For Assistant Access's safety2209_probe key (mcp/test_settings.cpp):
     // what each guard let through or held back this launch.
