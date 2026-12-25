@@ -3764,7 +3764,8 @@ namespace gucci::ui {
                           .c_str(),
                       Tone::Muted);
 #else
-            kit::BeginCard("Keybinds", "Click a key, then press the new one. Right-click unbinds.");
+            kit::BeginCard("Keybinds", "Click a key, then press the new one. To unbind it, right-click it, or "
+                                       "click it and press Esc.");
             for (auto const& slot : kKeySlots)
                 if (kit::KeyRow(slot.label, slot.hint, &(g_keys.*(slot.field))))
                     saveSettings();

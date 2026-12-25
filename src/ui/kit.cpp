@@ -802,7 +802,7 @@ namespace gucci::ui::kit {
             }
         }
         if (ImGui::IsItemHovered() && !waiting)
-            Tooltip("Click, then press a key. Right-click to unbind.");
+            Tooltip("Click, then press a key. Right-click, or click and press Esc, to unbind.");
         if (probe::on())
             probe::key(waiting ? std::string("Press a key...") : keyName(*keyCode), waiting);
         ImGui::PopID();
