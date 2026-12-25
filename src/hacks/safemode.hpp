@@ -66,6 +66,10 @@ namespace gucci::safemode {
     // This attempt has had something on that counts as cheating (auto safe
     // mode keeps it from counting). For Assistant Access's get_state.
     bool tainted();
+    // Once per drawn frame on which no tick of the level runs: frame advance
+    // holds it, or GD's pause menu is up. PlayLayer::postUpdate, which marks
+    // the attempt otherwise, doesn't run then.
+    void markWithoutATick(bool inPauseMenu);
     // GucciBot's reset is going back to a checkpoint (hook_playlayer.cpp,
     // after handleResetWithCheckpoints): the same attempt, so the taint is
     // kept for it. Read and cleared by the next PlayLayer::resetLevel.

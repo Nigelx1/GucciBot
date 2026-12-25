@@ -8,6 +8,7 @@
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
 #include "hacks/hud.hpp"
+#include "hacks/run_rules.hpp"
 #include "mcp/mcp_server.hpp"
 #include "render/renderer.hpp"
 #include "trainers/click_indicators.hpp"
@@ -326,6 +327,19 @@ namespace gucci::safemode {
                || gdOwnCheat()
 #endif
             ;
+    }
+
+    // GucciBot (2026-12-24): frame advance switched on and off without a step,
+    // or the path preview or hitboxes looked at only in GD's pause menu, left
+    // no mark, and the attempt counted. In the pause menu only what is drawn
+    // there counts (hacks/run_rules.hpp).
+    void markWithoutATick(bool inPauseMenu) {
+        auto* gb = GucciEngine::get();
+        if (gb->standingDown || botswitch::takenOut())
+            return;
+        bool const drawn = showsTheWay() || gb->showHitboxes || HitborderOverlay::get()->settings.show;
+        if (rules::marksWithoutATick(inPauseMenu, cheatingNow(), drawn))
+            g_tainted = true;
     }
 
 } // namespace gucci::safemode
