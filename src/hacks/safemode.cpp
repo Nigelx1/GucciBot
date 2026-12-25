@@ -356,18 +356,30 @@ namespace {
     // at every launch. Silicate's SafeMode.cpp is the full version; the stats,
     // achievements and attempt counts it also keeps are at the end of this file.
     // A test run's forced safe mode (safemode.hpp) counts as the switch.
-    bool shielded() {
-        if (GucciEngine::get()->protectedMode ||
+    bool heldAnyway() {
+        return GucciEngine::get()->protectedMode ||
 #if GB_SAFETY_2209
-            // (Tests can let attempts count, in the game's memory only, to see
-            // what GD keeps of them: testCounts in hacks/safemode_2209.cpp.)
-            (safemode::forced() && !safemode::testCounts()) ||
+               // (Tests can let attempts count, in the game's memory only, to see
+               // what GD keeps of them: testCounts in hacks/safemode_2209.cpp.)
+               (safemode::forced() && !safemode::testCounts()) ||
 #else
-            safemode::forced() ||
+               safemode::forced() ||
 #endif
-            safemode::queueHold())
-            return true;
-        return safemode::autoSafeMode() && (safemode::g_tainted || safemode::cheatingNow());
+               safemode::queueHold();
+    }
+
+    bool shielded() {
+        return safemode::rules::runHeld(heldAnyway(), safemode::autoSafeMode(), safemode::g_tainted,
+                                        safemode::cheatingNow());
+    }
+
+    // GucciBot (2026-12-24): for the attempt counts, which GD raises for the new
+    // attempt inside its reset. shielded() still goes by the old one's mark
+    // there, so the first clean attempt after a cheated one wasn't counted.
+    bool newAttemptShielded() {
+        return safemode::rules::newAttemptHeld(heldAnyway(), safemode::autoSafeMode(),
+                                               safemode::g_checkpointRespawn, safemode::g_tainted,
+                                               safemode::cheatingNow());
     }
 
     // A cheat dot (in the level or on the end screen) that isn't drawn while a
@@ -666,7 +678,7 @@ class $modify(GB7SafeModeCounts, PlayLayer) {
     // in updateAttempts, which a reset calls; both are kept in both here, in
     // case 2.2081 counts them in the other one.)
     void resetLevel() {
-        if (!m_level || !shielded())
+        if (!m_level || !newAttemptShielded())
             return PlayLayer::resetLevel();
         auto* gm = GameManager::get();
         KeepValue attempts(m_level->m_attempts);
@@ -677,7 +689,7 @@ class $modify(GB7SafeModeCounts, PlayLayer) {
     }
 
     void updateAttempts() {
-        if (!m_level || !shielded())
+        if (!m_level || !newAttemptShielded())
             return PlayLayer::updateAttempts();
         auto* gm = GameManager::get();
         KeepValue attempts(m_level->m_attempts);
@@ -711,7 +723,8 @@ class $modify(GB7SafeModeStats, GameStatsManager) {
     }
 
     void incrementStat(char const* key, int amount) {
-        if (PlayLayer::get() && shielded())
+        // "2" is the attempts, which a reset adds to for the attempt it starts.
+        if (PlayLayer::get() && (key && std::string_view(key) == "2" ? newAttemptShielded() : shielded()))
             return;
         GameStatsManager::incrementStat(key, amount);
     }
@@ -738,6 +751,10 @@ class $modify(GB7SafeModeAchievements, GameManager) {
 // the same rule as this file.
 bool gucci::safemode::runShielded() {
     return shielded();
+}
+
+bool gucci::safemode::attemptShielded() {
+    return newAttemptShielded();
 }
 #endif
 

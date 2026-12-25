@@ -612,7 +612,7 @@ class $modify(GB2209SafeDeath, PlayLayer) {
     // shielded run adds nothing to the session log; it can only move the
     // session's timestamps. The pass over +0x6f8 at 0x5197b1 only reads it.
     void resetLevel() {
-        bool const shield = safemode::runShielded();
+        bool const shield = safemode::attemptShielded();
         if (!shield)
             g_visit.counted = true;
         if (!shield || !m_level)
