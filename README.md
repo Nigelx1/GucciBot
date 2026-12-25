@@ -26,7 +26,7 @@ The number in each name is the GD version it's for: **2208** is GD 2.2081, **220
 | `nigelx1.guccibot2208.geode` | `c09301337acb231f5390bf7b83ef7ae5d1277bc491a64a90f83fa33af9cb8f41` |
 | `nigelx1.guccibot2209.geode` | `f7bde1b5e87c81fa1ec7622ec2be96da95c4ca5729ec990a79e05b2a28f9fb41` |
 
-VirusTotal: 2.1's two files aren't scanned yet. The last scans are of 2.0.0's files ([the 2.0.0 release](https://github.com/Nigelx1/GucciBot/releases/tag/v2.0.0)).
+VirusTotal: we scan the major versions. The last scans are of 2.0.0's files ([the 2.0.0 release](https://github.com/Nigelx1/GucciBot/releases/tag/v2.0.0)). Smaller releases like 2.1.0 aren't scanned separately.
 
 Check your copy: `certutil -hashfile nigelx1.guccibot2208.geode SHA256` on Windows, `shasum -a 256 nigelx1.guccibot2208.geode` on a Mac (use the other file's name for the 2209 file).
 
