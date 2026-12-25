@@ -927,6 +927,11 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
             auto const now = recordsOf(m_level);
             g_visit = {true, true, false, m_level->m_levelID.value(), m_level->m_levelType, now, now};
         }
+        // GucciBot (2026-12-24): from its first tick on a run that counts moves
+        // them (its jumps do at once). Before, only a death, a pause or a reset
+        // said so, and an honest first attempt read "GD's records moved".
+        if (!safemode::runShielded())
+            g_visit.counted = true;
     }
 
     // Looked at before the reset too, while the attempt that placed a new
