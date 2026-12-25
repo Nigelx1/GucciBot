@@ -90,15 +90,18 @@ namespace gucci::ui::pages {
         auto const all = base::entries();  // a copy: a press below can change them
         auto const now = base::picked();
         std::vector<std::string> names;
-        int index = 0;
+        // A pick that isn't there shows what plays instead, but as nothing picked,
+        // so that one can be picked for good.
+        bool const there = base::pickedId() == now.id;
+        int index = -1;
         for (size_t i = 0; i < all.size(); ++i) {
             names.push_back(all[i].name);
-            if (all[i].id == now.id)
+            if (there && all[i].id == now.id)
                 index = static_cast<int>(i);
         }
         kit::RowBegin("AI base", running ? "Stop the run first" : "The AI a run starts from");
         ImGui::BeginDisabled(running);
-        if (kit::Dropdown("##ai-base", &index, names) && index >= 0 && index < static_cast<int>(all.size())) {
+        if (kit::Dropdown("##ai-base", &index, names, now.name.c_str()) && index >= 0 && index < static_cast<int>(all.size())) {
             base::pick(all[index].id);
             g_note.clear();
         }

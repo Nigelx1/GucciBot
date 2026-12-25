@@ -233,8 +233,21 @@ namespace gucci::ai::base {
         auto const to = freeName(importedDir(), fileSafe(gucci::pathToString(file.stem())), bytes, have);
         if (to.empty() || (!have && !writeAll(to, bytes)))
             return {false, "Couldn't save a copy of it: is the disk full?", {}};
-        pick(kImport + gucci::pathToString(to.filename()));
-        auto const name = gucci::pathToString(to.stem());
+        auto id = kImport + gucci::pathToString(to.filename());
+        auto name = gucci::pathToString(to.stem());
+        if (have) {
+            // "wave ai" and "Wave AI" are one file on most disks: the list has
+            // the name it was kept under.
+            changed();
+            for (auto const& e : entries()) {
+                std::error_code same;
+                if (e.file.empty() || !fs::equivalent(e.file, to, same)) continue;
+                id = e.id;
+                name = e.name;
+                break;
+            }
+        }
+        pick(id);
         log::info("[AI] Import: {} {} as {}", shown, have ? "is there already," : "kept", gucci::pathToString(to));
         return {true,
                 have ? fmt::format("You already have this one: it's {}, and it's picked now.", name)

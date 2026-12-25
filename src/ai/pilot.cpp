@@ -27,6 +27,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -523,6 +524,7 @@ namespace gucci::ai::pilot {
                 double seconds = 0.0;    // working time spent learning (not counted in maxSeconds)
                 std::string baseFp;      // the loaded pilot's fingerprint
                 std::string file, error;
+                bool wrote = false;      // this run saved the level's network: its later rounds may replace it
             } m_learn;
 
             bool learning() const { return m_learn.phase != Phase::Idle; }
@@ -845,6 +847,35 @@ namespace gucci::ai::pilot {
                 L.setY.clear();
             }
 
+            // What the network an earlier run saved for this level learned from,
+            // when it stays: this run began from another AI and hasn't got
+            // further. With the built-in one as the AI base, a first round to 15%
+            // would have written over one that finished the level (the review of
+            // 2026-12-25). One that can't play anymore is replaced.
+            std::optional<std::string> keptLevelNet(fs::path const& p) const {
+                std::error_code ec;
+                if (m_levelNet || m_learn.wrote || !fs::is_regular_file(p, ec)) return std::nullopt;
+                auto side = p;
+                side.replace_extension(".json");
+                std::ifstream s(side, std::ios::binary);
+                std::string const text((std::istreambuf_iterator<char>(s)), std::istreambuf_iterator<char>());
+                auto parsed = matjson::parse(text);
+                auto const h = parsed ? std::move(parsed).unwrap() : matjson::Value::object();
+                if (h["fingerprint"].asString().unwrapOr("") == m_learn.baseFp) return std::nullopt;  // it began from it
+                std::ifstream f(p, std::ios::binary);
+                std::vector<uint8_t> const bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                net::Net n;
+                std::string why;
+                if (!n.load(bytes.data(), bytes.size(), obs::layoutHash(), why) || !pilotProblem(n).empty())
+                    return std::nullopt;
+                auto const to = h["learned_from_percent"].asDouble();
+                if (!to) return "";
+                double const percent = to.unwrap();
+                if (percent < (double)m_learn.setPercent) return std::nullopt;
+                return percent >= 100.0 ? std::string(", which learned from a run that finished it")
+                                        : fmt::format(", which learned from a run to {:.1f}%", percent);
+            }
+
             void saveLevelNet() {
                 auto& L = m_learn;
                 if (m_levelId <= 0) {
@@ -852,6 +883,12 @@ namespace gucci::ai::pilot {
                     return;
                 }
                 auto const p = levelNetPath(m_levelId);
+                if (auto const from = keptLevelNet(p)) {
+                    L.error = "this level keeps the AI it has" + *from +
+                              "; pick that one under AI base to go on from it";
+                    L.file.clear();
+                    return;
+                }
                 std::error_code ec;
                 fs::create_directories(p.parent_path(), ec);
                 auto put = [&](fs::path const& to, void const* data, size_t size) {
@@ -892,6 +929,7 @@ namespace gucci::ai::pilot {
                 }
                 L.file = utf8(p);
                 L.error.clear();
+                L.wrote = true;
                 base::changed();  // it can be picked as the AI base from now on
             }
 
