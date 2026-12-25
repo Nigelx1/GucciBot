@@ -16,6 +16,8 @@
 #include "core/gd_addresses.hpp"
 #include "core/tick2209.hpp"
 
+#include <array>
+
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include "hooks/gd_checkpoints.hpp"
@@ -745,9 +747,75 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         queueButton(button, action.m_holding, gb->replay.playerFlipped(action.m_player2), 0.0);
     }
 
+    // GucciBot (2026-12-24, issue #34): with Sub-tick clicks on, a click keeps
+    // its place in the tick here too. Before, the queue was thrown away and
+    // the key was only looked at once a tick, so every input was recorded on
+    // the tick's edge. Now the clicks wait in the recorder like any other
+    // (releaseLiveInputs): the gravity part runs on the edge with the keys as
+    // they were, then the click's part at its place in the tick.
     void performMaintainGravity() {
+        auto& live = scbf::LiveRecorder::get();
+        // What the tick ends with, by button side: UILayer's own keys.
+        std::array<bool, 2> now{m_uiLayer->m_p1Jumping || m_uiLayer->m_p1TouchId != -1,
+                                m_uiLayer->m_p2Jumping || m_uiLayer->m_p2TouchId != -1};
+        if (!live.splitting()) {
+            if (live.recording())
+                live.passThrough(m_queuedButtons);  // counts them, on the edge
+            m_queuedButtons.clear();
+            maintainGravityAt(now[0], now[1], 0.0);
+            live.keepKeys(now);
+            return;
+        }
+
+        uint32_t const frame = GucciEngine::get()->updater.getFrame();
+        live.defer(m_queuedButtons, frame);
+        std::array<bool, 2> const before = live.keys();
+        std::array<bool, 2> inTick = before;
+        std::array<bool, 2> clicked{};
+        // One split per tick, at the first click's place, as in releaseLiveInputs.
+        double split = -1.0;
+        for (auto const& due : live.takeDue(frame)) {
+            // Only the player's own: the others never counted here.
+            if (static_cast<int>(due.cmd.m_button) != 1 || !scbf::isLivePress(due.cmd))
+                continue;
+            if (split < 0.0)
+                split = due.offset;
+            inTick[due.cmd.m_isPlayer2] = due.cmd.m_isPush;
+            clicked[due.cmd.m_isPlayer2] = true;
+            split > 0.0 ? live.notePlaced(due.cmd) : live.noteAligned(due.cmd);
+        }
+        for (int side = 0; side < 2; ++side) {
+            // UILayer has a click already that belongs to a later tick.
+            if (live.jumpWaits(side == 1))
+                now[side] = inTick[side];
+        }
+        if (split > 0.0)
+            maintainGravityAt(clicked[0] ? before[0] : now[0], clicked[1] ? before[1] : now[1], 0.0);
+        maintainGravityAt(now[0], now[1], std::max(split, 0.0));
+        live.keepKeys(now);
+    }
+
+    // Records and presses what keeps each player on its key, `split` into the
+    // tick (0: on its edge). p1J, p2J: the jump keys held, by button side.
+    void maintainGravityAt(bool p1J, bool p2J, double split) {
         auto* gb = GucciEngine::get();
-        m_queuedButtons.clear();
+        // True: the CBF engine presses it at the split, so the player hasn't
+        // changed yet.
+        auto const act = [&](bool holding, bool side) {
+            auto* eng = cbf::Engine::get();
+            uint32_t const frame = gb->updater.getFrame();
+            if (split > 0.0)
+                eng->arm(frame, split);
+            bool const waits = split > 0.0 && eng->capture(frame, 1, holding, side);
+            auto& actions = gb->replay.m_actionAtom;
+            size_t const length = actions.length();
+            addInputToReplay({.m_button = (PlayerButton)1, .m_isPush = holding, .m_isPlayer2 = side, .m_step = 0});
+            if (waits && actions.length() > length)
+                scbf::setOffset(actions.m_actions.back(), split);
+            if (!waits)
+                handleButton(holding, 1, !side);
+            return waits;
+        };
 
         // UILayer keeps its holds by button side. GucciBot (2026-11-10):
         // swapped only where GD hands a side to the other player (see sideFor:
@@ -756,8 +824,6 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         // them. Before, Flip 2-Player Controls swapped them everywhere, so in
         // a 1-player level holding Space read as not held and recording made
         // no input at all.
-        bool p1J = m_uiLayer->m_p1Jumping || m_uiLayer->m_p1TouchId != -1;
-        bool p2J = m_uiLayer->m_p2Jumping || m_uiLayer->m_p2TouchId != -1;
         bool const twoPlayer = m_levelSettings->m_twoPlayerMode;
         if (gb->replay.hasFlippedControls() && twoPlayer && !m_isPlatformer)
             std::swap(p1J, p2J);
@@ -787,11 +853,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         // setting on pressed side 2 here, which moves player 2 there.
         bool const side = gb->replay.sideFor(this, false);
         while (p1->m_isUpsideDown == (p1J == p1->m_jumpBuffered) && !p1->m_controlsDisabled) {
-            addInputToReplay({.m_button = (PlayerButton)1,
-                              .m_isPush = (bool)(p1J ^ p1->m_isUpsideDown),
-                              .m_isPlayer2 = side,
-                              .m_step = 0});
-            handleButton(p1J ^ p1->m_isUpsideDown, 1, !side);
+            if (act(p1J ^ p1->m_isUpsideDown, side))
+                break;
         }
 
         // GucciBot (2026-11-10): player 2, in a 2-player level outside
@@ -818,11 +881,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             auto const flipped2 = [&] { return p2->m_isUpsideDown != startFlipped; };
             for (int pass = 0; pass < 4 && !p2->m_controlsDisabled && flipped2() == (p2J == p2->m_jumpBuffered);
                  ++pass) {
-                addInputToReplay({.m_button = (PlayerButton)1,
-                                  .m_isPush = (bool)(p2J ^ flipped2()),
-                                  .m_isPlayer2 = side2,
-                                  .m_step = 0});
-                handleButton(p2J ^ flipped2(), 1, !side2);
+                if (act(p2J ^ flipped2(), side2))
+                    break;
             }
         }
     }

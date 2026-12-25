@@ -225,6 +225,12 @@ namespace scbf {
         m_waiting.clear();
     }
 
+    bool LiveRecorder::jumpWaits(bool side2) const {
+        return std::any_of(m_waiting.begin(), m_waiting.end(), [side2](Due const& d) {
+            return static_cast<int>(d.cmd.m_button) == 1 && d.cmd.m_isPlayer2 == side2 && isLivePress(d.cmd);
+        });
+    }
+
     void LiveRecorder::reset() {
         m_waiting.clear();
         m_synced = false;

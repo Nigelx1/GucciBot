@@ -18,6 +18,7 @@
 #include <Geode/binding/GJBaseGameLayer.hpp>
 #include "core/geode_compat.hpp" // gd:: on Geode 6
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -69,6 +70,15 @@ namespace scbf {
                 m_aligned++;
         }
 
+        // GucciBot (2026-12-24): for Maintain gravity, which goes by the keys
+        // and not by the clicks. keys(): the jump keys its last tick ended
+        // with, by button side. A reset leaves them: they're the player's
+        // fingers, not the level's. jumpWaits: a jump click on that side still
+        // waits for a later tick.
+        std::array<bool, 2> const& keys() const { return m_keys; }
+        void keepKeys(std::array<bool, 2> const& keys) { m_keys = keys; }
+        bool jumpWaits(bool side2) const;
+
         void reset();
 
         uint32_t placed() const { return m_placed; }
@@ -78,6 +88,7 @@ namespace scbf {
         void place(Due& due, uint32_t frame) const;
 
         std::vector<Due> m_waiting;
+        std::array<bool, 2> m_keys{};
 
         bool m_synced = false;
         bool m_paused = false;
