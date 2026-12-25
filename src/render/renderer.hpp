@@ -140,6 +140,7 @@ namespace gucci {
         // The end of the file: the encoder's last frames, the sound's, the
         // index. No OpenGL, window or FMOD in it (renderer.cpp).
         geode::Result<> finishFile();
+        geode::Result<> closeFile();
         // The game is closing: finishes the video first (renderer.cpp).
         void finishAtExit();
         // Frees the encoder, the output file's context and the audio tracks
