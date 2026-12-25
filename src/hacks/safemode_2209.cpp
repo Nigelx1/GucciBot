@@ -318,17 +318,18 @@ namespace {
         gucci::safereport::Prints start, now;
     } g_visit;
 
-    // The Diagnostics block was opened this launch (watchRecords below).
-    bool g_blockOpened = false;
+    // The player asked for them this launch (watchRecords below).
+    bool g_recordsAsked = false;
 
     // May GD's records of a level be read for that block? They are texts
     // inside GD's classes: with a class laid out another way than Geode's
     // bindings say, reading one can crash the game. So while the byte checks
     // aren't passed (macOS and Android before their GD files are read), a
-    // level start never does it by itself, only once the player has opened the
-    // block that shows them (GucciBot, 2026-12-24).
+    // level start never does it by itself, only once the player has pressed
+    // the block's button for it (GucciBot, 2026-12-24). Having the block on the
+    // screen isn't enough: whoever opens Settings has it drawn.
     bool mayReadRecords() {
-        return g_blockOpened || checks().every();
+        return g_recordsAsked || checks().every();
     }
 
     gucci::safereport::Prints recordsOf(GJGameLevel* l) {
@@ -1197,7 +1198,11 @@ namespace {
 }  // namespace
 
 void safemode::watchRecords() {
-    g_blockOpened = true;
+    g_recordsAsked = true;
+}
+
+bool safemode::recordsWatched() {
+    return mayReadRecords();
 }
 
 safereport::Report safemode::safetyReport() {
@@ -1262,6 +1267,7 @@ safereport::Report safemode::safetyReport() {
     if (g_visit.open && pl && pl->m_level)
         g_visit.now = recordsOf(pl->m_level);
     auto& l = f.level;
+    l.watched = mayReadRecords();
     l.seen = g_visit.seen;
     l.open = g_visit.open && pl;
     l.id = g_visit.id;

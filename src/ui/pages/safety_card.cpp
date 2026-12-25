@@ -43,7 +43,6 @@ namespace gucci::ui::pages {
 
         // Read twice a second, not at every draw: what GD keeps about a level
         // can be long.
-        safemode::watchRecords();
         if (double const now = ImGui::GetTime(); now >= s_next) {
             r = safemode::safetyReport();
             s_next = now + 0.5;
@@ -58,6 +57,12 @@ namespace gucci::ui::pages {
                 kit::Label(s.title.c_str(), Tone::Muted);
                 lines(s);
             }
+        }
+        // Nothing of GD's records is read before this is pressed, where GD's
+        // file hasn't been read yet (mayReadRecords, hacks/safemode_2209.cpp).
+        if (!safemode::recordsWatched() && kit::Button("Check this level's records")) {
+            safemode::watchRecords();
+            s_next = 0.0;
         }
         kit::Gap(0.3f);
         for (size_t i = 0; i < r.sections.size(); ++i) {
