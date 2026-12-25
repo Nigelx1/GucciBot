@@ -20,13 +20,17 @@ namespace gucci {
     // same table (render/ffmpeg.hpp) specifically so this could reuse it.
     class VideoDecoder {
     public:
+        // The widest picture open() decodes unless asked for more (see m_outWidth).
+        static constexpr int kMaxOutWidth = 1280;
+
         ~VideoDecoder();
 
         // Opens `path` and probes its video stream. Returns false (and logs
         // why) on any failure -- missing file, no video stream, a codec
         // FFmpeg doesn't have a decoder for, SLRenderer's ff table not
-        // loaded yet, etc.
-        bool open(const std::filesystem::path& path);
+        // loaded yet, etc. A video wider than maxWidth is decoded at that
+        // width, its shape kept.
+        bool open(const std::filesystem::path& path, int maxWidth = kMaxOutWidth);
         void close();
         bool isOpen() const {
             return m_formatCtx != nullptr;

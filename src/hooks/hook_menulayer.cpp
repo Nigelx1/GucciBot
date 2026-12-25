@@ -1,4 +1,5 @@
 #include "core/setup_check.hpp"
+#include "ui/opening_video.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
@@ -11,7 +12,10 @@ class $modify(GB7MenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init())
             return false;
-        gucci::setupcheck::showLaunchPopupOnce();
+        // The opening video first, if it plays (ui/opening_video.hpp): the
+        // popup waits until it's over.
+        gucci::openingvideo::menuShown(this);
+        gucci::openingvideo::whenOver([] { gucci::setupcheck::showLaunchPopupOnce(); });
         return true;
     }
 };
