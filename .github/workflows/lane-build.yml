@@ -1,0 +1,46 @@
+name: Lane build (Windows, GD 2.2091)
+# Only for branches named lane-ci/...: a work in progress, built for a test on Nigel's PC. The branch goes away after the build.
+on:
+  push:
+    branches: ['lane-ci/**']
+jobs:
+  build:
+    name: Windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the renderer's FFmpeg DLLs
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o ffmpeg-libs.zip https://github.com/Nigelx1/guccibot-build-files/releases/download/ffmpeg-n8.0.1/ffmpeg-libs.zip
+          python - <<'PYEOF'
+          import hashlib, sys, zipfile
+          want = "94c570044c0956ce988b0b4e19b5aa046643bb7d254e429e31907f706b7d76b2"
+          got = hashlib.sha256(open("ffmpeg-libs.zip", "rb").read()).hexdigest()
+          if got != want:
+              sys.exit(f"ffmpeg-libs.zip is {got}, not {want} - refusing to build")
+          zipfile.ZipFile("ffmpeg-libs.zip").extractall("resources/ffmpeg_libs")
+          PYEOF
+          rm ffmpeg-libs.zip
+      - name: Use the MSVC 14.44 toolset
+        shell: bash
+        run: |
+          VS="/c/Program Files/Microsoft Visual Studio"
+          d=$(ls -d "$VS"/*/*/VC/Tools/MSVC/14.44.* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$d" ]; then echo "No MSVC 14.44 toolset on this image."; exit 1; fi
+          echo "VCToolsInstallDir=$(cygpath -w "$d")\\" >> "$GITHUB_ENV"
+      - uses: geode-sdk/build-geode-mod@61a56c697aea9655e3f31c6c1b83870431f30434
+        id: build
+        with:
+          target: Win64
+          sdk: 6.0.0
+          cli: v4.0.1
+          export-pdb: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lane
+          path: ${{ steps.build.outputs.build-output }}
+          compression-level: 1
+          retention-days: 1
