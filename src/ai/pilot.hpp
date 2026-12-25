@@ -102,6 +102,11 @@ namespace gucci::ai::pilot {
         float bestPercent = 0.0f;
         int attempts = 0;
         std::deque<std::string> lines;  // newest last, at most 8
+        // The macro this run was saved as ("": none yet), for the page's Load
+        // button: among the lines it was easy to miss (DenisGMD, 2026-12-25).
+        std::string savedAs;
+        std::string savedExt;
+        bool savedFinished = false;  // the whole level, not the furthest run
     };
     Live const& live();
     void setLiveJob(int id);

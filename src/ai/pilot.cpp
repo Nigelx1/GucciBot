@@ -1574,6 +1574,9 @@ namespace gucci::ai::pilot {
                     return s;
                 }
                 gb->reloadMacroList();  // in Saved macros now, not at the next Refresh
+                s_live.savedAs = s.name;
+                s_live.savedExt = gucci::ui::macroExtension();
+                s_live.savedFinished = m_completed;
                 return s;
             }
 
@@ -1900,6 +1903,8 @@ namespace gucci::ai::pilot {
         job->opt.maxAttempts = std::clamp(job->opt.maxAttempts, 1, 1000000);
         job->opt.maxSeconds = std::clamp(job->opt.maxSeconds, 1.0, 24.0 * 3600.0);
         s_live.lines.clear();
+        s_live.savedAs.clear();
+        s_live.savedFinished = false;
         s_live.bestPercent = 0.0f;
         s_live.attempts = 0;
         return job;

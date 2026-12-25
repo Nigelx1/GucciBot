@@ -2697,6 +2697,20 @@ namespace gucci::ui {
                 kit::Progress(live.bestPercent / 100.f, fmt::format("best {:.1f}%", live.bestPercent).c_str());
                 if (!st.isNull()) kit::Hint(st["progress"].asString().unwrapOr("").c_str());
             }
+            // The run's macro, with its own button: Saved macros was the only
+            // way to it, and the line saying so scrolled by among the deaths.
+            if (!running && !live.savedAs.empty()) {
+                kit::Note(fmt::format("{} is saved as the macro \"{}\".",
+                                      live.savedFinished ? "The finished run" : "The furthest run", live.savedAs)
+                              .c_str(),
+                          Tone::Good);
+                char const* const lock = pages::macroLoadLock();
+                kit::RowBegin("Its macro", "Then set Mode to Play on the Macro page and restart the level to watch it");
+                ImGui::BeginDisabled(GucciEngine::get()->isRecording() || lock);
+                if (kit::Button("Load", Tone::Accent, -1.f)) loadMacroByName(live.savedAs, live.savedExt);
+                ImGui::EndDisabled();
+                kit::RowEnd();
+            }
             for (auto const& line : live.lines)
                 kit::Hint(line.c_str());
             kit::RowBegin("Networks", "Load the trained networks again (after the trainer writes new ones)");
