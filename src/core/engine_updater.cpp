@@ -1622,6 +1622,10 @@ class $modify(GB7CCDirector, CCDirector) {
         // A start asked for from the pause menu or from the level's
         // beginning is carried out here, before this frame's slice.
         absense::servicePendingStart();
+        // GucciBot (2026-12-25): a search begun just now plays its first ticks
+        // in this same frame. Click Between Frames has to be paused before
+        // them, not from the next frame on.
+        gb->syncInputMods();
         // And the restart a macro loaded inside a running attempt needs, when
         // that attempt started the wrong way for it (seedRunningAttempt).
         gb->replay.restartToPlay();
