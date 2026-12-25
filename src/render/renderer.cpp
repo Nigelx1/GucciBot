@@ -1146,20 +1146,21 @@ namespace gucci {
             }
         }
 
-        int ret = 0;
-        if (m_formatCtx) {
-            {
-                std::lock_guard<std::mutex> lock(m_muxMutex);
-                ret = ff->av_write_trailer(m_formatCtx);
-            }
-            if (m_formatCtx->pb) {
-                // Says so too when an earlier write didn't fit on the disk.
-                int const closed = ff->avio_close(m_formatCtx->pb);
-                if (ret >= 0)
-                    ret = closed;
-                m_formatCtx->pb = nullptr;
-            }
-        }
+        std::lock_guard<std::mutex> lock(m_muxMutex);
+        return this->closeFile();
+    }
+
+    // The index and the end of the file. Whoever calls it holds m_muxMutex, all
+    // the way through: finishAtExit can want the same from another thread.
+    geode::Result<> SLRenderer::closeFile() {
+        if (!m_formatCtx || !m_formatCtx->pb)
+            return geode::Ok();  // closed already
+        int ret = ff->av_write_trailer(m_formatCtx);
+        // Says so too when an earlier write didn't fit on the disk.
+        int const closed = ff->avio_close(m_formatCtx->pb);
+        if (ret >= 0)
+            ret = closed;
+        m_formatCtx->pb = nullptr;
         if (ret < 0)
             return geode::Err("The end of the video couldn't be written (FFmpeg error {}), so it may not play. "
                               "Is the disk full?",
@@ -1463,14 +1464,16 @@ namespace gucci {
         // have some 90 frames still to write, and x264's veryslow at 4K, on a
         // busy PC, took 41 seconds to give its first one back. So this goes by
         // whether anything still happens: a frame moved, or the game used the
-        // processor.
-        constexpr double kStuck = 30.0;  // nothing happened for this long: the encoder hangs
-        constexpr double kWork = 3.0;    // this much processor time is something happening
-        constexpr double kMost = 600.0;  // all in all
+        // processor. But nobody waits a minute for a game to close
+        // (2026-12-24): these times add up to less than that, whatever happens,
+        // and a video that isn't done by then ends a little early.
+        constexpr double kStuck = 10.0;  // nothing happened for this long: the encoder hangs
+        constexpr double kWork = 1.0;    // this much processor time is something happening
+        constexpr double kMost = 40.0;   // all in all
         // After either, just the index is written, so what is there plays. The
         // encode thread first has to come back out of the frame it is on.
-        constexpr double kIndexStuck = 15.0;
-        constexpr double kIndexMost = 60.0;
+        constexpr double kIndexStuck = 5.0;
+        constexpr double kIndexMost = 12.0;
         int64_t last = -1;
         double worked = 0.0;
         auto alive = began;
@@ -1528,7 +1531,46 @@ namespace gucci {
                 writer.detach();
         }
 
-        if (!finished)
+        // GucciBot (2026-12-24): the encoder hangs. Its thread can't be ended,
+        // but the frames it gave back are in the file, and all an .mp4 lacks to
+        // play is its index, which needs the muxer and not the encoder. The
+        // mutex says whether that thread is inside the muxer; if it isn't, this
+        // writes the index and keeps the mutex for good, so a thread that comes
+        // back after all stops there instead of writing into a closed file. On
+        // a thread of its own, since a disk can hang as well.
+        // (Not when stop() has the file, on a Mac's other thread: it could be
+        // letting go of the muxer.)
+        struct Saving {
+            std::atomic<bool> done{false};
+            bool closed = false;
+        };
+        auto const saving = std::make_shared<Saving>();
+        bool saved = false;
+        if (!finished && mine) {
+            std::thread([this, saving] {
+                std::unique_lock<std::mutex> lock(m_muxMutex, std::defer_lock);
+                for (int tries = 0; tries < 200 && !lock.try_lock(); tries++)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                if (lock.owns_lock()) {
+                    saving->closed = this->closeFile().isOk();
+                    lock.release();
+                }
+                saving->done.store(true, std::memory_order_release);
+            }).detach();
+            auto const asked = Clock::now();
+            while (!saving->done.load(std::memory_order_acquire) && since(asked) < kIndexStuck) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                if (gameThread)
+                    waitingWindow(since(began), frames - m_inFile);
+            }
+            saved = saving->done.load(std::memory_order_acquire) && saving->closed && m_inFile > 0;
+        }
+
+        if (saved)
+            geode::log::warn("[GucciBot] The video's encoder didn't answer, so its last {} frames aren't in it "
+                             "({} are). The game waited {:.1f} s",
+                             frames - m_inFile, m_inFile.load(), since(began));
+        else if (!finished)
             geode::log::error("[GucciBot] The video isn't finished and may not play: its encoder didn't answer. "
                               "The game waited {:.1f} s and closes without it",
                               since(began));
