@@ -30,6 +30,7 @@
 #include "ui/pages.hpp"
 #include "ui/press.hpp"
 #include "ui/probe.hpp"
+#include "ui/right_click.hpp"
 #include "ui/search.hpp"
 #include "ui/state.hpp"
 #include "ui/themes.hpp"
@@ -5430,6 +5431,9 @@ namespace gucci::ui {
             touch::frame();
 #endif
             quietWhilePathfinding();
+#if defined(GEODE_IS_DESKTOP)
+            rightclick::frame();
+#endif
             if (botswitch::takenOut()) {
                 g_brrrHeld = false;  // brrrFollowsTheme: switched off, nothing held
                 look().refresh();
