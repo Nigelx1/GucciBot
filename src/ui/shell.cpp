@@ -112,7 +112,11 @@ namespace gucci::ui {
             "Only while Compact Mode's window shows. Can be a key with Shift held";
         // Saved names are the old menu's, so existing bindings carry over.
         const KeySlot kKeySlots[] = {
+#if defined(GEODE_IS_WINDOWS)
+            {"key_menu", "Open the menu", &Keys::onMenu, "Unbind it and it goes back to Left Alt"},
+#else
             {"key_menu", "Open the menu", &Keys::onMenu},
+#endif
             {"key_frame_advance", "Pause / frame advance", &Keys::onFrameAdvance},
             {"key_frame_step", "Step one frame", &Keys::onFrameStep},
             {"key_back_step", "Step back one frame", &Keys::onBackStep},
@@ -213,10 +217,21 @@ namespace gucci::ui {
             return static_cast<float>(Mod::get()->getSavedValue<double>("ui_text_scale", 1.0));
         }
 
+        // Nothing but its key opens the menu on Windows (a Mac and phones have
+        // the pause menu's button), and one stray right click on its row would
+        // unbind it: it goes back to Left Alt instead.
+        void keepMenuKey() {
+#if defined(GEODE_IS_WINDOWS)
+            if (g_keys.onMenu == 0)
+                g_keys.onMenu = Keys{}.onMenu;
+#endif
+        }
+
         void loadSettings() {
             auto* mod = Mod::get();
             for (auto const& slot : kKeySlots)
                 g_keys.*(slot.field) = static_cast<int>(mod->getSavedValue<int64_t>(slot.saveKey, g_keys.*(slot.field)));
+            keepMenuKey();
             applySavedTheme();
             g_compact = mod->getSavedValue<bool>("ui_compact_mode", false);
             g_compactTab = compactTabNamed(mod->getSavedValue<std::string>("ui_compact_tab", "Macro"));
@@ -3619,8 +3634,7 @@ namespace gucci::ui {
             // The opening video (ui/opening_video.hpp). Not on phones, which have
             // nothing to decode it with.
             if constexpr (openingvideo::available()) {
-                kit::BeginCard("Opening video", "The video that plays when the game opens. Click or press Esc to "
-                                                "skip it.");
+                kit::BeginCard("Opening video", "The video that plays when the game opens. Press Esc to skip it.");
                 openingVideoSwitch();
                 char const* whyNot = openingvideo::whyNot();
                 if (whyNot)
@@ -3807,8 +3821,10 @@ namespace gucci::ui {
             kit::BeginCard("Keybinds", "Click a key, then press the new one. To unbind it, right-click it, or "
                                        "click it and press Esc.");
             for (auto const& slot : kKeySlots)
-                if (kit::KeyRow(slot.label, slot.hint, &(g_keys.*(slot.field))))
+                if (kit::KeyRow(slot.label, slot.hint, &(g_keys.*(slot.field)))) {
+                    keepMenuKey();
                     saveSettings();
+                }
 #endif
             kit::EndCard();
 
