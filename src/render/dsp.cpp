@@ -2,6 +2,7 @@
 #include "dsp.hpp"
 
 #include "renderer.hpp"
+#include "core/GucciBot.hpp"
 
 #include <Geode/modify/GameManager.hpp>
 
@@ -312,14 +313,19 @@ namespace gucci {
 // render's are then, and it saves before anyone hears that the game is
 // closing. So closing GD during a render left the music and effects sliders at
 // 100% at the next launch. Only the two numbers: what's heard doesn't change.
+// The same for the mute of Calculate and of the Classic search (holdMute):
+// closing GD while one ran left both sliders at 0 (2026-12-24).
 class $modify(GBRenderVolumesSave, GameManager) {
     void encodeDataTo(DS_Dictionary* dict) {
         namespace render = gucci::AudioEngineRenderState;
-        if (!render::s_active)
-            return GameManager::encodeDataTo(dict);
+        auto* gb = gucci::GucciEngine::get();
         auto* engine = FMODAudioEngine::get();
-        float const music = std::exchange(engine->m_musicVolume, render::s_previousMusicVolume);
-        float const effects = std::exchange(engine->m_sfxVolume, render::s_previousSFXVolume);
+        if (!engine || (!render::s_active && gb->fwMuteHolds <= 0))
+            return GameManager::encodeDataTo(dict);
+        float const music = std::exchange(
+            engine->m_musicVolume, render::s_active ? render::s_previousMusicVolume : gb->fwSavedMusicVolume);
+        float const effects = std::exchange(
+            engine->m_sfxVolume, render::s_active ? render::s_previousSFXVolume : gb->fwSavedEffectsVolume);
         GameManager::encodeDataTo(dict);
         engine->m_musicVolume = music;
         engine->m_sfxVolume = effects;
