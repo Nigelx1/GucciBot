@@ -683,6 +683,9 @@ void AbsensePathfinder::stop(const std::string& reason, bool leavingLevel) {
     // is not saved as a solution; a queue still keeps it as its "furthest".
     const bool throughDeath = m_completed && m_deathKept != UINT64_MAX;
     const bool done = m_completed && !throughDeath;
+    // Finished is 100%: where the player is by then is GD's end animation, which
+    // moves in real time ("best 98.9%" on a completed level, 2026-12-25).
+    if (done) m_stats.bestProgress = 1.0f;
     std::string why = reason;
     if (throughDeath) {
         why = fmt::format("reached the end through a death at tick {} it never went back before: not a solution",
