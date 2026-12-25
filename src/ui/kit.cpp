@@ -726,7 +726,9 @@ namespace gucci::ui::kit {
                 base = mix(pal.raised, look().tone(tone), pal.light ? 0.20f : 0.38f);
                 break;
             case Tone::Muted:
-                text = pal.muted;
+                // Quieter than a plain one, but not so grey that it looks
+                // switched off (Nigel, 2026-12-25).
+                text = mix(pal.muted, pal.ink, 0.6f);
                 break;
             case Tone::Plain:
                 break;

@@ -760,11 +760,11 @@ namespace gucci::ui::pages {
                         editCustom = t.name;
                     ImGui::SameLine();
                     ImGui::SetCursorPosY(buttonY);
-                    if (kit::Button("Copy", Tone::Muted))
+                    if (kit::Button("Copy"))
                         copyCustom = t.name;
                     ImGui::SameLine();
                     ImGui::SetCursorPosY(buttonY);
-                    if (kit::Button("Delete", Tone::Muted)) {
+                    if (kit::Button("Delete")) {
                         s_deleteName = t.name;
                         s_askDelete = true;
                     }
