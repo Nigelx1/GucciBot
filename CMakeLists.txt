@@ -49,11 +49,7 @@ string(REGEX MATCH "^[0-9]+" GB_GEODE_MAJOR "${GB_GEODE_SDK_VERSION}")
 if(GB_GEODE_MAJOR GREATER_EQUAL 6)
     set(GB_GEODE6 ON)
     message(STATUS "GucciBot: Geode ${GB_GEODE_SDK_VERSION} build (GD 2.2091)")
-    # Windows, macOS and Android. Not iOS yet: its 2.2091 bindings still miss
-    # some of the functions GucciBot hooks (docs/PORT_2209_ASSESSMENT.md).
-    if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
-        message(FATAL_ERROR "GucciBot has no Geode 6 (GD 2.2091) build for iOS yet")
-    endif()
+    # Windows, macOS, Android and, since 2026-12-25, iOS.
     if(WIN32)
         # The bindings commit Geode 6.0.0-beta.1 came out with: the last on main
         # before its release (2026-11-20 23:03 UTC). It was alpha.2's 7a670e9
@@ -75,6 +71,12 @@ if(GB_GEODE_MAJOR GREATER_EQUAL 6)
         # member's old name as a property instead of a union, so it needs no
         # patch. Windows moves here with the next move of all the pins.
         set(GB_BINDINGS_COMMIT 6a18740ca02332f6a2424fb14b8db39060717cb0)
+        # iOS: bindings' main of 2026-12-25, which has that file's addresses for
+        # most of what GucciBot hooks. What it lacks is left out there (safe
+        # mode's guards: hacks/safemode_2209.hpp) or done another way.
+        if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
+            set(GB_BINDINGS_COMMIT 3cb8b7f7e1a699f6862bf1b2a4f7c0dfd66188aa)
+        endif()
         set(GB_BINDINGS_PATCH "")
         # Geode 6's fmt can be a C++ module as well. Newer CMakes (4.5.1 on
         # GitHub's Ubuntu 26.04 image) then scan for modules and look for the
@@ -117,7 +119,7 @@ set(IMGUI_VERSION "v1.91.4" CACHE STRING "Pin imgui version" FORCE)
 # GL frame and scales its drawing and touches to match (src/ui/look.cpp sets
 # the scale). Android and iOS only; Windows fetches it as it is, and so does
 # macOS on GD 2.2081.
-if (GB_GEODE6 AND ANDROID)
+if (GB_GEODE6 AND (ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "iOS"))
     # The same commit as below, with the frame-scale patch redone for it, and
     # with touches reaching the menu on Geode 6.1.0, which that commit doesn't
     # do (its issue 28, open since 2026-12-08).
@@ -249,12 +251,14 @@ if(GB_GEODE6)
     # names only the platform it is built for, as the Windows file always has.
     # A package that holds several platforms keeps one job's mod.json and
     # about.md, so the workflow that makes one tells every job the whole list
-    # (-DGB_PACKAGE_PLATFORMS=win,mac,android) and the newest Geode among the
+    # (-DGB_PACKAGE_PLATFORMS=win,mac,android,ios) and the newest Geode among the
     # SDKs its jobs build with (-DGB_PACKAGE_GEODE=6.1.0): the file needs that.
     if(WIN32)
         set(GB_PLATFORM win)
     elseif(ANDROID)
         set(GB_PLATFORM android)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
+        set(GB_PLATFORM ios)
     else()
         set(GB_PLATFORM mac)
     endif()
@@ -279,6 +283,8 @@ if(GB_GEODE6)
             list(APPEND GB_PLATFORM_NAMES "macOS")
         elseif(GB_KEY STREQUAL "android")
             list(APPEND GB_PLATFORM_NAMES "Android")
+        elseif(GB_KEY STREQUAL "ios")
+            list(APPEND GB_PLATFORM_NAMES "iOS")
         else()
             message(FATAL_ERROR "no GD 2.2091 build for \"${GB_KEY}\" (GB_PACKAGE_PLATFORMS)")
         endif()

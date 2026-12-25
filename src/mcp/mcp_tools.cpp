@@ -47,6 +47,7 @@
 #include "ui/cursor.hpp"
 #include "ui/probe.hpp"
 #include "ui/ui.hpp"
+#include "hooks/gd_checkpoints.hpp"
 
 #include <Geode/Geode.hpp>
 #include <imgui-cocos.hpp>
@@ -2766,7 +2767,7 @@ namespace gucci::mcp {
 #else
                     // A real function off Windows, hooked there instead
                     // (GBPortableCheckpoint, hook_playlayer.cpp).
-                    pl->queueCheckpoint();
+                    gucci::gdcheckpoints::request(pl);
 #endif
                 } else if (what == "respawn") {
                     requireFreeRun();

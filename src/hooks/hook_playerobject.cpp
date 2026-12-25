@@ -494,6 +494,9 @@ class $modify(GB7PlayerObject, PlayerObject) {
     // Pending checkpoints are GD's own deferred-placement path. The practice
     // fix places and restores checkpoints itself, so letting GD drop one from
     // under it desyncs the two. Silicate suppresses this outright.
+    // (An iPhone's GD 2.2091 has no known address for it; the hook only ever
+    // called GD's own code on an iPhone, so nothing is lost without it.)
+#if !(defined(GEODE_IS_IOS) && GB_GEODE6)
     void removePendingCheckpoint() {
 #if GB_GD_CHECKPOINT_POLL
         // GucciBot (2026-12-24): where GD may run its own tryPlaceCheckpoint
@@ -504,6 +507,7 @@ class $modify(GB7PlayerObject, PlayerObject) {
         PlayerObject::removePendingCheckpoint();
 #endif
     }
+#endif
 
     // Replaces GD's placement with a timeout, so holding the key does not
     // spray checkpoints. 0.2s in quick mode, 1s otherwise, measured on the

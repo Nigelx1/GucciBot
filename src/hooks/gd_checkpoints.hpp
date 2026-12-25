@@ -92,6 +92,10 @@ namespace gucci::gdcheckpoints {
     void clear();
 #endif
 
+    // Asks for a practice checkpoint at the next tick, as GD's checkpoint key
+    // does (PlayLayer::queueCheckpoint).
+    void request(PlayLayer* pl);
+
 #if defined(GB_FORCE_PORTABLE)
     // TEST ONLY, GB_FORCE_PORTABLE builds (never shipped): GucciBot's
     // checkpoint hooks step aside so GD does the job with its own code, as its

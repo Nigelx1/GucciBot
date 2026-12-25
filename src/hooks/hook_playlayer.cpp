@@ -2070,8 +2070,9 @@ class $modify(GBPortableCheckKey, UILayer) {
 
 class $modify(GBPortableCheckpoint, PlayLayer) {
     // Inline on Windows: not in the GB_FORCE_PORTABLE test build (core/platform.hpp),
-    // where onCheck and processCheckpoints still take every request.
-#if !defined(GEODE_IS_WINDOWS)
+    // where onCheck and processCheckpoints still take every request. The same on
+    // an iPhone's GD 2.2091, which has no known address for it.
+#if !defined(GEODE_IS_WINDOWS) && !(defined(GEODE_IS_IOS) && GB_GEODE6)
     void queueCheckpoint() {
         if (!GucciEngine::get()->enabled)
             return PlayLayer::queueCheckpoint();
@@ -2173,3 +2174,16 @@ class $modify(GBPortableRestartHold, UILayer) {
 };
 #endif // handleAction or handleKeypress
 #endif
+
+// See gd_checkpoints.hpp.
+void gucci::gdcheckpoints::request(PlayLayer* pl) {
+#if defined(GEODE_IS_IOS) && GB_GEODE6
+    // No known address for PlayLayer::queueCheckpoint in an iPhone's GD 2.2091.
+    // This is what it does in the Windows binary, where it is inline;
+    // GBPortableCheckpoint::processCheckpoints takes the request.
+    if (pl->m_isPracticeMode)
+        pl->m_tryPlaceCheckpoint = true;
+#else
+    pl->queueCheckpoint();
+#endif
+}

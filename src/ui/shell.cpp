@@ -75,6 +75,7 @@
 #include <system_error>
 #include <Geode/utils/async.hpp>
 #include "core/geode_compat.hpp" // sha256
+#include "hacks/safemode_2209.hpp"  // GB_NO_SAFETY_HERE
 #include <thread>
 #include <cctype>
 
@@ -2344,7 +2345,12 @@ namespace gucci::ui {
                 kit::SwitchRow("Safe mode", "On for this launch (a test run turned it on)", &on);
                 ImGui::EndDisabled();
             } else {
+#if GB_NO_SAFETY_HERE
+                engineSwitch("Safe mode", "Not finished on iPhone yet: a run can still count", &gb->protectedMode,
+                             "hack_safe_mode");
+#else
                 engineSwitch("Safe mode", "No progress or stats are saved", &gb->protectedMode, "hack_safe_mode");
+#endif
             }
             // Mega Hack's kind of switch (Nigel, 2026-11-02): everything safe
             // mode counts as a cheat, off at once and kept off. hacks/legit.hpp.
@@ -3591,8 +3597,13 @@ namespace gucci::ui {
             }
 
             // Auto safe mode and the cheat dot (hacks/safemode.hpp), dihmaster500's ask.
+#if GB_NO_SAFETY_HERE
+            kit::BeginCard("Safe mode", "Not finished on iPhone and iPad yet.");
+            kit::Note(safemode::kNoSafetyHere, Tone::Warn);
+#else
             kit::BeginCard("Safe mode", "While a cheat is on, a run doesn't count: no completion, no new best, "
                                         "nothing sent to the servers.");
+#endif
             if (safemode::forced())
                 kit::Note("A test run turned safe mode on for this launch: no run counts, cheat or not, until the "
                           "game is next started normally.",

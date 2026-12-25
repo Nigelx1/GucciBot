@@ -15,6 +15,7 @@
 
 #include "absense/glue.hpp"
 #include "analysis/pathfinder.hpp"
+#include "hooks/gd_checkpoints.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCDirector.hpp>
@@ -656,7 +657,7 @@ namespace gucci::trainers {
                     // GD's own checkpoint path (the checkpoint key goes through
                     // it too), so GucciBot's practice fix captures it like any
                     // other and a respawn there is exact.
-                    pl->queueCheckpoint();
+                    gucci::gdcheckpoints::request(pl);
                     g_loopArmed[i] = true;
                 } else if (g_loopArmed[i] && last < b && t >= b && !g_resetQueued) {
                     // Not from inside the tick: the reset runs on the next frame,

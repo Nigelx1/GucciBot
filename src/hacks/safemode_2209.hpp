@@ -35,6 +35,22 @@
 #define GB_SAFETY_2209 0
 #endif
 
+// GucciBot (2026-12-25): an iPhone or iPad on GD 2.2091. The guards above
+// aren't built there yet: five of the functions they hook have no known
+// address in that file. GD 2.2081's half (hacks/safemode.cpp) still runs, but a
+// run can count, so GucciBot says so: once when the game opens, and by the safe
+// mode switches (Nigel, 2026-12-25).
+#if GB_GEODE6 && !GB_SAFETY_2209
+#define GB_NO_SAFETY_HERE 1
+namespace gucci::safemode {
+    inline constexpr const char* kNoSafetyHere =
+        "GucciBot on iPhone and iPad with GD 2.2091 is new and not tested on a real iPhone yet. Safe mode doesn't "
+        "work here yet: anything the bot does can count as your own progress and be sent to GD's servers.";
+}
+#else
+#define GB_NO_SAFETY_HERE 0
+#endif
+
 #if GB_SAFETY_2209
 
 #include <string>

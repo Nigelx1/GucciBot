@@ -46,6 +46,7 @@ jobs:
           # of those jobs, and one at once for each of 17 on this label. The
           # file has both halves, Intel and Apple silicon, on either machine.
           - { name: macOS, os: macos-26-intel, target: MacOS, sdk: 6.1.0 }
+          - { name: iOS, os: macos-26-intel, target: iOS, sdk: 6.1.0 }
           - { name: Android64, os: ubuntu-latest, target: Android64, sdk: 6.1.0 }
           - { name: Android32, os: ubuntu-latest, target: Android32, sdk: 6.1.0 }
 
@@ -153,7 +154,7 @@ jobs:
           cli: v4.0.1
           target: ${{ matrix.config.target }}
           combine: true
-          configure-args: -DGB_PACKAGE_PLATFORMS=win,mac,android -DGB_PACKAGE_GEODE=6.1.0
+          configure-args: -DGB_PACKAGE_PLATFORMS=win,mac,android,ios -DGB_PACKAGE_GEODE=6.1.0
 
       # Only on a failed build. The Windows jobs sometimes stop in the
       # bindings' codegen configure at "Could NOT find Boost": PEGTL's
@@ -204,7 +205,7 @@ jobs:
               sys.exit(f"expected one .geode in {out}, found {files}")
           z = zipfile.ZipFile(files[0])
           names = set(z.namelist())
-          binaries = ["nigelx1.guccibot.dll", "nigelx1.guccibot.dylib",
+          binaries = ["nigelx1.guccibot.dll", "nigelx1.guccibot.dylib", "nigelx1.guccibot.ios.dylib",
                       "nigelx1.guccibot.android64.so", "nigelx1.guccibot.android32.so"]
           need = binaries + ["mod.json", "about.md"] + ["resources/nigelx1.guccibot/" + n for n in
               ["avcodec-62.dll", "avdevice-62.dll", "avfilter-11.dll", "avformat-62.dll",
@@ -220,7 +221,7 @@ jobs:
           mod = json.loads(z.read("mod.json"))
           if mod.get("geode") != "6.1.0":
               sys.exit(f"mod.json says geode {mod.get('geode')!r}, not 6.1.0")
-          gd = {"win": "2.2091", "mac": "2.2091", "android": "2.2091"}
+          gd = {"win": "2.2091", "mac": "2.2091", "android": "2.2091", "ios": "2.2091"}
           if mod.get("gd") != gd:
               sys.exit(f"mod.json says gd {mod.get('gd')!r}, not {gd}")
           about = z.read("about.md").decode("utf-8")
