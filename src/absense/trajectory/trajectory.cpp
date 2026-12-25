@@ -2863,7 +2863,16 @@ struct Trajectory::Sim : Trajectory::Copies {
         if (worldStep && run.walks && !run.walked) world::checkSpawnObjects(run);
         // GJBaseGameLayer::update 0x238990: forget the pads, portals and
         // triggers no copy touched on this tick (multi-activate contact rule).
+#if defined(GEODE_IS_IOS) && GB_GEODE6
+        // No known address for it in an iPhone's GD 2.2091. What it does in the
+        // Windows binary (0x30b5b0): the contacts not stamped on this tick go.
+        std::erase_if(pl->m_gameState.m_activatedObjectIDs,
+                      [now = static_cast<uint32_t>(pl->m_gameState.m_commandIndex)](auto const& e) {
+                          return static_cast<uint32_t>(e.second) < now;
+                      });
+#else
         pl->m_gameState.processStateTriggers();
+#endif
         // ... and the same for the copies' own contacts, which the World keeps
         // out of the live map.
         if (worldStep) world::endTick(run);
