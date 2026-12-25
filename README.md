@@ -26,7 +26,7 @@ The number in each name is the GD version it's for: **2208** is GD 2.2081, **220
 | `nigelx1.guccibot2208.geode` | `c09301337acb231f5390bf7b83ef7ae5d1277bc491a64a90f83fa33af9cb8f41` |
 | `nigelx1.guccibot2209.geode` | `f7bde1b5e87c81fa1ec7622ec2be96da95c4ca5729ec990a79e05b2a28f9fb41` |
 
-VirusTotal: the scans were done for 2.0.0's files ([the 2.0.0 release](https://github.com/Nigelx1/GucciBot/releases/tag/v2.0.0)). Patch releases like 2.0.2 aren't scanned separately.
+VirusTotal: 2.1's two files aren't scanned yet. The last scans are of 2.0.0's files ([the 2.0.0 release](https://github.com/Nigelx1/GucciBot/releases/tag/v2.0.0)).
 
 Check your copy: `certutil -hashfile nigelx1.guccibot2208.geode SHA256` on Windows, `shasum -a 256 nigelx1.guccibot2208.geode` on a Mac (use the other file's name for the 2209 file).
 
@@ -48,7 +48,7 @@ Geode tells you both.
 1. Download the file for your GD from the [latest release](https://github.com/Nigelx1/GucciBot/releases/latest).
 2. In the game, open Geode's mod list, press the gear for Geode's settings, press **Install From File** and pick the file. (Geode saves it in the mods folder as `nigelx1.guccibot.geode`, whichever file it was.)
 3. If GucciBot is already installed, Geode asks whether to replace it. Press **Replace** to update.
-   **But if Geode first says the mod "can not be installed"**, you picked the other GD's file. Press **OK**, then **Cancel** on the next box. **Replace** there would delete your working GucciBot and put in one that won't load. If GucciBot wasn't installed yet, Geode 6 may install the wrong file anyway after **OK**; it then shows as Outdated: delete it from the mods folder and install the right one.
+   **But if Geode first says the mod "can not be installed"**, either you picked the other GD's file, or your Geode is too old (the 2209 file needs Geode 6.1.0 or later). Press **OK**, then **Cancel** on the next box, and take the other file or update Geode. **Replace** there would delete your working GucciBot and put in one that won't load. If GucciBot wasn't installed yet, Geode 6 may install the wrong file anyway after **OK**; it then shows as Outdated: delete it from the mods folder and install the right one.
 4. Restart the game.
 5. Open GucciBot:
    - **Windows:** press **Left Alt**. You can change the key in Settings > Keybinds.
@@ -74,9 +74,9 @@ Windows is home, and gets the most testing. macOS, iOS and Android are newer: th
 
 The 2209 file is the same GucciBot, built from the same code for GD 2.2091. It needs **Geode 6.1.0** or later.
 
-- **Windows** has everything the 2208 file has, at every tick rate. In our tests a recording and its replay matched on every tick at seven rates from 60 to 1000 TPS.
-- **Mac and Android** are new in 2.1 and experimental. Nobody has run them on a real Mac or phone yet, so if something looks wrong, [open an issue](https://github.com/Nigelx1/GucciBot/issues/new/choose). What still needs Windows is the same as on GD 2.2081 ([the full list](about.md#platforms)).
-- **Safe mode on Mac and Android** works by the same rule: an attempt with nothing of GucciBot's on counts like normal, one with the bot or a cheat doesn't. Two things differ for now. Once the bot or a cheat was on in a platformer level, your checkpoints there aren't saved until you leave the level and open it again, and your deaths aren't sent to GD's servers.
+- **Windows** has everything the 2208 file has, at every tick rate. In our tests a recording and its replay matched on every tick at seven rates from 60 to 1000 TPS. Calculate and the Pathfinder are new there and were checked mostly on GD 2.2081.
+- **Mac and Android** are new in 2.1 and experimental. As far as we know, nobody has run them on a real Mac or phone yet, so if something looks wrong, [open an issue](https://github.com/Nigelx1/GucciBot/issues/new/choose). What still needs Windows is the same as on GD 2.2081 ([the full list](about.md#platforms)).
+- **Safe mode on Mac and Android** works by the same rule: an attempt with nothing of GucciBot's on counts like normal, one with the bot or a cheat doesn't. Two things differ for now. If the bot or a cheat was on in a platformer level, your checkpoints from that visit aren't saved; leave the level and open it again, and new ones save as usual. And your deaths are never sent to GD's servers, cheat or not.
 - **iPhone and iPad** wait for Geode itself. Until then they have GucciBot on GD 2.2081 only.
 
 Macros use the same file format on both versions, and in our tests on earlier builds of the 2209 file they carried over: 13 macros, across every game mode, ended the same way on GD 2.2081 and on 2.2091. On slopes the two can differ by far less than a pixel, so a frame-perfect slope part is worth one check. A macro made on the other GD version says so when you load it.
@@ -105,12 +105,12 @@ Every feature and setting is in [about.md](about.md), the page Geode shows for t
 The biggest changes. Every one, with what was tested and what wasn't, is in the [release notes](docs/CHANGELOG_2_0.md).
 
 - **GD 2.2091 catches up:** the Pathfinder, every tick rate and tick rate changes inside a macro on Windows, and first versions for Mac and Android.
-- **Layout mode is finished:** only the gameplay, in plain colors, with hidden blocks and orbs shown.
-- **Calculate never changes your macro.** It gets **Presets**, clicks near Time Warp triggers and tick rate changes come out right, and letting go of a dash orb gets a window of its own in every gamemode. **Across releases** tests back-to-back clicks together outside platformer too.
-- **Macros play truer:** ones that broke only on the first attempt, ones with random triggers, and ones with tick rate changes, which now start on the right tick.
+- **Layout mode is finished:** only the gameplay, in plain blue, with hidden blocks and orbs shown.
+- **Calculate never changes your macro.** It gets **Presets** (Speed, Accuracy, Nigel's and Defaults: ready-made settings in one press, each asking first), clicks near Time Warp triggers and tick rate changes come out right, and letting go of a dash orb gets a window of its own in every gamemode. **Across releases** tests back-to-back clicks together outside platformer too.
+- **Macros play truer:** ones that broke only on the first attempt, ones with random triggers (recorded from 2.1 on), and ones with tick rate changes, which now start on the right tick.
 - **Renders** no longer lose the background, and closing the game finishes the video first.
 - **Show Trajectory** follows what Rotate and Follow triggers move (Windows), and draws player 2 from a dual portal to the solo portal.
-- **The menu:** Compact Mode has four tabs, Text size goes up to 2.00x, and Polish, Czech, Turkish, Romanian, Greek and Cyrillic letters show. Themes import from a file or from text, click packs from a .zip.
+- **The menu:** Compact Mode has four tabs, Text size goes up to 2.00x, and Polish, Czech, Turkish, Romanian, Greek and Cyrillic letters show. Themes import from a file or from text (text isn't tested yet), click packs from a .zip.
 
 ### New since 2.0.0-beta.5
 
@@ -121,7 +121,7 @@ Everything below is new in 2.0. Not all of it has been tested on every platform:
 - **Legit only** (Hacks > Gameplay): one switch that turns off everything that counts as a cheat and gives it all back when you turn it off. While it's on, no macro plays, so turn it off to render one.
 - Safe mode's cheat list now follows the Demonlist's rules for allowed mods: recording a macro, hitboxes shown while you play, Layout mode, No Mirror while it applies, the Survival Indicator, the HUD's Touching orbs and Time warp, a trainer's click bar or Video Mode over its own level, and the Pathfinder's level map, planned route and next gate count as cheats. The cheat mark shows on the end screen too, and renders never show it. In plain play, with no macro recording or playing, GD keeps its own random.
 - GucciBot stands down while anticroom's Antic's Counter is enabled, as it does for ToastyReplay Lite and Silicate.
-- Calculate's **Default Look** (drawn like the counter in NaN GD's videos), your own text in the level over any input, **Counting rules** (Balanced, Accuracy or Absolute), **Max window** and **Ship steering** (based on anticroom's Antic's Counter and following its newer, stricter rule, on by default: a ship timing that kills you still counts if taps a person could make get you back to the macro's inputs and you survive its next click). It also measures closer to anticroom's original: its tests end on the same tick anticroom's do, a test that starts just before a slope gets the slope's launch, as real play does, sub-tick tests move the next inputs along first, and Juice's suggestion pass finishes sooner, often much sooner on long levels. Its **Presets** (new in 2.1) are ready-made settings in one press, each asking first: Speed for a quick look, Accuracy for final numbers (longer tests and finer sub-tick windows), Nigel's for how Nigel has it, his look and bells included, and Defaults for the way back to the normal count.
+- Calculate's **Default Look** (drawn like the counter in NaN GD's videos), your own text in the level over any input, **Counting rules** (Balanced, Accuracy or Absolute), **Max window** and **Ship steering** (based on anticroom's Antic's Counter and following its newer, stricter rule, on by default: a ship timing that kills you still counts if taps a person could make get you back to the macro's inputs and you survive its next click). It also measures closer to anticroom's original: its tests end on the same tick anticroom's do, a test that starts just before a slope gets the slope's launch, as real play does, sub-tick tests move the next inputs along first, and Juice's suggestion pass finishes sooner, often much sooner on long levels.
 - The Pathfinder page gets an **Engine** choice. **Search**, the default and by far the stronger engine, is the pathfinder beta.5 had, made stronger. It adds **Route drives** (experimental), a much faster simulation of busy levels, **Exact start flags**, every search cold unless **Remember solutions** is on, and a backup plan for a run that's stuck: before it gives up, it tries pressing the orbs its copies of the player pass. In Claude's test runs it has beaten all 22 of RobTop's main levels from a cold start (Deadlocked on an online copy of it). **AI** is an early AI that comes with the mod: a small network, trained on human play and then on its own runs, decides each click. It's weak and beats very few levels. **Practice**, on by default, keeps it trying one: with it, the AI beat Stereo Madness, its own training level, after 7 seconds of practice. With Practice off it plays alone and learns from its own best runs, one level at a time (slow, with small gains so far).
 - **The Trainer's lane** (Click Trainer > Style > Lane), Juice's osu!taiko-style design: the macro's clicks scroll into a hit marker as notes sized by their frame window, holds whose release matters are sliders, and each press is judged as it lands, on the card or over the level. The old bar stays the default. **Delay** (both styles, shared by both trainers) draws the trainer up to 200 ms ahead of the game for a screen that lags, or up to 100 ms behind; the judging still goes by when the game got your press, and Video Mode's bar doesn't use it.
 - **Record from where a macro is**: switch Mode to Record while a macro plays and it carries on from there, with the rest cut, so a macro can be added to or its end redone.
@@ -186,7 +186,7 @@ What's tested and what isn't, plainly:
 
 - **Windows** is home and gets the most testing, on both GD versions.
 - **Mac, iPhone and iPad** on GD 2.2081 have had little testing, and **Android** has run on a phone there. The Mac build runs on Intel Macs too, but nobody has run it on one yet. Rendering and Video Mode on a Mac, and the Pathfinder off Windows, haven't been tried on a device.
-- **Mac and Android on GD 2.2091** are new, and nobody has run them on a real Mac or phone yet ([the details](#gd-22091-windows-mac-and-android)).
+- **Mac and Android on GD 2.2091** are new, and as far as we know, nobody has run them on a real Mac or phone yet ([the details](#gd-22091-windows-mac-and-android)).
 - **The Pathfinder's AI engine** is early and weak: a small network that comes with the mod and beats very few levels. The search engine, the default, is the strong one.
 
 Still to come: iPhone and iPad on GD 2.2091, once Geode itself is ready for them there. Anything on `master` still waiting on its in-game test says so in its commit message.

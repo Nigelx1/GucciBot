@@ -43,7 +43,7 @@ Not sure which you have? Open Geode's mod list: Geode itself is listed there wit
 4. Press the gear for Geode's settings, then **Install From File**, and pick the file. Geode saves it as `nigelx1.guccibot.geode`, whichever file it was.
    Or put the file in Geode's mods folder yourself: **Open Mods Folder** is in the same place. Delete any older GucciBot file there first.
 5. If GucciBot is already installed, Geode asks whether to replace it. Press **Replace** to update.
-   **But if Geode first says the mod "can not be installed"**, you picked the other GD's file. Press **OK**, then **Cancel** on the next box. **Replace** there would delete your working GucciBot and put in one that won't load.
+   **But if Geode first says the mod "can not be installed"**, either you picked the other GD's file, or your Geode is too old (the 2209 file needs Geode 6.1.0 or later). Press **OK**, then **Cancel** on the next box, and take the other file or update Geode. **Replace** there would delete your working GucciBot and put in one that won't load.
 6. Restart the game.
 
 ### Where the mods folder is
@@ -60,7 +60,7 @@ The **Open Mods Folder** button always finds it. By hand:
 ### How well each platform is tested
 
 - **Windows** is home and gets the most testing, on both GD versions.
-- **Mac and Android on GD 2.2091** are experimental: nobody has run them on a real Mac or phone yet **(new in 2.1)**.
+- **Mac and Android on GD 2.2091** are experimental: as far as we know, nobody has run them on a real Mac or phone yet **(new in 2.1)**.
 - **Android** on GD 2.2081 has run on a phone.
 - **Mac, iPhone and iPad** on GD 2.2081 have had little testing. The Mac build runs on Apple silicon and on Intel Macs **(new in 2.0)**; nobody has tried it on an Intel Mac yet.
 - **Rendering and Video Mode** work on Windows and Mac **(Mac is new in 2.0, and not tried on a Mac yet)**. They don't work on phones yet.
@@ -191,7 +191,7 @@ The file you picked stays where it was. A dated copy is kept in `replays/importe
 After converting, the original moves to `replays/converted`, so it isn't offered again. An old `.brrr` is renamed to `.brrr.1x` instead.
 
 - If a converted macro dies early, set **Shift frames** one frame either way, and convert it again.
-- **Imported a macro with tick rate changes before 2.1** (from Silicate, yBot or TcBot, for example)? Import the original file again, or its changes play one tick early. The menu says so once when you load such a macro.
+- **Imported a macro with tick rate changes before 2.1** (from Silicate, yBot or TcBot, for example)? Import the original file again, or its changes play one tick early. The menu reminds you once if it came in through **Import a macro** and wasn't changed since. There's no reminder for one made with **Convert**: put the original from `replays/converted` back in the replays folder and convert it again.
 
 ![The From other bots part of Saved macros](images/howto/convert.png)
 *Saved macros > From other bots, with Import a macro, Convert and Shift frames.*
@@ -317,7 +317,7 @@ Render records gameplay straight to a video file. No screen recorder needed. It 
 
 - **Save the current settings** under a name to make your own preset, and **Load** it later.
 - **Output > Folder** picks where the video goes. Blank uses the default folder. A blank **File name** always gets a free one. A name you type replaces an older video with that name.
-- **Closing the game during a render** finishes the video first, so what was rendered so far can be played **(new in 2.1)**.
+- **Closing the game during a render** finishes the video first, so what was rendered so far can be played **(new in 2.1)**. It never waits longer than a minute, so a slow encoder can lose its last frames.
 - The **Video**, **Audio**, **Timing** and **Intro card** cards hold the rest. Every line of the intro card can be changed **(new in 2.0)**.
 - If it says **FFmpeg isn't loaded**, the start buttons are grayed out. Restart the game: it puts the files back. **Open the FFmpeg folder** shows where they belong.
 
@@ -335,7 +335,7 @@ GucciBot comes with 24 themes, and you can make your own.
 
 - A theme also sets the file ending your new macros save with (for example `.brrr` for GucciBot). Macros saved under another theme still show in **Saved macros**, tagged with that theme's name.
 - **New custom theme** makes your own: colors, corners, snow, its own music and more.
-- **Share a theme (new in 2.1):** under **Your themes**, **Copy** puts one of yours on the clipboard as text. **Paste** reads such a text, and **Import from file** a theme's file. Both open it in the editor, so you see it before you save it.
+- **Share a theme (new in 2.1):** under **Your themes**, **Copy** puts one of yours on the clipboard as text. **Paste** reads such a text, and **Import from file** a theme's file. Both open it in the editor, so you see it before you save it. A theme's own song isn't in the text: send the .mp3 along. (**Copy** and **Paste** haven't been tested yet.)
 - **Settings > Look** has **Text size** (0.80x to 2.00x; past 1.40x the menu, its windows and the boxes over the level grow with the text), **Cycle the accent color** and **Animations** (switch it off to keep the menu still).
 - **Explicit content (new in 2.0):** some themes come with songs that have explicit lyrics, plus jokes and quotes to match. All of it stays off until you turn on **Settings > Look > Explicit content**. It's suggestive lyrics and material, nothing graphic. While it's off, **BIG BRRRR** (Settings) plays only a track you added yourself: one in the BIG BRRRR folder, or a custom theme's own.
 - **BIG BRRRR** (Settings) plays the theme's song from its drop. Your own song (a track in the BIG BRRRR folder, or a custom theme's own) starts from its beginning; to start it later, set its **Start time** in the BIG BRRRR card. Switch **Start at the drop** off to play every song from its start.
@@ -349,7 +349,7 @@ All on the **Macro** page:
 
 - **Show hitboxes** (the **Hitboxes** card) draws the collision boxes. **Show Trajectory**, in the same card, draws lines ahead of you: green if you hold, red if you let go. In a dual, player 2 gets lines too, from the dual portal to the solo portal **(new in 2.1)**.
   - On Windows the lines know what Move, Rotate and Follow triggers will move **(Rotate and Follow are new in 2.1)**. On a Mac or a phone, moving objects are drawn going straight on.
-  - If the game slows down in a level with dozens of turning groups of solid blocks, switch off **Hacks > Prediction > Moving objects**.
+  - If the game slows down in a level with dozens of turning groups of solid blocks, switch off **Moving objects**, right under **Show Trajectory** (it's there while Show Trajectory is on).
 - **Hitborders** (new in 2.0) grows every hitbox by the size of yours, so you can think of yourself as a point. Red is where your center dies.
 - **Frame stepper:** pause and move one tick at a time. On a keyboard: **V** pauses, **C** steps one frame (change them in Settings > Keybinds).
 - **Speed:** **Tick rate** and **Game speed**. Type a value or use **-** and **+**.
@@ -358,8 +358,8 @@ Hitboxes, Show Trajectory and Hitborders while you play count as cheats.
 
 On other pages:
 
-- **Layout mode** (Hacks) shows only the gameplay of the levels you open, in plain colors, with blocks and orbs the creator hid **(finished in 2.1)**. Switch it before you open the level. It counts as a cheat.
-- **HUD** (Hacks) shows the frame, TPS, CPS and more in a corner. On a white level, switch on **Outline** for a black edge around the text **(new in 2.1)**.
+- **Layout mode** (Hacks) shows only the gameplay of the levels you open, in plain blue, with blocks and orbs the creator hid **(finished in 2.1)**. Switch it before you open the level. It counts as a cheat.
+- **HUD** (Hacks) shows the frame, TPS, CPS and more in a corner. On a white level, switch on **Outline** for a black edge around the text **(new in 2.1)**. It's there for the **Chat** font; the **Big** font has a black edge already.
 - **Click sounds** has a click pack built in. **Import a .zip** adds one you downloaded, and packs made for other bots usually work **(new in 2.1)**.
 
 ---
@@ -370,7 +370,7 @@ On other pages:
 
 - Cheats include a macro playing or recording, noclip, speedhack, hitboxes while you play, Calculate, the Pathfinder and Click Indicators.
 - An attempt counts as cheated even if you only switched frame advance on and off, or only looked at Show Trajectory, hitboxes or hitborders from the pause menu **(new in 2.1)**.
-- **On Mac and Android with GD 2.2091,** safe mode works as on Windows, with two differences for now: once the bot or a cheat was on in a platformer level, your checkpoints there aren't saved until you leave the level and open it again, and your deaths aren't sent to GD's servers **(new in 2.1)**.
+- **On Mac and Android with GD 2.2091,** safe mode works as on Windows, with two differences for now **(new in 2.1)**. If the bot or a cheat was on in a platformer level, your checkpoints from that visit aren't saved; leave the level and open it again, and new ones save as usual. And your deaths are never sent to GD's servers, cheat or not.
 - **Settings > Safe mode** has **Auto safe mode** and **Green dot when clean** (a green dot in the top-left corner while no cheat is on).
 - If you turn **Auto safe mode** off, a **red dot** shows in the top-left corner while a cheat is on (or was, this attempt). The run counts then, and the dot shows it was cheated.
 - The level's end screen shows the red dot whenever a cheat was on in that attempt, whatever safe mode did **(new in 2.0)**.
