@@ -3,7 +3,7 @@
 A quick guide: install it, open it, record and replay a macro, measure your frame windows, let the Pathfinder play, render a video, and fix the usual problems.
 Stuck anywhere? Ask in [the Discord](https://discord.gg/m95NUPdbpJ).
 
-This guide is for GucciBot 2.0. Things that are new since 2.0.0-beta.5 say **(new in 2.0)**.
+This guide is for GucciBot 2.1. Newer things say which version they came in, like **(new in 2.1)**.
 
 **Contents:**
 [Install](#1-install) ·
@@ -25,13 +25,15 @@ This guide is for GucciBot 2.0. Things that are new since 2.0.0-beta.5 say **(ne
 
 ## 1. Install
 
-You need **Geometry Dash 2.2081** with **[Geode](https://geode-sdk.org/) 5.10.1 or a later 5.x**, or **Geometry Dash 2.2091** with **Geode 6.0.0 or a later Geode 6** (Windows only for now).
+You need **Geometry Dash 2.2081** with **[Geode](https://geode-sdk.org/) 5.10.1 or a later 5.x**, or **Geometry Dash 2.2091** with **Geode 6.1.0 or a later Geode 6**.
 The release has **two files**, one for each GD version **(new in 2.0)**. Take the one for your game, and keep only that one in your mods folder:
 
 - **GD 2.2081** (Geode 5): `nigelx1.guccibot2208.geode`, for Windows, Mac, iPhone, iPad and Android.
-- **GD 2.2091** (Geode 6.0.0 or later): `nigelx1.guccibot2209.geode`, a preview for Windows. It has everything except the Pathfinder, tick rates under 162 TPS, TPS changes inside a macro and High TPS precision. Those are coming in 2.1.
+- **GD 2.2091** (Geode 6.1.0 or later): `nigelx1.guccibot2209.geode`, for Windows, Mac and Android **(Mac and Android are new in 2.1)**.
 
-Not sure which you have? Open Geode's mod list: Geode itself is listed there with its version. Geode 5 means GD 2.2081, Geode 6 means GD 2.2091 ([more in the README](../README.md#which-gd-and-geode-do-i-have)). Each file is over 200 MB, because the renderer, the music and the JMF Trainer's video come with it.
+On an iPhone or iPad it's always the 2208 file: GD 2.2091 there waits for Geode itself.
+
+Not sure which you have? Open Geode's mod list: Geode itself is listed there with its version. Geode 5 means GD 2.2081, Geode 6 means GD 2.2091 (on Geode 6.0.0, update Geode first; [more in the README](../README.md#which-gd-and-geode-do-i-have)). Each file is over 200 MB, because the renderer, the music and the JMF Trainer's video come with it.
 
 ### Every platform
 
@@ -57,11 +59,12 @@ The **Open Mods Folder** button always finds it. By hand:
 
 ### How well each platform is tested
 
-- **Windows** is home and gets the most testing.
-- **Android** has run on a phone.
-- **Mac, iPhone and iPad** have had little testing. The Mac build runs on Apple silicon and on Intel Macs **(new in 2.0)**; nobody has tried it on an Intel Mac yet.
+- **Windows** is home and gets the most testing, on both GD versions.
+- **Mac and Android on GD 2.2091** are experimental: nobody has run them on a real Mac or phone yet **(new in 2.1)**.
+- **Android** on GD 2.2081 has run on a phone.
+- **Mac, iPhone and iPad** on GD 2.2081 have had little testing. The Mac build runs on Apple silicon and on Intel Macs **(new in 2.0)**; nobody has tried it on an Intel Mac yet.
 - **Rendering and Video Mode** work on Windows and Mac **(Mac is new in 2.0, and not tried on a Mac yet)**. They don't work on phones yet.
-- **The Pathfinder** runs everywhere **(new in 2.0)**, but it's at its best on Windows. Off Windows it can't see what move and rotate triggers will do next, so levels that use them fail more often. The page says so. It hasn't been tried on a Mac or a phone yet. The GD 2.2091 preview doesn't have it yet.
+- **The Pathfinder** runs everywhere **(new in 2.0)**, but it's at its best on Windows. Off Windows it can't see what move and rotate triggers will do next, so levels that use them fail more often. The page says so. It hasn't been tried on a Mac or a phone yet. On Windows it runs on both GD versions **(new in 2.1)**.
 - **Still Windows only:** tick rates under 162 TPS, High TPS precision, and the Pathfinder's **Rotate triggers (experimental)** switch.
 
 ---
@@ -139,7 +142,7 @@ A macro is a recording of your inputs, tick by tick. GucciBot plays it back exac
 4. Close the menu, restart the level and play it.
 5. When you're done, open the menu, type a name in **Name** and press **Save**. A note under the buttons says **Saved**, or why it couldn't save.
 
-- A name can't have `\ / : * ? " < > |` in it.
+- A name can't have `\ / : * ? " < > |` in it. Letters of any language work **(new in 2.1)**: the file gets its real name. The menu shows Western European, Polish, Czech, Turkish, Romanian, Greek and Cyrillic letters; others, like Japanese, still draw as ?.
 - **Practice mode works too.** Checkpoints are saved whole, so a macro recorded through respawns plays back like one recorded straight through.
 - **Fix a mistake without starting over (new in 2.0):** while the macro plays, switch **Mode** to **Record** at the spot you want to change. Recording carries on from there, and the rest of the macro is cut. **Save** then saves over that macro, as it does after any change to a macro you loaded.
 - **When the name is taken (new in 2.0):** if another macro already has the name in **Name** (say you recorded from **Off** and the last macro's name was still there), **Save** asks first: **Replace** it (it's backed up first if that's on), **Save as "name 2"** to keep both, or **Cancel**. An autosave can't ask, so it keeps both: it saves as "name 2" and says so.
@@ -161,6 +164,9 @@ A macro is a recording of your inputs, tick by tick. GucciBot plays it back exac
 - **Check macro** (in **Saved macros**) lists anything that would make playback go wrong.
 - The **...** button on a macro's row has **Load**, **Calculate**, **Rename**, **Delete** and more.
 - To edit a macro click by click: **Macro Tools > Frame Editor**. Edits stay in memory until you press **Save** on the Macro page.
+- To join two attempts at one level: **Macro Tools > Merge**, with **Keep B's frame numbers** on. Pick the frame where the second macro takes over **(new in 2.1)**.
+- **An older macro that breaks only on the first attempt:** let it play once all the way on a later attempt. GucciBot then knows how that recording started and plays it right from then on. New recordings know it from the start **(new in 2.1)**.
+- **Tick rate changes inside a macro** start on the right tick now **(new in 2.1)**. A macro you timed by hand around the old, late change plays slightly differently, so check it once.
 - A hotkey can start and stop playback: **Settings > Keybinds > Start / stop playback**.
 
 ---
@@ -185,6 +191,7 @@ The file you picked stays where it was. A dated copy is kept in `replays/importe
 After converting, the original moves to `replays/converted`, so it isn't offered again. An old `.brrr` is renamed to `.brrr.1x` instead.
 
 - If a converted macro dies early, set **Shift frames** one frame either way, and convert it again.
+- **Imported a macro with tick rate changes before 2.1** (from Silicate, yBot or TcBot, for example)? Import the original file again, or its changes play one tick early. The menu says so once when you load such a macro.
 
 ![The From other bots part of Saved macros](images/howto/convert.png)
 *Saved macros > From other bots, with Import a macro, Convert and Shift frames.*
@@ -203,6 +210,7 @@ Calculate measures, for every input in the loaded macro, how many frames you had
 
 - Calculate silences the game while it runs and gives your volumes back when it finishes.
 - **Presets**, on the same page, set how windows are counted in one press, and ask first **(new in 2.1)**. **Speed** finds the same tight windows in about half the time. Anything over 10 frames just shows as 11+ (with bands that go further, the count stops right past the last one: 13+ for bands that end at 12), and suspicious clicks get no suggestion. A window with a gap in it smaller than a frame can come out a little wider than in the normal count. **Accuracy** runs longer tests and finer sub-tick windows for final numbers, and takes several times as long. **Nigel's** is how Nigel has it, his look and bells included. **Defaults** goes back to the normal count and leaves your look alone.
+- Calculate never changes your macro **(new in 2.1)**. If the macro itself dies during a run, the card says which clicks can be wrong and what to try.
 - If a run stopped partway (you canceled, left the level, or the game closed), press **Continue from where it stopped** to count only what's left **(new in 2.0)**. Every window already counted is kept.
 - Mods that step frames themselves throw the numbers off. Calculate says so when it finds one.
 
@@ -214,7 +222,8 @@ Calculate measures, for every input in the loaded macro, how many frames you had
 
 - The windows only show while a macro plays.
 - Only windows of **10 frames or less** get a marker (that's where the color bands stop), so an easy level may show just a few.
-- Letting go gets a window of its own where it's a timing: in wave and robot, in ship and swing, and in every gamemode when it ends a dash orb **(new in 2.1)**. Other cube, ball, UFO and spider releases get one only with **All releases** on. The switches are on the **Measurement** card, under **Releases**.
+- Letting go gets a window of its own where it's a timing: in wave and robot, in ship and swing, and in every gamemode when it ends a dash orb **(new in 2.1)**. Other cube, ball, UFO and spider releases get one only with **All releases** on. The switches are on the **Measurement** card, under **Releases**. A level with dash orbs gets more windows than in 2.0.2 because of it, so its counts and L* can go up. For the old count, switch **Dash orb releases** off.
+- **Clicks that depend on the one before:** the **Joint setup sweep** tests such clicks together and shows the real range ("Can be from 5 to 11"). With **Across releases** on (off by default) it works in cube, ball, UFO and spider too, not only in platformer **(new in 2.1)**.
 - **Calculate > Overlay** changes how the markers look (**Default Look** draws them the way NaN GD's videos do; it's off until you turn it on), and **Bands** sets the colors for each window size.
 - While **Default Look** is on, the markers use NaN GD's colors and legend instead of your bands, so changing a band asks whether to turn Default Look off (once per launch) **(new in 2.0.2)**.
 
@@ -279,7 +288,7 @@ How good is it? In Claude's test runs it beat all 22 of RobTop's main levels fro
 
 ### Queue: leave it running on a list of levels (new in 2.0)
 
-Juice's idea: give it a list of levels, leave your PC on, and come back to macros. The **Queue** card is under the Pathfinder card (Windows with GD 2.2081 only for now; elsewhere the card says it isn't available yet).
+Juice's idea: give it a list of levels, leave your PC on, and come back to macros. The **Queue** card is under the Pathfinder card (Windows only for now; elsewhere the card says it isn't available yet).
 
 1. Paste level IDs into **Level IDs**: online IDs, or 1 to 22 for RobTop's levels, split by spaces, commas or lines. Press **Add to the queue**.
 2. Set **Time per level** (30 minutes by default) and leave **Count frame windows when beaten** on if you want Calculate to count each win.
@@ -307,7 +316,8 @@ Render records gameplay straight to a video file. No screen recorder needed. It 
 **The Basic preset:** **Basic: 1080p60** sets up an everyday render: 1920x1080 at 60 FPS, x264 with the bitrate at 0 (x264 picks the quality), AAC audio, no fades, in an .mp4 file.
 
 - **Save the current settings** under a name to make your own preset, and **Load** it later.
-- **Output > Folder** picks where the video goes. Blank uses the default folder.
+- **Output > Folder** picks where the video goes. Blank uses the default folder. A blank **File name** always gets a free one. A name you type replaces an older video with that name.
+- **Closing the game during a render** finishes the video first, so what was rendered so far can be played **(new in 2.1)**.
 - The **Video**, **Audio**, **Timing** and **Intro card** cards hold the rest. Every line of the intro card can be changed **(new in 2.0)**.
 - If it says **FFmpeg isn't loaded**, the start buttons are grayed out. Restart the game: it puts the files back. **Open the FFmpeg folder** shows where they belong.
 
@@ -325,6 +335,7 @@ GucciBot comes with 24 themes, and you can make your own.
 
 - A theme also sets the file ending your new macros save with (for example `.brrr` for GucciBot). Macros saved under another theme still show in **Saved macros**, tagged with that theme's name.
 - **New custom theme** makes your own: colors, corners, snow, its own music and more.
+- **Share a theme (new in 2.1):** under **Your themes**, **Copy** puts one of yours on the clipboard as text. **Paste** reads such a text, and **Import from file** a theme's file. Both open it in the editor, so you see it before you save it.
 - **Settings > Look** has **Text size** (0.80x to 2.00x; past 1.40x the menu, its windows and the boxes over the level grow with the text), **Cycle the accent color** and **Animations** (switch it off to keep the menu still).
 - **Explicit content (new in 2.0):** some themes come with songs that have explicit lyrics, plus jokes and quotes to match. All of it stays off until you turn on **Settings > Look > Explicit content**. It's suggestive lyrics and material, nothing graphic. While it's off, **BIG BRRRR** (Settings) plays only a track you added yourself: one in the BIG BRRRR folder, or a custom theme's own.
 - **BIG BRRRR** (Settings) plays the theme's song from its drop. Your own song (a track in the BIG BRRRR folder, or a custom theme's own) starts from its beginning; to start it later, set its **Start time** in the BIG BRRRR card. Switch **Start at the drop** off to play every song from its start.
@@ -336,12 +347,20 @@ GucciBot comes with 24 themes, and you can make your own.
 
 All on the **Macro** page:
 
-- **Show hitboxes** (the **Hitboxes** card) draws the collision boxes. **Show Trajectory**, in the same card, draws lines ahead of you: green if you hold, red if you let go.
+- **Show hitboxes** (the **Hitboxes** card) draws the collision boxes. **Show Trajectory**, in the same card, draws lines ahead of you: green if you hold, red if you let go. In a dual, player 2 gets lines too, from the dual portal to the solo portal **(new in 2.1)**.
+  - On Windows the lines know what Move, Rotate and Follow triggers will move **(Rotate and Follow are new in 2.1)**. On a Mac or a phone, moving objects are drawn going straight on.
+  - If the game slows down in a level with dozens of turning groups of solid blocks, switch off **Hacks > Prediction > Moving objects**.
 - **Hitborders** (new in 2.0) grows every hitbox by the size of yours, so you can think of yourself as a point. Red is where your center dies.
 - **Frame stepper:** pause and move one tick at a time. On a keyboard: **V** pauses, **C** steps one frame (change them in Settings > Keybinds).
 - **Speed:** **Tick rate** and **Game speed**. Type a value or use **-** and **+**.
 
 Hitboxes, Show Trajectory and Hitborders while you play count as cheats.
+
+On other pages:
+
+- **Layout mode** (Hacks) shows only the gameplay of the levels you open, in plain colors, with blocks and orbs the creator hid **(finished in 2.1)**. Switch it before you open the level. It counts as a cheat.
+- **HUD** (Hacks) shows the frame, TPS, CPS and more in a corner. On a white level, switch on **Outline** for a black edge around the text **(new in 2.1)**.
+- **Click sounds** has a click pack built in. **Import a .zip** adds one you downloaded, and packs made for other bots usually work **(new in 2.1)**.
 
 ---
 
@@ -350,6 +369,8 @@ Hitboxes, Show Trajectory and Hitborders while you play count as cheats.
 **Auto safe mode** is on by default. While a cheat is on, a run doesn't count: no completion, no new best, nothing sent to the servers.
 
 - Cheats include a macro playing or recording, noclip, speedhack, hitboxes while you play, Calculate, the Pathfinder and Click Indicators.
+- An attempt counts as cheated even if you only switched frame advance on and off, or only looked at Show Trajectory, hitboxes or hitborders from the pause menu **(new in 2.1)**.
+- **On Mac and Android with GD 2.2091,** safe mode works as on Windows, with two differences for now: once the bot or a cheat was on in a platformer level, your checkpoints there aren't saved until you leave the level and open it again, and your deaths aren't sent to GD's servers **(new in 2.1)**.
 - **Settings > Safe mode** has **Auto safe mode** and **Green dot when clean** (a green dot in the top-left corner while no cheat is on).
 - If you turn **Auto safe mode** off, a **red dot** shows in the top-left corner while a cheat is on (or was, this attempt). The run counts then, and the dot shows it was cheated.
 - The level's end screen shows the red dot whenever a cheat was on in that attempt, whatever safe mode did **(new in 2.0)**.

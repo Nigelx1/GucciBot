@@ -86,6 +86,6 @@ GitHub builds every release from the public code and signs a record of it. With 
 gh attestation verify nigelx1.guccibot2208.geode --repo Nigelx1/GucciBot
 ```
 
-It works for files built since 2.1. The FFmpeg files inside come from [guccibot-build-files](https://github.com/Nigelx1/guccibot-build-files), and the build stops if their checksums don't match. They aren't signed by a publisher, so Windows shows none for them.
+Use the other file's name for `nigelx1.guccibot2209.geode`. It works for files built since 2.1. The FFmpeg files inside come from [guccibot-build-files](https://github.com/Nigelx1/guccibot-build-files), and the build stops if their checksums don't match. They aren't signed by a publisher, so Windows shows none for them.
 
 What GucciBot is built on, with every license, is in [THIRD_PARTY.md](../THIRD_PARTY.md).
