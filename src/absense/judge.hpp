@@ -73,6 +73,10 @@ namespace absense::judge {
         // GucciBot (2026-11-12): called after each tick played (1 for the
         // first), with the game standing as that tick left it.
         std::function<void(int)> perTick;
+        // GucciBot (2026-12-22, gucci_path_lines): the script is player 2's (a
+        // two-player level's dual), whose button it presses. The trace stays
+        // player 1's.
+        bool player2 = false;
     };
 
     // Plays `inputs` (one per tick; the last repeats to `ticks`) on the real

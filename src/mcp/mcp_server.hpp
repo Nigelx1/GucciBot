@@ -231,6 +231,8 @@ namespace gucci::mcp {
     void registerLayoutCensusTools(Server& server);
     // gucci_key (a key the way Geode hands one on) and gucci_editor (the Frame Editor), keys_tool.cpp.
     void registerKeysTools(Server& server);
+    // gucci_path_lines: Show Trajectory's lines, read out (path_lines_tool.cpp).
+    void registerPathLinesTools(Server& server);
 
     // Who owns the run right now: "render", "analyzer", "pathfinder", or ""
     // for nobody. The driving tools refuse while it isn't "". Defined in

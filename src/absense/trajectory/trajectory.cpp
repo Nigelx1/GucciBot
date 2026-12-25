@@ -207,6 +207,7 @@ bool Trajectory::iterate(GJBaseGameLayer* pl, PlayerObject* player, int mode,
 
     if (!config.m_silent) {
         tickSegment(player, position, player->getPosition(), colors);
+        if (m_readLines) readLineTick(player);
     }
 
     // for (int i = 0; i < pl->m_objects->count(); i++) {
@@ -6031,6 +6032,7 @@ TrajectoryPlayerData Trajectory::simulate(GJBaseGameLayer* pl, bool p1,
     world::Scope displayScope(displayStep ? &displayRun : nullptr, displayWorldOn ? &displayWorld : nullptr);
 
     if (!displayObjects.active() && m_displayMovers.on) g_displayMoving.begin(pl);
+    if (m_readLines) m_readLines->push_back({mode, p1, {}});
     auto predicted = this->runPrediction(pl, player, otherPlayer, mode, colors,
                                          clickBothPlayers, config);
     displayObjects.end();
@@ -6511,6 +6513,29 @@ void Trajectory::emitHitbox(PlayerObject* copy) {
     } else {
         drawHitbox(copy);
     }
+}
+
+// GucciBot (2026-12-22): one tick of a copy of the line being read out (m_readLines).
+void Trajectory::readLineTick(PlayerObject* copy) {
+    if (m_readLines->empty()) return;
+    const bool second = copy == m_fakePlayer2;
+    const cocos2d::CCPoint& at = copy->getPosition();
+    const auto held = copy->m_holdingButtons.find(static_cast<int>(PlayerButton::Jump));
+    TraceSample s;
+    s.tick = m_simRealTick - (int)Bot::get()->updater().getFrame();
+    s.x = at.x;
+    s.y = at.y;
+    s.yVel = static_cast<float>(copy->m_yVelocity);
+    s.xVel = static_cast<float>(copy->m_platformerXVelocity);
+    s.rotation = copy->getRotation();
+    s.onGround = copy->m_isOnGround;
+    s.upsideDown = copy->m_isUpsideDown;
+    s.held = held != copy->m_holdingButtons.end() && held->second;
+    s.dead = second ? m_deadP2 : m_deadP1;
+    s.mode = (int8_t)modeOf(copy);
+    s.mini = copy->m_vehicleSize != 1.0f;
+    s.speed = copy->m_playerSpeed;
+    m_readLines->back().copy[second ? 1 : 0].push_back(s);
 }
 
 void Trajectory::SegmentRun::start(const CCPoint& from, const CCPoint& to, float eps) {

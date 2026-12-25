@@ -3730,6 +3730,7 @@ namespace gucci::mcp {
         registerLayoutTools(server);
         registerLayoutCensusTools(server);
         registerKeysTools(server);
+        registerPathLinesTools(server);
     }
 
 } // namespace gucci::mcp

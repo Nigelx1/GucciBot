@@ -206,6 +206,18 @@ class Trajectory {
     // GucciBot (2026-11-15): see PathTap. Null unless the pathfinder's
     // evaluate() has set one around its own run.
     PathTap* m_pathTap = nullptr;
+    // GucciBot (2026-12-22, gucci_path_lines): the drawn lines read out. While
+    // this points somewhere, every line update() simulates adds an entry: its
+    // click kind, the player it is drawn for, and each copy's state after
+    // every tick it was stepped (TraceSample::tick is the line's own tick, 1
+    // for the first). It only reads what the line works out. Null otherwise.
+    struct LineRead {
+        int mode = 0;
+        bool p1 = true;
+        std::vector<TraceSample> copy[2];  // the copy of player 1, of player 2
+    };
+    std::vector<LineRead>* m_readLines = nullptr;
+    const TrajectoryDrawNode* lineNode() const { return m_node; }
     // GucciBot (2026-11-16, rotate lane): the same, called right after it
     // with the run's World as the current one (world::currentRun), so it can
     // ask where the run has an object (world::debugRunPose). Empty otherwise.
@@ -811,6 +823,7 @@ class Trajectory {
                      float* colors);
     void tickSegment(PlayerObject* copy, const cocos2d::CCPoint& from, const cocos2d::CCPoint& to, float* colors);
     void emitHitbox(PlayerObject* copy);
+    void readLineTick(PlayerObject* copy);  // see m_readLines
     void drawHitboxRects(cocos2d::CCRect& rect, cocos2d::CCRect& inner, float rotation, float width);
     void addToRun(int i, const cocos2d::CCPoint& from, const cocos2d::CCPoint& to);
     void flushRun(int i);

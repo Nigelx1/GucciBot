@@ -129,14 +129,14 @@ namespace absense::judge {
         int const n = std::max(0, ticks);
         // The side that moves player 1 (see sideFor; Flip 2-Player Controls
         // hands side 1 to player 2 in a 2-player level outside platformer).
-        bool const side = gb->replay.sideFor(pl, false);
+        bool const side = gb->replay.sideFor(pl, options.player2);
         using Clock = std::chrono::steady_clock;
         auto const playStart = Clock::now();
         for (int i = 0; i < n && !inputs.empty(); i++) {
             TickInput const& in = inputs[std::min((size_t)i, inputs.size() - 1)];
             // A tick's input as AbsensePathfinder::applyInput queues it.
             pl->m_queuedButtons.clear();
-            bool down = jumpHeld(pl->m_player1);
+            bool down = jumpHeld(options.player2 ? pl->m_player2 : pl->m_player1);
             for (uint8_t k = 0; k < in.presses; k++) {
                 if (down)
                     pl->queueButton(1, false, side, 0.0);
