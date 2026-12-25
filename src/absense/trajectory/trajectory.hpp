@@ -308,6 +308,7 @@ class Trajectory {
 
     // A scripted run of the copies (one player, or both in dual mode):
     // set-up, one tick with an input, snapshots so a branch can be undone.
+    struct Copies;  // the copies in the level together (a run's, a drawn line's)
     struct Sim;
     struct SearchState;
     struct GhostState;
@@ -591,8 +592,8 @@ class Trajectory {
     // A copy crossed a dual (toDual) or solo portal: the run in progress adds
     // or drops the copy of the other player the way GJBaseGameLayer::
     // toggleDualMode 0x2168d0 does, right here inside the collision pass.
-    // Nothing happens outside a scripted run - the drawn prediction keeps the
-    // copies it began with, as every run did before.
+    // The drawn lines do the same (GucciBot, 2026-12-22). Nothing happens
+    // outside a tick of either.
     void dualPortal(GJBaseGameLayer* pl, PlayerObject* copy, EffectGameObject* portal, bool toDual);
 
     // Rings (orbs) and contact: the game activates a ring at most once per
