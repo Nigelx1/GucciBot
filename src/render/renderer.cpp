@@ -32,6 +32,9 @@
 #if defined(GEODE_IS_MACOS)
 #include <OpenGL/OpenGL.h>  // CGLGetCurrentContext
 #endif
+#if defined(GEODE_IS_WINDOWS)
+#include <tlhelp32.h>  // normalPriorityForTheWait
+#endif
 
 using namespace geode::prelude;
 
@@ -1354,6 +1357,44 @@ namespace gucci {
 #endif
     }
 
+    // GucciBot (2026-12-24): x265 runs its worker threads one step below normal
+    // priority. While other programs keep every processor busy they get next to
+    // none of it (0.5 seconds in 50, measured), which looks like an encoder that
+    // hangs, and the frames it still had were lost. So for the wait those
+    // threads go to normal, and so does a game that was set below normal itself
+    // (by hand, or by a program that does it). Nothing here goes above normal,
+    // and nothing is put back: the game is closing.
+    static void normalPriorityForTheWait() {
+#if defined(GEODE_IS_WINDOWS)
+        DWORD const now = GetPriorityClass(GetCurrentProcess());
+        bool const game = (now == IDLE_PRIORITY_CLASS || now == BELOW_NORMAL_PRIORITY_CLASS) &&
+                          SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
+        int threads = 0;
+        HANDLE const all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (all != INVALID_HANDLE_VALUE) {
+            THREADENTRY32 entry{};
+            entry.dwSize = sizeof(entry);
+            for (BOOL more = Thread32First(all, &entry); more; more = Thread32Next(all, &entry)) {
+                if (entry.th32OwnerProcessID != GetCurrentProcessId())
+                    continue;
+                HANDLE const thread = OpenThread(THREAD_QUERY_INFORMATION | THREAD_SET_INFORMATION, FALSE,
+                                                 entry.th32ThreadID);
+                if (!thread)
+                    continue;
+                int const step = GetThreadPriority(thread);
+                if ((step == THREAD_PRIORITY_BELOW_NORMAL || step == THREAD_PRIORITY_LOWEST) &&
+                    SetThreadPriority(thread, THREAD_PRIORITY_NORMAL))
+                    threads++;
+                CloseHandle(thread);
+            }
+            CloseHandle(all);
+        }
+        if (game || threads)
+            geode::log::info("[GucciBot] At normal priority until the video is finished: {}{} of its threads",
+                             game ? "the game and " : "", threads);
+#endif
+    }
+
     // GucciBot (2026-12-22): the game is closing (its window's X, Alt+F4, GD's
     // Quit, a restart). Whatever a render hadn't written yet used to be lost
     // then, and an .mp4 whole, since its index is written last: every video
@@ -1381,6 +1422,7 @@ namespace gucci {
         m_startOnNextLevel = false;
         if (m_end == End::None)
             return;  // nothing is rendering, and the last video is finished
+        normalPriorityForTheWait();
 
         using Clock = std::chrono::steady_clock;
         auto const since = [](Clock::time_point t) {
