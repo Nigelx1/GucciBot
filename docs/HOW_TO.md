@@ -78,7 +78,8 @@ The **Open Mods Folder** button always finds it. By hand:
 | **iPhone, iPad, Android** | Pause a level and press the **GucciBot** button in the bottom-right corner of the pause menu. |
 
 - The pause-menu button shows the GucciBot logo, an iced cone **(new in 2.0)**.
-- To change the key on Windows or Mac: **Settings > Keybinds > Open the menu**. Click the key, then press the new one. Right-click unbinds it.
+- To change the key on Windows or Mac: **Settings > Keybinds > Open the menu**. Click the key, then press the new one. On Windows, right-click puts **Left Alt** back. On a Mac it unbinds the key, and the pause menu's button still opens the menu.
+- The first time you start the game with GucciBot, a message says how to open the menu **(new in 2.1)**.
 - The pages are down the left side: **Macro, Hacks, Macro Tools, Calculate, JMF Trainer, Trainer, Pathfinder, Render, Click sounds, Themes, Settings, Credits**.
 
 ![The GucciBot menu open on the Macro page](images/howto/menu.png)
@@ -283,7 +284,7 @@ In a test on Stereo Madness it took about 2 minutes. Harder levels can take much
 - **Remember solutions** (off by default) lets it reuse what got past a spot last time.
 - **Rotate triggers (experimental)** (off by default, Windows only) makes its copy of the game turn rotating blocks the way the game does. On some levels that makes the search slower, so it's off **(new in 2.0)**.
 - The **AI** engine is an early AI: a small network, trained on human play, decides each click. It comes with the mod, so its **Start** works, but it's weak and beats very few levels. **Practice** (on by default) keeps it trying a level: after each death it changes the decision most likely to be the mistake and tries again from just before it. With **Practice** off it plays alone, and each time it gets further it trains its network on that run (self-training: slow, one level at a time). When it beats the level, the run is saved in **Saved macros** as **"AI - Level name"**, and when a run stops without beating it, its furthest attempt is saved as **"AI - Level name furthest"** (a number is added if that name is taken). To get a level done, use **Search**.
-- **AI base** (with **Engine** on **AI**) picks which AI a run starts from **(new in 2.1)**: the built-in one (the default), this level's self-trained one, your own, or one you imported. A level's self-trained AI is only replaced by a run that got further, or that started from it. **Export** saves a trained AI as a file you can send, and **Import** adds one somebody sent you. A broken file, or one made for another version, is refused with the reason.
+- **AI base** (with **Engine** on **AI**) picks which AI a run starts from **(new in 2.1)**: the built-in one (the default), this level's self-trained one, your own, or one you imported. A level's self-trained AI is only replaced by a run that got further, or that started from it. **Export** saves a trained AI as a file you can send, and **Import** adds one somebody sent you. A broken file, or one made for another version, is refused with the reason. **Delete** removes the picked one from the list, for good.
 
 How good is it? In Claude's test runs it beat all 22 of RobTop's main levels from scratch, Geometrical Dominator included (Deadlocked on an online copy of it, because RobTop's own needs 30 secret coins the test saves don't have), plus The Nightmare, Bloodbath, Slaughterhouse, GRIEF, Forest Temple and Stalemate. It can't beat everything yet: LIMBO, ORBIT and Heliopolis are still out of reach. A Pathfinder run counts as a cheat.
 
