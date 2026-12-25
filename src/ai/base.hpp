@@ -43,6 +43,11 @@ namespace gucci::ai::base {
     Result importFile(std::filesystem::path const& file);
     // Copies the picked one out, as a file to send.
     Result exportPicked();
+    // Deletes the one kept in this file, for good (Nigel, 2026-12-25: "how do u
+    // delete an ai base").
+    Result remove(std::filesystem::path const& file);
+    // One for the middle of a sentence: its name, or "this level's self-trained AI".
+    std::string called(Entry const& e);
 
     std::filesystem::path importedDir();
     std::filesystem::path exportedDir();

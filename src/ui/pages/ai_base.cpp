@@ -115,8 +115,8 @@ namespace gucci::ui::pages {
         else if (gucci::ai::pilot::ready())
             kit::Hint(now.detail.c_str());
 
-        kit::RowBegin("Share", now.file.empty() ? "Import adds an AI someone sent you. Export is for one of your own"
-                                                : "Import adds an AI someone sent you. Export saves the picked one as a file");
+        kit::RowBegin("Files", now.file.empty() ? "Import adds an AI someone sent you. Export and Delete are for the others in the list"
+                                                : "Import adds an AI someone sent you. Export saves the picked one as a file to send");
         ImGui::BeginDisabled(running || g_picking);
         if (kit::Button(g_picking ? "Choosing..." : "Import")) {
             g_note.clear();
@@ -133,8 +133,23 @@ namespace gucci::ui::pages {
             if (r.ok)
                 (void)gfile::openFolder(base::exportedDir());
         }
+        ImGui::SameLine();
+        static std::filesystem::path s_delete;  // the one asked about
+        static std::string s_deleteName;
+        bool const ask = kit::Button("Delete");
+        if (ask) {
+            s_delete = now.file;
+            s_deleteName = base::called(now);
+        }
         ImGui::EndDisabled();
         kit::RowEnd();
+        constexpr const char* kDeleteId = "##delete-ai";
+        if (ask)
+            kit::OpenConfirm(kDeleteId);
+        if (kit::Confirm(kDeleteId, "Delete this AI?",
+                         fmt::format("This deletes {} for good. Export it first if you want to keep a copy.", s_deleteName).c_str(),
+                         "Delete", Tone::Bad) == 1)
+            show(base::remove(s_delete));
         if (!g_note.empty())
             kit::Note(g_note.c_str(), g_tone);
     }

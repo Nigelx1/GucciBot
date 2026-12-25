@@ -255,6 +255,34 @@ namespace gucci::ai::base {
                 to};
     }
 
+    std::string called(Entry const& e) {
+        if (e.id == kLevel) return "this level's self-trained AI";
+        if (e.id == kOwn) return "your self-trained AI";
+        return e.file.empty() ? std::string("the built-in AI") : e.name;
+    }
+
+    Result remove(fs::path const& file) {
+        changed();
+        for (auto const& each : entries()) {
+            if (each.file.empty() || each.file != file) continue;
+            Entry const e = each;  // the list is made again below
+            std::error_code ec;
+            if (!fs::remove(e.file, ec) || ec)
+                return {false, fmt::format("Couldn't delete {}: is something else using its file?", called(e)), {}};
+            if (e.id == kLevel) {
+                auto beside = e.file;  // what self-training wrote about it
+                beside.replace_extension(".json");
+                fs::remove(beside, ec);
+            }
+            bool const was = pickedId() == e.id;
+            if (was) pick("");
+            changed();
+            log::info("[AI] Deleted {}", gucci::pathToString(e.file));
+            return {true, fmt::format("Deleted {}.{}", called(e), was ? " The built-in one is picked now." : ""), {}};
+        }
+        return {false, "That AI isn't there anymore.", {}};
+    }
+
     Result exportPicked() {
         auto const e = picked();
         if (e.file.empty()) return {false, "The built-in AI comes with GucciBot, so there's nothing to send.", {}};
