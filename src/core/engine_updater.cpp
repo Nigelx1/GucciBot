@@ -2,6 +2,7 @@
 #include "core/geode_compat.hpp" // gucci::stdPath
 #include "core/GucciBot.hpp"
 #include "hacks/autoclicker.hpp"
+#include "hacks/safemode.hpp"
 #include "analysis/trajectory.hpp"
 #include "analysis/pathfinder.hpp"
 #include "analysis/ac/framewindow.hpp"
@@ -525,6 +526,11 @@ void GucciUpdater::runUpdates(std::function<void(float)> update, float realDt, b
     }
 
     if (!pl || (isPlayLayer && ((PlayLayer*)pl)->m_isPaused)) {
+        // Safe mode marks an attempt on its ticks, and there are none here or
+        // while frame advance holds (below). GucciBot (2026-12-24): so it
+        // looks once per drawn frame there too.
+        if (pl)
+            gucci::safemode::markWithoutATick(true);
         m_tpsOverflow = 0.0;
         update(realDt);
         return;
@@ -548,10 +554,12 @@ void GucciUpdater::runUpdates(std::function<void(float)> update, float realDt, b
         pl != SLRenderer::get()->m_quittingLayer) {
         m_tpsOverflow = 0.0;
         m_respawnTimer = 0;
-        if (consumeStep())
+        if (consumeStep()) {
             m_shouldRender = true;
-        else
+        } else {
+            gucci::safemode::markWithoutATick(false);
             return;
+        }
     }
 
     bool calcSsb = isPlayLayer && !((PlayLayer*)pl)->m_isPaused &&

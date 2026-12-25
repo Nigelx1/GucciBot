@@ -78,6 +78,7 @@ namespace gucci::safereport {
     };
 
     struct Level {
+        bool watched = true;   // GD's records of one are read (not before its button was pressed, on a Mac or phone)
         bool seen = false;     // one was opened in this launch
         bool open = false;     // and it still is
         int id = 0;
@@ -200,8 +201,9 @@ namespace gucci::safereport {
 
         Section level{"This level", {}};
         if (!l.seen) {
-            level.lines.push_back({"Nothing to show yet. Play a level, then look here again: this shows whether GD's "
-                                   "records of it moved."});
+            level.lines.push_back({std::string("Nothing to show yet. ") +
+                                   (l.watched ? "Play" : "Press \"Check this level's records\" first, then play") +
+                                   " a level, then look here again: this shows whether GD's records of it moved."});
         } else {
             level.lines.push_back({"Level " + std::to_string(l.id) + " (" + l.kind + "), " +
                                    (l.open ? "open" : "closed: as you left it")});

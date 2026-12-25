@@ -133,7 +133,11 @@ int main() {
         check("a level that was left says so", has(r, "Level 1 (main level), closed", Mark::Plain));
         f.level = {};
         r = write(f);
-        check("no level yet: what to do", has(r, "Nothing to show yet", Mark::Plain));
+        check("no level yet: what to do", has(r, "Nothing to show yet. Play a level", Mark::Plain));
+        f.level.watched = false;
+        r = write(f);
+        check("... on a Mac or phone the button comes first",
+              has(r, "Nothing to show yet. Press \"Check this level's records\" first, then play a level", Mark::Plain));
         f.off = true;
         r = write(f);
         check("GucciBot switched off", r.verdict == "Off" && r.mark == Mark::Wait);
