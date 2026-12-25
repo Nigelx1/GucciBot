@@ -597,6 +597,7 @@ bool AbsensePathfinder::start() {
     m_wouldDie = false;
     m_expectReset = false;
     m_completed = false;
+    m_endAnimTick = UINT64_MAX;
     m_deathKept = UINT64_MAX;
     m_liveGuardLines = 0;
     m_lockedDeathLines = 0;
@@ -1154,7 +1155,32 @@ void AbsensePathfinder::tick() {
     auto* pl = PlayLayer::get();
     if (pl->m_isPaused || absense::modal::isOpen()) {
         m_stuckClock = std::chrono::steady_clock::now();  // waiting for the player is no time on the spot
+        m_endAnimSince = m_stuckClock;
         return;  // wait for the player
+    }
+
+    // GucciBot (2026-12-25): once GD's end animation has the player, the level
+    // is beaten: it's locked and can't die. If another mod keeps the animation
+    // from ending, levelComplete never comes, and the search stood in front of
+    // the wall for good ("pathfinder stuck before the end wall", DenisGMD). The
+    // animation takes about two seconds; after five the run ends as the finished
+    // one it is. Counted from the tick it began on: the search keeps going back
+    // a few ticks there, and right after that GD's flags can be down.
+    if (m_endAnimTick != UINT64_MAX && currentTick() < m_endAnimTick)
+        m_endAnimTick = UINT64_MAX;  // back to before it
+    if (m_endAnimTick == UINT64_MAX) {
+        if (pl->m_levelEndAnimationStarted && pl->m_player1 && pl->m_player1->m_isLocked) {
+            m_endAnimTick = currentTick();
+            m_endAnimSince = std::chrono::steady_clock::now();
+        }
+    } else if (std::chrono::steady_clock::now() - m_endAnimSince > std::chrono::seconds(5)) {
+        log("tick %llu: GD's end animation began at tick %llu and hasn't ended after 5 seconds (another mod?): the "
+            "level counts as beaten",
+            (unsigned long long)currentTick(), (unsigned long long)m_endAnimTick);
+        m_completed = true;
+        noteProgress();
+        stop("level complete");
+        return;
     }
 
     // The stuck rule, whatever the route setting: the best tick not moving on

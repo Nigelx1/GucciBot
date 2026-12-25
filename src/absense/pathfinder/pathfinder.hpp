@@ -978,6 +978,10 @@ public:
     uint64_t m_planKnownDeath = UINT64_MAX;
     bool m_expectReset = false;
     bool m_completed = false;
+    // The tick GD's end animation took the player on (UINT64_MAX: it hasn't on
+    // the path kept now) and since when, see tick().
+    uint64_t m_endAnimTick = UINT64_MAX;
+    std::chrono::steady_clock::time_point m_endAnimSince{};
     // GucciBot (2026-11-17, pffix lane): the earliest tick (as afterTick
     // labels it: the counter once the tick has run) at which the real game
     // would have killed the player on the path kept now, the death kept from
