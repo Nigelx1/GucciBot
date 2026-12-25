@@ -41,13 +41,10 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - { name: Windows, os: windows-latest, target: Win64, sdk: 6.0.0 }
+          - { name: iOS, os: macos-26-intel, target: iOS, sdk: 6.1.0 }
           # Not macos-latest: on 2026-12-22 GitHub had no machine for 37 of 61
           # of those jobs, and one at once for each of 17 on this label. The
           # file has both halves, Intel and Apple silicon, on either machine.
-          - { name: macOS, os: macos-26-intel, target: MacOS, sdk: 6.1.0 }
-          - { name: Android64, os: ubuntu-latest, target: Android64, sdk: 6.1.0 }
-          - { name: Android32, os: ubuntu-latest, target: Android32, sdk: 6.1.0 }
 
     name: ${{ matrix.config.name }} (GD 2.2091, Geode 6)
     runs-on: ${{ matrix.config.os }}
@@ -153,7 +150,7 @@ jobs:
           cli: v4.0.1
           target: ${{ matrix.config.target }}
           combine: true
-          configure-args: -DGB_PACKAGE_PLATFORMS=win,mac,android -DGB_PACKAGE_GEODE=6.1.0
+          configure-args: -DGB_PACKAGE_PLATFORMS=win,mac,android,ios -DGB_PACKAGE_GEODE=6.1.0
 
       # Only on a failed build. The Windows jobs sometimes stop in the
       # bindings' codegen configure at "Could NOT find Boost": PEGTL's

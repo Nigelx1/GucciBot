@@ -51,9 +51,6 @@ if(GB_GEODE_MAJOR GREATER_EQUAL 6)
     message(STATUS "GucciBot: Geode ${GB_GEODE_SDK_VERSION} build (GD 2.2091)")
     # Windows, macOS and Android. Not iOS yet: its 2.2091 bindings still miss
     # some of the functions GucciBot hooks (docs/PORT_2209_ASSESSMENT.md).
-    if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
-        message(FATAL_ERROR "GucciBot has no Geode 6 (GD 2.2091) build for iOS yet")
-    endif()
     if(WIN32)
         # The bindings commit Geode 6.0.0-beta.1 came out with: the last on main
         # before its release (2026-11-20 23:03 UTC). It was alpha.2's 7a670e9
@@ -75,6 +72,9 @@ if(GB_GEODE_MAJOR GREATER_EQUAL 6)
         # member's old name as a property instead of a union, so it needs no
         # patch. Windows moves here with the next move of all the pins.
         set(GB_BINDINGS_COMMIT 6a18740ca02332f6a2424fb14b8db39060717cb0)
+        if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
+            set(GB_BINDINGS_COMMIT 3cb8b7f7e1a699f6862bf1b2a4f7c0dfd66188aa)  # main of 2026-12-25
+        endif()
         set(GB_BINDINGS_PATCH "")
         # Geode 6's fmt can be a C++ module as well. Newer CMakes (4.5.1 on
         # GitHub's Ubuntu 26.04 image) then scan for modules and look for the
@@ -255,6 +255,8 @@ if(GB_GEODE6)
         set(GB_PLATFORM win)
     elseif(ANDROID)
         set(GB_PLATFORM android)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
+        set(GB_PLATFORM ios)
     else()
         set(GB_PLATFORM mac)
     endif()
@@ -279,6 +281,8 @@ if(GB_GEODE6)
             list(APPEND GB_PLATFORM_NAMES "macOS")
         elseif(GB_KEY STREQUAL "android")
             list(APPEND GB_PLATFORM_NAMES "Android")
+        elseif(GB_KEY STREQUAL "ios")
+            list(APPEND GB_PLATFORM_NAMES "iOS")
         else()
             message(FATAL_ERROR "no GD 2.2091 build for \"${GB_KEY}\" (GB_PACKAGE_PLATFORMS)")
         endif()
@@ -354,4 +358,10 @@ if(GB_GEODE6)
     endif()
 else()
     setup_geode_mod(${PROJECT_NAME})
+endif()
+
+# TRIAL (branch ci-ios2209 only)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
+    target_compile_options(${PROJECT_NAME} PRIVATE -ferror-limit=0)
+    set_target_properties(${PROJECT_NAME} PROPERTIES CXX_COMPILER_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/ci_keepgoing.sh")
 endif()
