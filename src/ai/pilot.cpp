@@ -3,6 +3,7 @@
 
 #include "absense/glue.hpp"
 #include "absense/judge.hpp"
+#include "ai/base.hpp"
 #include "ai/net.hpp"
 #include "ai/observe.hpp"
 #include "ai/record.hpp"
@@ -80,8 +81,11 @@ namespace gucci::ai::pilot {
             return m;
         }
 
-        // The user's own first (weightsDir()), else the copy that ships with the
-        // mod. GucciBot (2026-11-19): the pilot ships from 2.0 on, so the AI
+        // A given folder's first (weightsDirGiven: the trainer's games), then the
+        // AI base (ai/base.hpp), then the copy that ships with the mod. Only the
+        // pilot ships, and a critic or reader left over from another pilot's
+        // training is no use to it, so those load with the user's own pilot only.
+        // GucciBot (2026-11-19): the pilot ships from 2.0 on, so the AI
         // engine's Start works without training anything (Nigel: "whats the
         // point of even having the interface if its greyed out"). Its source is
         // resources/ai/pilot.gbnn; Geode puts every resource file straight in
@@ -91,7 +95,16 @@ namespace gucci::ai::pilot {
             std::error_code ec;
             builtIn = false;
             std::string const file = std::string(name) + ".gbnn";
-            if (auto const own = weightsDir() / file; fs::is_regular_file(own, ec)) return own;
+            if (weightsDirGiven()) {
+                if (auto const own = weightsDir() / file; fs::is_regular_file(own, ec)) return own;
+            } else {
+                auto const picked = base::picked();
+                if (std::strcmp(name, "pilot") == 0) {
+                    if (!picked.file.empty()) return picked.file;
+                } else if (picked.id == "own") {
+                    if (auto const own = weightsDir() / file; fs::is_regular_file(own, ec)) return own;
+                }
+            }
             fs::path const res = gucci::stdPath(Mod::get()->getResourcesDir());
             for (fs::path const& dir : {res / "ai", res}) {
                 auto const p = dir / file;
@@ -879,6 +892,7 @@ namespace gucci::ai::pilot {
                 }
                 L.file = utf8(p);
                 L.error.clear();
+                base::changed();  // it can be picked as the AI base from now on
             }
 
             matjson::Value learnJson() const {
@@ -1779,9 +1793,48 @@ namespace gucci::ai::pilot {
         return weightsDir() / "levels" / (std::to_string(levelId) + ".gbnn");
     }
 
+    bool weightsDirGiven() {
+        static bool const s_env = [] {
+            char const* v = std::getenv("GUCCIBOT_AI_WEIGHTS");
+            return v && *v;
+        }();
+        return s_env || !g_weightsDir.empty();
+    }
+
+    namespace {
+        // The AI base's file as it was when the pilot was loaded: another pick,
+        // another level (a level can have its own) or a newer file loads again.
+        fs::path g_baseFile;
+        fs::file_time_type g_baseTime{};
+
+        fs::file_time_type written(fs::path const& p) {
+            std::error_code ec;
+            auto const t = p.empty() ? fs::file_time_type{} : fs::last_write_time(p, ec);
+            return ec ? fs::file_time_type{} : t;
+        }
+
+        // Not in the middle of a job: it plays with these networks.
+        bool baseMoved() {
+            if (weightsDirGiven() || job::busy()) return false;
+            auto const file = base::picked().file;
+            return file != g_baseFile || written(file) != g_baseTime;
+        }
+    }  // namespace
+
+    std::string pilotProblem(net::Net const& n) {
+        if (n.kind() != net::Kind::Mlp) return "it isn't a dense network (mlp)";
+        if (n.inputs() != (uint32_t)obs::kObsDim)
+            return fmt::format("it takes {} inputs, and the pilot sees {}", n.inputs(), obs::kObsDim);
+        if (n.outputs() > 4) return "it has more outputs than a pilot has";
+        if (n.outputs() > 1 && n.output("hold_logit") < 0) return "it has no hold_logit output";
+        return {};
+    }
+
     matjson::Value reload() {
         auto& M = models();
         M.tried = true;
+        g_baseFile = weightsDirGiven() ? fs::path() : base::picked().file;
+        g_baseTime = written(g_baseFile);
         auto const obsHash = obs::layoutHash();
         loadOne(M.pilot, obsHash);
         loadOne(M.critic, obsHash);
@@ -1791,11 +1844,7 @@ namespace gucci::ai::pilot {
             auto& n = M.pilot.net;
             M.hold = n.output("hold_logit");
             if (M.hold < 0 && n.outputs() == 1) M.hold = 0;
-            if (n.kind() != net::Kind::Mlp) refuse(M.pilot, "pilot.gbnn is not a dense network (mlp)");
-            else if (n.inputs() != (uint32_t)obs::kObsDim)
-                refuse(M.pilot, fmt::format("pilot.gbnn takes {} inputs; the pilot sees {}", n.inputs(), obs::kObsDim));
-            else if (M.hold < 0) refuse(M.pilot, "pilot.gbnn has no hold_logit output");
-            else if (n.outputs() > 4) refuse(M.pilot, "pilot.gbnn has more outputs than a pilot has");
+            if (auto const why = pilotProblem(n); !why.empty()) refuse(M.pilot, why);
         }
         if (M.critic.net.loaded()) {
             auto& n = M.critic.net;
@@ -1842,20 +1891,18 @@ namespace gucci::ai::pilot {
     }
 
     bool ready() {
-        if (!models().tried) reload();
+        if (!models().tried || baseMoved()) reload();
         return models().pilot.net.loaded();
     }
 
     std::string weightsLine() {
+        (void)ready();
         auto& M = models();
-        if (!M.tried) reload();
         if (!M.pilot.net.loaded()) {
-            if (M.pilot.path.empty())
-                return fmt::format("No trained AI: there is no pilot.gbnn in {}, and the built-in one is missing from "
-                                   "the mod's files. The trainer (tools/ai) puts one there; then press Reload.",
-                                   utf8(weightsDir()));
+            if (M.pilot.path.empty()) return "The built-in AI is missing from the mod's files. Install GucciBot again.";
             if (M.pilot.builtIn) return fmt::format("The built-in AI can't be used: {}", M.pilot.error);
-            return fmt::format("The pilot in {} can't be used: {}", M.pilot.path, M.pilot.error);
+            if (weightsDirGiven()) return fmt::format("The pilot in {} can't be used: {}", M.pilot.path, M.pilot.error);
+            return fmt::format("{} can't be used: {}. Pick another AI base.", base::picked().name, M.pilot.error);
         }
         // GucciBot (2026-11-19): names the network in use. The built-in one is
         // the AI loop's network of 2026-11-15: imitation of human macros
@@ -1863,6 +1910,10 @@ namespace gucci::ai::pilot {
         // more on Stereo Madness practice (11-15).
         std::string s = M.pilot.builtIn ? std::string("Built-in AI (trained on human play, then on its own runs, Nov 2026).")
                                         : fmt::format("Your own AI: pilot loaded ({}).", M.pilot.path);
+        if (!M.pilot.builtIn && !weightsDirGiven()) {
+            auto const e = base::picked();
+            s = fmt::format("AI base: {}. {}", e.name, e.detail);
+        }
         if (M.critic.net.loaded()) s += " Critic loaded.";
         else s += " No critic: mistakes are picked from the pilot's own doubts.";
         return s;
@@ -1872,6 +1923,7 @@ namespace gucci::ai::pilot {
         // GucciBot (2026-11-15): off Windows too, without the trigger model (the
         // World stays off there, as Windows' own runs fall back to when it
         // switches off). The Pathfinder page says what that costs.
+        base::changed();  // a fresh look: a file may have come or gone
         if (!ready()) {
             why = weightsLine();
             return nullptr;

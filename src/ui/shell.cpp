@@ -42,6 +42,7 @@
 #include "analysis/ac/shim.hpp"
 #include "analysis/pathfinder.hpp"
 #include "audio/bigbrrr.hpp"
+#include "audio/gameaudiomute.hpp"
 #include "audio/juice_song.hpp"
 #include "core/GucciBot.hpp"
 #include "core/bot_switch.hpp"
@@ -2574,7 +2575,6 @@ namespace gucci::ui {
         // start it; the menu's Start always ran Absense.
         void classicPathfinder() {
             auto* pf = Pathfinder::get();
-            kit::RowBegin("", nullptr);
             if (!pf->active) {
                 ImGui::BeginDisabled(!PlayLayer::get() || legit::on());  // a pathfinder run is a cheat
                 if (kit::Button("Start", Tone::Accent, -1.f))
@@ -2583,7 +2583,6 @@ namespace gucci::ui {
             } else if (kit::Button("Stop", Tone::Bad, -1.f)) {
                 pf->cancel();
             }
-            kit::RowEnd();
             if (pf->active || pf->runs > 0) {
                 kit::Progress(pf->bestPct / 100.f, fmt::format("best {:.1f}%", pf->bestPct).c_str());
                 kit::Hint(fmt::format("{}  |  {} runs", pf->stage, pf->runs).c_str());
@@ -2647,36 +2646,11 @@ namespace gucci::ui {
                 }
             }
             bool const ready = pilot::ready();
-            kit::Hint("An early AI: a small network, trained on human play, decides each click. It's weak and beats "
-                      "very few levels. Practice (below, on by default) keeps it trying a level. To get a level done, "
-                      "use Search: it's much stronger.");
-            kit::Note(pilot::weightsLine().c_str(), ready ? Tone::Muted : Tone::Warn);
             int attempts = std::clamp(geode::Mod::get()->getSavedValue<int>("pf_ai_max_attempts", 50000), 1, 1000000);
             int seconds = std::clamp(geode::Mod::get()->getSavedValue<int>("pf_ai_max_seconds", 300), 10, 3600);
-            if (kit::SliderRow("Attempts", "It stops after this many tries", &attempts, 100, 500000))
-                geode::Mod::get()->setSavedValue("pf_ai_max_attempts", attempts);
-            if (kit::SliderRow("Time limit", "It stops after this long", &seconds, 10, 3600, "%d s"))
-                geode::Mod::get()->setSavedValue("pf_ai_max_seconds", seconds);
-            // 2026-11-19: was "Old practice rules", "For comparison only",
-            // named for what it does now that it's the way the built-in AI
-            // finishes a level. Build -h (Nigel's call): on by default, under a
-            // new saved key (pilot::practiceOn), since the old one
-            // (pf_ai_old_practice) holds the off Geode wrote into the save.
             bool practice = pilot::practiceOn();
-            if (kit::SwitchRow("Practice", "On by default. After each death, hand-written rules change the decision "
-                               "most likely to be the mistake and try again from just before it, keeping what gets "
-                               "further. Off: the AI plays alone, and self-training runs",
-                               &practice))
-                pilot::setPracticeOn(practice);
-            kit::Hint(practice ? "Now: the AI plays, and after each death Practice changes one of its decisions and "
-                                 "tries again from just before it."
-                               : "Now: the AI plays alone. Attempt 1 is its best guess; each later attempt starts "
-                                 "over and lets it try its own less likely choices.");
-            kit::Hint(practice ? "Self-training runs only with Practice off, when the AI plays alone."
-                               : "Self-training: each time it gets further, it trains its network on that run, and keeps "
-                                 "it for this level when its best guess then gets further too (slow; it learns one "
-                                 "level at a time).");
-            kit::RowBegin("", nullptr);
+            // Start comes first, in the same place for every engine, and the
+            // settings after it (Nigel, 2026-12-25: it was "in a random spot").
             if (!running) {
                 ImGui::BeginDisabled(!PlayLayer::get() || !ready || legit::on());  // a pathfinder run is a cheat
                 if (kit::Button("Start", Tone::Accent, -1.f)) {
@@ -2684,6 +2658,7 @@ namespace gucci::ui {
                     o.maxAttempts = attempts;
                     o.maxSeconds = seconds;
                     o.practice = practice;
+                    o.levelNet = false;  // picked under AI base instead
                     std::string why;
                     auto job = pilot::makePlay(o, why);
                     if (job) {
@@ -2697,7 +2672,7 @@ namespace gucci::ui {
             } else if (kit::Button("Stop", Tone::Bad, -1.f)) {
                 gucci::ai::job::cancel(live.job);
             }
-            kit::RowEnd();
+            if (!ready) kit::Note(pilot::weightsLine().c_str(), Tone::Warn);
             if (!g_aiError.empty()) kit::Note(g_aiError.c_str(), Tone::Warn);
             if (live.job && (running || live.attempts > 0)) {
                 kit::Progress(live.bestPercent / 100.f, fmt::format("best {:.1f}%", live.bestPercent).c_str());
@@ -2717,13 +2692,39 @@ namespace gucci::ui {
                 ImGui::EndDisabled();
                 kit::RowEnd();
             }
-            for (auto const& line : live.lines)
-                kit::Hint(line.c_str());
-            kit::RowBegin("Networks", "Load the trained networks again (after the trainer writes new ones)");
-            ImGui::BeginDisabled(running);
-            if (kit::Button("Reload", Tone::Muted, -1.f)) pilot::reload();
-            ImGui::EndDisabled();
-            kit::RowEnd();
+            kit::Hint("An early AI: a small network, trained on human play, decides each click. It's weak and beats "
+                      "very few levels. Practice (below, on by default) keeps it trying a level. To get a level done, "
+                      "use Search: it's much stronger.");
+
+            kit::Section("Settings");
+            pages::aiBaseRows(running);
+            if (kit::SliderRow("Attempts", "It stops after this many tries", &attempts, 100, 500000))
+                geode::Mod::get()->setSavedValue("pf_ai_max_attempts", attempts);
+            if (kit::SliderRow("Time limit", "It stops after this long", &seconds, 10, 3600, "%d s"))
+                geode::Mod::get()->setSavedValue("pf_ai_max_seconds", seconds);
+            // 2026-11-19: was "Old practice rules", "For comparison only",
+            // named for what it does now that it's the way the built-in AI
+            // finishes a level. Build -h (Nigel's call): on by default, under a
+            // new saved key (pilot::practiceOn), since the old one
+            // (pf_ai_old_practice) holds the off Geode wrote into the save.
+            if (kit::SwitchRow("Practice", "On by default. After each death, hand-written rules change the decision "
+                               "most likely to be the mistake and try again from just before it, keeping what gets "
+                               "further. Off: the AI plays alone, and self-training runs",
+                               &practice))
+                pilot::setPracticeOn(practice);
+            kit::Hint(practice ? "Now: the AI plays, and after each death Practice changes one of its decisions and "
+                                 "tries again from just before it."
+                               : "Now: the AI plays alone. Attempt 1 is its best guess; each later attempt starts "
+                                 "over and lets it try its own less likely choices.");
+            kit::Hint(practice ? "Self-training runs only with Practice off, when the AI plays alone."
+                               : "Self-training: each time it gets further, it trains its network on that run, and keeps "
+                                 "it for this level when its best guess then gets further too (slow; it learns one "
+                                 "level at a time). Pick it as the AI base to start from it next time.");
+            if (!live.lines.empty()) {
+                kit::Section("What it did");
+                for (auto const& line : live.lines)
+                    kit::Hint(line.c_str());
+            }
         }
 
         std::string g_speedTest;  // the last speed test's result (step R0 of AI_PATHFINDER_PLAN.md)
@@ -2789,6 +2790,23 @@ namespace gucci::ui {
                 return;
             }
             bool fromStart = absense::startFromBeginning();
+            auto const s = absense::status();
+            if (!s.running && !absense::startPending()) {
+                ImGui::BeginDisabled(!PlayLayer::get() || legit::on());  // a pathfinder run is a cheat
+                if (kit::Button("Start", Tone::Accent, -1.f))
+                    absense::requestStart(fromStart);
+                ImGui::EndDisabled();
+            } else if (kit::Button("Stop", Tone::Bad, -1.f)) {
+                absense::stopPathfinder();
+            }
+            if (s.running || s.bestProgress > 0.f) {
+                kit::Progress(s.bestProgress, fmt::format("best {:.1f}%", s.bestProgress * 100.f).c_str());
+                kit::Hint(fmt::format("{}  |  {} decisions, {} times back, {:.0f} s", s.phase, s.decisions, s.backtracks, s.seconds).c_str());
+            }
+            if (!s.message.empty())
+                kit::Note(s.message.c_str(), Tone::Muted);
+
+            kit::Section("Settings");
             if (kit::SwitchRow("Start from the beginning", nullptr, &fromStart))
                 absense::setStartFromBeginning(fromStart);
             // Off / Route ideas (step R4) / Route drives (docs/ROUTE_ENGINE_PLAN.md
@@ -2844,23 +2862,7 @@ namespace gucci::ui {
                                &rotate))
                 absense::setRotateTriggers(rotate);
             ImGui::EndDisabled();
-            auto const s = absense::status();
-            kit::RowBegin("", nullptr);
-            if (!s.running && !absense::startPending()) {
-                ImGui::BeginDisabled(!PlayLayer::get() || legit::on());  // a pathfinder run is a cheat
-                if (kit::Button("Start", Tone::Accent, -1.f))
-                    absense::requestStart(fromStart);
-                ImGui::EndDisabled();
-            } else if (kit::Button("Stop", Tone::Bad, -1.f)) {
-                absense::stopPathfinder();
-            }
-            kit::RowEnd();
-            if (s.running || s.bestProgress > 0.f) {
-                kit::Progress(s.bestProgress, fmt::format("best {:.1f}%", s.bestProgress * 100.f).c_str());
-                kit::Hint(fmt::format("{}  |  {} decisions, {} times back, {:.0f} s", s.phase, s.decisions, s.backtracks, s.seconds).c_str());
-            }
-            if (!s.message.empty())
-                kit::Note(s.message.c_str(), Tone::Muted);
+            kit::Section("Tools");
             // How fast the simulation runs from here: the first numbers the AI
             // pathfinder plan needs (step R0). Run outside the menu's drawing.
             kit::RowBegin("Speed test", "How fast the simulator runs from here (also written to the game's log)");
@@ -5376,6 +5378,22 @@ namespace gucci::ui {
             }
         };
 
+        // GucciBot (2026-12-25, Nigel's ask): the game's sound is off while a
+        // pathfinder runs, the search or the AI. Its restarts and changing speed
+        // chopped the song into noise.
+        void quietWhilePathfinding() {
+            static bool s_quiet = false;
+            bool const quiet = absense::isRunning() || absense::startPending() || Pathfinder::get()->active ||
+                               gucci::ai::job::busy();
+            if (quiet == s_quiet)
+                return;
+            s_quiet = quiet;
+            if (quiet)
+                GameAudioMute::acquire();
+            else
+                GameAudioMute::release();
+        }
+
         void frame() {
             // No Assistant Access tool runs inside the menu's frame: Calculate's
             // tick below steps and resets the level (mcp::Server::Hold).
@@ -5407,6 +5425,7 @@ namespace gucci::ui {
             // Before any window is drawn, so a scroll lands this frame.
             touch::frame();
 #endif
+            quietWhilePathfinding();
             if (botswitch::takenOut()) {
                 g_brrrHeld = false;  // brrrFollowsTheme: switched off, nothing held
                 look().refresh();

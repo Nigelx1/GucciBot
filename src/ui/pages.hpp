@@ -100,6 +100,7 @@ namespace gucci::ui::pages {
     void indicators();      // pages/indicators.cpp: Survival Indicator, click cue + calibration, accuracy/streak (both trainer pages)
 
     // Cards drawn inside other pages
+    void aiBaseRows(bool running);  // pages/ai_base.cpp: which AI a run starts from, Import and Export
     void pathfinderQueueCard();   // pages/queue_cards.cpp: the Pathfinder queue (Pathfinder page)
     void frameWindowQueueCard();  // pages/queue_cards.cpp: the frame-window queue (Calculate page)
     void hitboxCard();       // pages/hitboxes_card.cpp (Macro page)

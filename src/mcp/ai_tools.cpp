@@ -4,6 +4,7 @@
 
 #include "mcp_server.hpp"
 
+#include "ai/base.hpp"
 #include "ai/job.hpp"
 #include "ai/observe.hpp"
 #include "ai/pilot.hpp"
@@ -11,6 +12,7 @@
 #include "ai/rollout.hpp"
 #include "ai/smoke.hpp"
 #include "ai/tape.hpp"
+#include "core/geode_compat.hpp"  // gucci::pathToString
 
 #include <Geode/Geode.hpp>
 
@@ -170,14 +172,45 @@ namespace gucci::mcp {
             "copies shipped with the mod: only pilot.gbnn ships, the built-in AI). A network trained for another "
             "layout is refused, and the answer says which layout it was trained for. `dir` loads from another "
             "folder for the rest of this launch (relative: under AI_ROOT; \"\" goes back to the default, which "
-            "is GUCCIBOT_AI_WEIGHTS when the game was started with it). Returns {models: [{name, loaded, "
+            "is GUCCIBOT_AI_WEIGHTS when the game was started with it). `base` picks the AI base as the Pathfinder "
+            "page does (\"\": built-in, \"level\", \"own\", \"import/<file name>\"; saved), `import` adds a .gbnn file "
+            "as its Import does (and picks it), `export` true copies the picked one out: with those the answer also "
+            "has {base, bases: [{id, name, detail}], did}. Returns {models: [{name, loaded, "
             "path, built_in, layout_hash, inputs, outputs, error}], pilot_loaded, critic_loaded, reader_loaded, obs_layout_hash, "
             "tape_layout_hash, weights_dir, summary}.",
-            schemaFor({{"dir", "string", "the weights folder for this launch (default: unchanged)"}}),
+            schemaFor({{"dir", "string", "the weights folder for this launch (default: unchanged)"},
+                       {"base", "string", "pick this AI base"},
+                       {"import", "string", "full path of a .gbnn file to import"},
+                       {"export", "boolean", "export the picked AI"}}),
             [](matjson::Value const& a) {
                 if (ai::job::busy()) throw ToolError("an AI job is running; wait for it or cancel it first");
                 if (a.contains("dir")) ai::pilot::setWeightsDir(a["dir"].asString().unwrapOr(""));
-                return ai::pilot::reload();
+                if (a.contains("base")) ai::base::pick(a["base"].asString().unwrapOr(""));
+                ai::base::Result did;
+                if (a.contains("import"))
+                    did = ai::base::importFile(gucci::pathFromUtf8(a["import"].asString().unwrapOr("")));
+                else if (a.contains("export") && a["export"].asBool().unwrapOr(false))
+                    did = ai::base::exportPicked();
+                ai::base::changed();
+                auto out = ai::pilot::reload();
+                out["base"] = ai::base::picked().id;
+                auto list = matjson::Value::array();
+                for (auto const& e : ai::base::entries()) {
+                    auto o = matjson::Value::object();
+                    o["id"] = e.id;
+                    o["name"] = e.name;
+                    o["detail"] = e.detail;
+                    list.push(o);
+                }
+                out["bases"] = list;
+                if (!did.text.empty()) {
+                    auto o = matjson::Value::object();
+                    o["ok"] = did.ok;
+                    o["text"] = did.text;
+                    o["file"] = gucci::pathToString(did.file);
+                    out["did"] = o;
+                }
+                return out;
             },
         });
 

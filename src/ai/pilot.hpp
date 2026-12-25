@@ -37,16 +37,23 @@ namespace gucci::ai::pilot {
     std::filesystem::path weightsDir();
     // For the rest of this launch; empty goes back to the default above.
     void setWeightsDir(std::string const& dir);
+    // One was given (either way): its networks are used before anything else.
+    bool weightsDirGiven();
 
-    // Loads pilot.gbnn, critic.gbnn and reader.gbnn from weightsDir(), else
-    // the copies shipped with the mod (resources/ai: only pilot.gbnn ships,
-    // since 2026-11-19). A network trained for another layout is refused with
+    // Loads the pilot picked as the AI base (ai/base.hpp), the copy shipped
+    // with the mod by default (resources/ai, since 2026-11-19). From a folder
+    // that was given (above), or for the user's own pilot.gbnn, the folder's
+    // critic.gbnn and reader.gbnn too. (Until 2026-12-25 weightsDir()'s files
+    // always came first.) A network trained for another layout is refused with
     // a message saying which. Returns {models: [...] (each with built_in),
     // pilot_loaded, critic_loaded, reader_loaded, obs_layout_hash,
     // tape_layout_hash, weights_dir}.
     matjson::Value reload();
-    // The pilot is loaded (loads once on first ask).
+    // The pilot is loaded (loads on first ask, and when the AI base changed).
     bool ready();
+    // Why this network can't be a pilot ("": it can): a dense one with the
+    // inputs a pilot sees and a hold_logit output.
+    std::string pilotProblem(net::Net const& n);
     // One plain line for the menu: which pilot is loaded (the built-in one or
     // the user's own), or why none is.
     std::string weightsLine();
