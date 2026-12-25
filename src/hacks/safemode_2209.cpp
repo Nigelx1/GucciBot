@@ -962,7 +962,7 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
             ++g_counts.platformerLoadsRefused;
             note("platformer save not loaded: GucciBot is recording or playing");
             Loader::get()->queueInMainThread([] {
-                Notification::create("Platformer save not loaded: GucciBot is recording or playing a macro.",
+                Notification::create("Platformer save not loaded: a macro is recording or playing",
                                      NotificationIcon::Info, 3.f)
                     ->show();
             });

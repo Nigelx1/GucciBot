@@ -186,7 +186,7 @@ namespace gucci::runaway {
         if (s_inARow > 1)
             return;  // said already
         Notification::create(who.empty() ? std::string("The player's position broke, so the attempt was restarted")
-                                         : who + " stopped: the player's position broke. The attempt was restarted",
+                                         : who + " stopped: the player's position broke",
                              NotificationIcon::Warning, 4.f)
             ->show();
     }

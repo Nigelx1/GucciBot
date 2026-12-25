@@ -155,9 +155,8 @@ namespace gucci::updates {
             mod->setSavedValue("update_check", false);
             (void)mod->saveData();
             log::warn("[GucciBot] update check: the last one never finished; switched off");
-            Notification::create(ui::branded("GucciBot's update check didn't finish last time, so it's off now "
-                                             "(Settings > Check for updates)."),
-                                 NotificationIcon::Warning, 6.f)
+            // One line that fits the screen: a notification doesn't wrap.
+            Notification::create("The update check didn't finish last time, so it's off now", NotificationIcon::Warning, 6.f)
                 ->show();
             return;
         }

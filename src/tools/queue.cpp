@@ -1112,7 +1112,7 @@ $on_mod(Loaded) {
         (void)state(Kind::FrameWindows);
         for (Kind k : {Kind::Pathfinder, Kind::FrameWindows})
             if (continueOffered(k))
-                Notification::create(fmt::format("GucciBot: the {} queue has {} left. Open its card to continue it.",
+                Notification::create(fmt::format("The {} queue has {} left: open its card to continue",
                                                  k == Kind::Pathfinder ? "Pathfinder" : "frame-window",
                                                  state(k).left()),
                                      NotificationIcon::Info, 6.f)
