@@ -27,6 +27,7 @@
 // (m_isDisabled and m_isGroupDisabled, not m_isActivated).
 
 #include "hacks/hitborders.hpp"
+#include "hacks/death_tracker.hpp" // kAroundEveryMod
 #include "core/geode_compat.hpp" // GB_PLAYLAYER_INIT_PARAMS
 #include "hacks/legit.hpp"
 #include "hacks/positions.hpp"
@@ -1650,7 +1651,7 @@ class $modify(GBHitborderPlayLayerHook, PlayLayer) {
     // First in line, so the audit sees GD's decision even when noclip,
     // Calculate or a pathfinder swallows the death further down.
     static void onModify(auto& self) {
-        (void)self.setHookPriorityPre("PlayLayer::destroyPlayer", Priority::First);
+        (void)self.setHookPriorityPre("PlayLayer::destroyPlayer", gucci::kAroundEveryMod - 1);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {

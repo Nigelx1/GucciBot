@@ -26,6 +26,7 @@
 #include "absense/judge.hpp"
 #include "absense/trajectory/trajectory.hpp"
 #include "core/GucciBot.hpp"
+#include "hacks/death_tracker.hpp" // kAroundEveryMod
 #include "hacks/hitborders.hpp"
 #include "tools/hitborder_geom.hpp"
 
@@ -893,7 +894,7 @@ class $modify(GBHitborderProbeDeathHook, PlayLayer) {
     // First in line, so the probe sees GD's decision even where a later hook
     // (a killer the simulation distrusts) swallows it.
     static void onModify(auto& self) {
-        (void)self.setHookPriorityPre("PlayLayer::destroyPlayer", Priority::First);
+        (void)self.setHookPriorityPre("PlayLayer::destroyPlayer", gucci::kAroundEveryMod - 1);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
