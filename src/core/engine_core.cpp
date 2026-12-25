@@ -1,6 +1,7 @@
 #include "core/gd_addresses.hpp"
 #include "core/GucciBot.hpp"
 #include "core/geode_compat.hpp" // gucci::pathToString, pathFromUtf8
+#include "ai/job.hpp"
 #include "hacks/legit.hpp"
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/ac/fw_file.hpp"
@@ -3905,7 +3906,9 @@ namespace gucci {
     // values, so a crash mid-recording is undone on the next launch: the
     // first frame is idle, and idle restores.
     void GucciEngine::syncInputMods() {
-        bool const want = enabled && mode != Mode::Idle;
+        // The AI pilot's runs leave the mode alone (Idle), but restart the real
+        // game, hold it and play a finished run in it to confirm it.
+        bool const want = enabled && (mode != Mode::Idle || gucci::ai::job::busy());
         // The first call always runs, so a pause a crash left behind is
         // undone on the first frame.
         if (inputModsSynced && want == inputModsPausedState)
