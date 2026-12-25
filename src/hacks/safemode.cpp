@@ -337,7 +337,8 @@ namespace gucci::safemode {
         auto* gb = GucciEngine::get();
         if (gb->standingDown || botswitch::takenOut())
             return;
-        bool const drawn = showsTheWay() || gb->showHitboxes || HitborderOverlay::get()->settings.show;
+        bool const drawn = showsTheWay() || gb->showHitboxes || HitborderOverlay::get()->settings.show ||
+                           hud::showsCheat(gb->hud);
         if (rules::marksWithoutATick(inPauseMenu, cheatingNow(), drawn))
             g_tainted = true;
     }

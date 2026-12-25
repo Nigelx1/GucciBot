@@ -931,7 +931,7 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
         // GucciBot (2026-12-24): from its first tick on a run that counts moves
         // them (its jumps do at once). Before, only a death, a pause or a reset
         // said so, and an honest first attempt read "GD's records moved".
-        if (!safemode::runShielded())
+        if (!g_visit.counted && !safemode::runShielded())
             g_visit.counted = true;
     }
 
