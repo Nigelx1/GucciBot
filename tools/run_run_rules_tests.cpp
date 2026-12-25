@@ -65,6 +65,18 @@ int main() {
         a.paused(false, false);
         check("nothing on: no mark", !a.marked);
     }
+    {
+        // always, auto safe mode, back at a checkpoint, the last attempt's mark, a cheat on now
+        check("the clean attempt after a cheated one is counted", !newAttemptHeld(false, true, false, true, false));
+        check("... not from a checkpoint: that is the cheated one", newAttemptHeld(false, true, true, true, false));
+        check("... nor with the cheat still on", newAttemptHeld(false, true, false, true, true));
+        check("... nor with the Safe mode switch on", newAttemptHeld(true, false, false, false, false));
+        check("a cheat on for the new attempt only holds it", newAttemptHeld(false, true, false, false, true));
+        check("auto safe mode off: it counts", !newAttemptHeld(false, false, true, true, true));
+        check("the run itself goes by its mark", runHeld(false, true, true, false) && runHeld(false, true, false, true) &&
+                                                     !runHeld(false, true, false, false) && !runHeld(false, false, true, true) &&
+                                                     runHeld(true, false, false, false));
+    }
     std::printf(g_failed ? "%d FAILED\n" : "All run rules tests passed\n", g_failed);
     return g_failed ? 1 : 0;
 }

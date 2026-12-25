@@ -50,6 +50,10 @@ namespace gucci::safemode {
     // this attempt).
     bool runShielded();
 
+    // The same for the attempt GD's reset is starting, while it runs: a clean
+    // one after a cheated one is counted.
+    bool attemptShielded();
+
     // GD's own Ignore Damage is on in this attempt, or GD's own speed isn't
     // 1x (safemode.cpp's cheatingNow reads it).
     bool gdOwnCheat();
