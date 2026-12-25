@@ -421,6 +421,10 @@ namespace {
     // never verifies (shielded() below), and the end screen says so.
 } // namespace
 
+bool gucci::safemode::runHeldNow() {
+    return shielded();
+}
+
 // GD's own test-mode flag is never left changed. GD sets it for a start position
 // (a startpos switch resets around it), and the first version, which overrode it
 // every frame, let a startpos run save its death % and crashed a startpos switch

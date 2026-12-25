@@ -24,6 +24,7 @@
 #include "ai/job.hpp"
 #include "mcp/mcp_server.hpp"
 #include "hacks/cps.hpp"
+#include "hacks/death_tracker.hpp"
 #include "hacks/hitboxes.hpp"
 #include "hacks/hitborders.hpp"
 #include "hacks/noclip_accuracy.hpp"
@@ -1506,32 +1507,8 @@ class $modify(GB7PlayLayer, PlayLayer) {
         auto* gb = GucciEngine::get();
         auto& upd = gb->updater;
 
-        // A copy in Absense's look-ahead died: remember what got it and mark
-        // it dead (hasDied), and nothing else -- it is not the player.
-        if (auto& abst = ::Bot::get()->trajectory(); abst.isFakePlayer(player)) {
-            // A killer the real game has shown the simulation to be wrong
-            // about (absense/judge.hpp): the copy carries on through it.
-            // Not for the AI pilot's session (src/ai/sim.hpp): the search's
-            // verdicts are never the AI's.
-            if (obj && absense::judge::distrusted(obj->m_uniqueID) &&
-                !(abst.unsafeInner() && abst.unsafeInner()->episodeOpen()))
-                return;
-            abst.noteKiller(player, obj);
-            abst.hasDied(player);
-            return;
-        }
-        // The judge playing a script for real (gucci_sim_vs_real): the death
-        // is noted and the run ends there, the player does not die.
-        if (absense::judge::active() && obj != m_anticheatSpike &&
-            (player == m_player1 || player == m_player2)) {
-            absense::judge::noteDeath(obj);
-            return;
-        }
-        // While Absense's pathfinder drives the game a death is a dead end it
-        // goes back from, not an actual death.
-        if (obj != m_anticheatSpike && player && !m_player1->m_isDead && !m_player2->m_isDead &&
-            ::Bot::get()->pathfinder().onWouldDie(player, obj))
-            return;
+        // Copies, and the deaths Calculate, a pathfinder and the judge cause
+        // themselves, never get here (GBBotAttemptPlayLayer, below).
 
         // A trajectory fork dying is not the player dying. The trajectory's own
         // destroyPlayer hook (TrajectoryPreviewPlayLayer) records it and stops
@@ -1546,11 +1523,6 @@ class $modify(GB7PlayLayer, PlayLayer) {
         if (auto& traj = TrajectoryPredictionService::get();
             traj.isActiveSimulation() || traj.ownsPreviewPlayer(player))
             return PlayLayer::destroyPlayer(player, obj);
-
-        // Records it when one of the objects the trail buffer generated is
-        // what killed you -- how you find out a built structure is too tight.
-        if (obj && obj != m_anticheatSpike)
-            ::Bot::get()->trailBuffer().reportKill(player, obj);
 
         // Absense's pathfinder driving: GD getting its anticheat spike, handed
         // over after a rewind or met in a collision pass (counted and logged
@@ -1568,37 +1540,6 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // Congregation's capture went 42,460 frames without one.
         if (obj == m_anticheatSpike && (Pathfinder::get()->active || gb->fwAnalyzing))
             return PlayLayer::destroyPlayer(player, obj);
-
-        if (Pathfinder::get()->active) {
-            // A simulated player dying inside an agency probe is not the run
-            // dying. Without this the search treats every fork that clips
-            // something as a real death of its own attempt, which would flood
-            // it with deaths that never happened. Depends on hook order
-            // otherwise, which is not something to leave to chance.
-            auto& traj = TrajectoryPredictionService::get();
-            if (traj.isActiveSimulation() || traj.ownsPreviewPlayer(player)) {
-                traj.noteSimulatedDeath(player, obj);
-                return;
-            }
-            // Same GD-native death signal Calculate relies on, minus the
-            // anticheat spike -- native death path suppressed so the search
-            // keeps driving the same PlayLayer.
-            if (obj != m_anticheatSpike)
-                Pathfinder::get()->noteDeath(upd.getFrame(),
-                                             player ? player->m_position.x : 0.f,
-                                             obj ? obj->m_objectID : -1);
-            return;
-        }
-
-        // anticroom's analyzer swallows deaths it caused itself, the same way
-        // the Pathfinder branch above does. Conditions are Silicate's: never
-        // for the anticheat spike, and never for a simulated
-        // player, so a fork dying is not mistaken for the run dying.
-        if (obj != m_anticheatSpike &&
-            !TrajectoryPredictionService::get().ownsPreviewPlayer(player) &&
-            ::Bot::get()->frameWindow().onSuppressedDeath(player, obj)) {
-            return;
-        }
 
         // Noclip accuracy counts the tick (hacks/noclip_accuracy.hpp); a hit
         // that would take the attempt under its "die below" line is not
@@ -1685,21 +1626,11 @@ class $modify(GB7PlayLayer, PlayLayer) {
 
     void levelComplete() {
         auto* gb = GucciEngine::get();
-        if (absense::judge::active()) {
-            absense::judge::noteComplete();
-            return;
-        }
         if (::Bot::get()->pathfinder().isRunning()) {
             PlayLayer::levelComplete();
             ::Bot::get()->pathfinder().onLevelComplete();
             return;
         }
-        if (Pathfinder::get()->active) {
-            Pathfinder::get()->noteLevelComplete();
-            return;
-        }
-        if (gb->fwAnalyzing || ::Bot::get()->frameWindow().running())
-            return;
 
         PlayLayer::levelComplete();
         // A finish with noclip on says nothing about the macro.
@@ -1895,6 +1826,131 @@ class $modify(GB7PlayLayer, PlayLayer) {
             static_cast<GameObject*>(m_objects->objectAtIndex(i))->m_isInvisible = true;
         if (!hide && obj->m_isHide)
             completeHiddenPortal(obj);
+    }
+};
+
+// GucciBot (2026-12-25): the bot's own attempts, taken out before any other mod
+// sees them. A tester lost a level's history in Death Tracker while botting.
+// Its hooks go around GucciBot's (destroyPlayer at Priority::First,
+// levelComplete at -9999), so it got every call GucciBot then swallowed:
+//   - a path preview's copy touching a spike was "noclip" to it (a hit, and the
+//     player alive), and the player's real death after it wasn't tracked;
+//   - Calculate or the Classic search reaching the end was a 100% to it.
+// These hooks go around everybody's. What's left (a macro's deaths and finishes
+// while safe mode holds the run, and every reset) other mods still get, since
+// GD does it for real; Death Tracker's own switch is on for that long.
+namespace {
+    // The attempt being played has been the bot's at some point: a macro stopped
+    // half way leaves the player where the macro got to.
+    bool g_botsAttempt = false;
+
+    bool botsAttempt() {
+        auto* gb = GucciEngine::get();
+        if (gb->fwAnalyzing || ::Bot::get()->frameWindow().running() || ::Bot::get()->pathfinder().isRunning() ||
+            Pathfinder::get()->active || absense::judge::active() || gucci::ai::job::holdsGame() ||
+            (gb->isPlaying() && gucci::safemode::runHeldNow()))
+            g_botsAttempt = true;
+        return g_botsAttempt;
+    }
+} // namespace
+
+class $modify(GBBotAttemptPlayLayer, PlayLayer) {
+    static void onModify(auto& self) {
+        (void)self.setHookPriorityPre("PlayLayer::destroyPlayer", kAroundEveryMod);
+        (void)self.setHookPriorityPre("PlayLayer::levelComplete", kAroundEveryMod);
+        (void)self.setHookPriorityPre("PlayLayer::resetLevel", kAroundEveryMod);
+    }
+
+    // True for a death that isn't one: a copy's, or one the bot caused itself
+    // and goes on from.
+    bool takeBotsDeath(PlayerObject* player, GameObject* obj) {
+        // A copy in Absense's look-ahead died: remember what got it and mark
+        // it dead (hasDied), and nothing else -- it is not the player.
+        if (auto& abst = ::Bot::get()->trajectory(); abst.isFakePlayer(player)) {
+            // A killer the real game has shown the simulation to be wrong
+            // about (absense/judge.hpp): the copy carries on through it.
+            // Not for the AI pilot's session (src/ai/sim.hpp): the search's
+            // verdicts are never the AI's.
+            if (obj && absense::judge::distrusted(obj->m_uniqueID) &&
+                !(abst.unsafeInner() && abst.unsafeInner()->episodeOpen()))
+                return true;
+            abst.noteKiller(player, obj);
+            abst.hasDied(player);
+            return true;
+        }
+        // The judge playing a script for real (gucci_sim_vs_real): the death
+        // is noted and the run ends there, the player does not die.
+        if (absense::judge::active() && obj != m_anticheatSpike &&
+            (player == m_player1 || player == m_player2)) {
+            absense::judge::noteDeath(obj);
+            return true;
+        }
+        // While Absense's pathfinder drives the game a death is a dead end it
+        // goes back from, not an actual death.
+        if (obj != m_anticheatSpike && player && !m_player1->m_isDead && !m_player2->m_isDead &&
+            ::Bot::get()->pathfinder().onWouldDie(player, obj))
+            return true;
+
+        // A look-ahead is running and it's the real player who dies: GD's.
+        if (auto& traj = TrajectoryPredictionService::get();
+            traj.isActiveSimulation() || traj.ownsPreviewPlayer(player))
+            return false;
+
+        // Records it when one of the objects the trail buffer generated is
+        // what killed you -- how you find out a built structure is too tight.
+        if (obj && obj != m_anticheatSpike)
+            ::Bot::get()->trailBuffer().reportKill(player, obj);
+
+        // The anticheat spike always goes to GD (GB7PlayLayer::destroyPlayer).
+        if (obj == m_anticheatSpike)
+            return false;
+
+        // Same GD-native death signal Calculate relies on -- native death path
+        // suppressed so the search keeps driving the same PlayLayer.
+        if (Pathfinder::get()->active) {
+            Pathfinder::get()->noteDeath(GucciEngine::get()->updater.getFrame(),
+                                         player ? player->m_position.x : 0.f, obj ? obj->m_objectID : -1);
+            return true;
+        }
+
+        // anticroom's analyzer swallows deaths it caused itself, the same way
+        // the Pathfinder branch above does.
+        return ::Bot::get()->frameWindow().onSuppressedDeath(player, obj);
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* obj) {
+        if (takeBotsDeath(player, obj))
+            return;
+        deathtracker::Hold hold(botsAttempt());
+        PlayLayer::destroyPlayer(player, obj);
+    }
+
+    void levelComplete() {
+        if (absense::judge::active()) {
+            absense::judge::noteComplete();
+            return;
+        }
+        if (!::Bot::get()->pathfinder().isRunning()) {
+            if (Pathfinder::get()->active) {
+                Pathfinder::get()->noteLevelComplete();
+                return;
+            }
+            if (GucciEngine::get()->fwAnalyzing || ::Bot::get()->frameWindow().running())
+                return;
+        }
+        deathtracker::Hold hold(botsAttempt());
+        PlayLayer::levelComplete();
+    }
+
+    void resetLevel() {
+        {
+            // The attempt that ends here: Death Tracker can count a restart
+            // as a death.
+            deathtracker::Hold hold(botsAttempt());
+            PlayLayer::resetLevel();
+        }
+        g_botsAttempt = false;  // a new one
+        botsAttempt();
     }
 };
 

@@ -66,6 +66,9 @@ namespace gucci::safemode {
     // This attempt has had something on that counts as cheating (auto safe
     // mode keeps it from counting). For Assistant Access's get_state.
     bool tainted();
+
+    // The run being played is kept from counting (safe mode, a cheat).
+    bool runHeldNow();
     // Once per drawn frame on which no tick of the level runs: frame advance
     // holds it, or GD's pause menu is up. PlayLayer::postUpdate, which marks
     // the attempt otherwise, doesn't run then.
