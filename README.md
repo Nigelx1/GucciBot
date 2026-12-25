@@ -10,7 +10,7 @@ It's Gucci. GucciBot is a Geometry Dash macro bot (a [Geode](https://geode-sdk.o
 
 ## Get it
 
-The newest release is **2.0.2**. It comes as **two files on the same release**, one for each Geometry Dash version. Download only the one for your game.
+The newest release is **2.1.0**. It comes as **two files on the same release**, one for each Geometry Dash version. Download only the one for your game.
 
 | Your game | Your Geode | Download | Runs on |
 |---|---|---|---|
@@ -22,12 +22,12 @@ Updating from 2.0.2 on GD 2.2091? Update Geode to 6.1.0 first: 2.0.2 ran on Geod
 > [!WARNING]
 > **iPhone and iPad on GD 2.2091: new and not tested on a real iPhone yet.** Safe mode doesn't work there yet. Anything the bot does can count as your own progress and be sent to GD's servers.
 
-The number in each name is the GD version it's for: **2208** is GD 2.2081, **2209** is GD 2.2091. The 2208 file is about 227 MB and the 2209 file about 228 MB, since the renderer, the music and the JMF Trainer's video ride along.
+The number in each name is the GD version it's for: **2208** is GD 2.2081, **2209** is GD 2.2091. The 2208 file is about 246 MB and the 2209 file about 246 MB, since the renderer, the music and the JMF Trainer's video ride along.
 
 | File | SHA-256 |
 |---|---|
-| `nigelx1.guccibot2208.geode` | `c09301337acb231f5390bf7b83ef7ae5d1277bc491a64a90f83fa33af9cb8f41` |
-| `nigelx1.guccibot2209.geode` | `f7bde1b5e87c81fa1ec7622ec2be96da95c4ca5729ec990a79e05b2a28f9fb41` |
+| `nigelx1.guccibot2208.geode` | `dfc8331522f747c11901fd1cbfb314b84240d8d5d48b2c46dc560c76fd8a3155` |
+| `nigelx1.guccibot2209.geode` | `5add34535c83f29b2098f1db5787e4c20ed1485650b1fb88c756ff5764324f2b` |
 
 VirusTotal: we scan the major versions. The last scans are of 2.0.0's files ([the 2.0.0 release](https://github.com/Nigelx1/GucciBot/releases/tag/v2.0.0)). Smaller releases like 2.1.0 aren't scanned separately.
 
@@ -184,7 +184,7 @@ The themes' songs play with **Explicit content** on (Settings > Look), and a tra
 
 ## Status
 
-**2.0.2** is the newest release: two files, one for GD 2.2081 and one for GD 2.2091 ([which one?](#get-it)). Work after it lands on `master`, where every push builds both files.
+**2.1.0** is the newest release: two files, one for GD 2.2081 and one for GD 2.2091 ([which one?](#get-it)). Work after it lands on `master`, where every push builds both files.
 
 What's tested and what isn't, plainly:
 
