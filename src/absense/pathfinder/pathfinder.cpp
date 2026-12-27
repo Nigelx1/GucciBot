@@ -349,6 +349,13 @@ bool AbsensePathfinder::levelReady() const {
     return pl && pl->m_player1 && !pl->m_hasCompletedLevel;
 }
 
+// GD's end animation has the player: the level is beaten, and the player is
+// locked and can't die or take an input any more.
+bool AbsensePathfinder::endAnimationHasPlayer() const {
+    auto* pl = PlayLayer::get();
+    return pl && pl->m_levelEndAnimationStarted && pl->m_player1 && pl->m_player1->m_isLocked;
+}
+
 uint64_t AbsensePathfinder::currentTick() const { return Bot::get()->updater().getFrame(); }
 
 float AbsensePathfinder::levelLength() const {
@@ -507,6 +514,11 @@ bool AbsensePathfinder::start() {
         if (rs.m_actionAtom.empty()) {
             rs.m_savedFrom.clear();
             rs.takeRunningAttempt(PlayLayer::get());
+            // GucciBot (2026-12-27): at the rate the game runs at now, the one
+            // this attempt was played at so far. Leaving playback puts back the
+            // one from before it: the search went on at that, and its macro
+            // said the other (beginResumeRecording does this too).
+            gucci::GucciEngine::get()->userTpsSaved = 0.0;
         } else if (auto* pl = PlayLayer::get(); pl && pl->m_level)
             rs.forgetSourceIfOtherLevel(pl->m_level->m_levelName);
         rs.m_inputIndex = rs.m_actionAtom.length();
@@ -514,11 +526,6 @@ bool AbsensePathfinder::start() {
     }
     updater.m_backwardsStepping = true;
     (void)0;  /* notifyChange: GucciBot's fields are plain */
-            // GucciBot (2026-12-27): at the rate the game runs at now, the one
-            // this attempt was played at so far. Leaving playback puts back the
-            // one from before it: the search went on at that, and its macro
-            // said the other (beginResumeRecording does this too).
-            gucci::GucciEngine::get()->userTpsSaved = 0.0;
     if (!updater.m_lockDelta) {
         updater.m_lockDelta = true;
         (void)0;  /* notifyChange: GucciBot's fields are plain */
@@ -602,7 +609,6 @@ bool AbsensePathfinder::start() {
     m_wouldDie = false;
     m_expectReset = false;
     m_completed = false;
-    m_endAnimTick = UINT64_MAX;
     m_deathKept = UINT64_MAX;
     m_liveGuardLines = 0;
     m_lockedDeathLines = 0;
@@ -942,6 +948,7 @@ void AbsensePathfinder::saveFurthest() {
 }
 
 void AbsensePathfinder::onQuit() {
+    if (m_phase == Phase::Finishing) m_completed = true;  // left while the end animation played: found all the same
     if (isRunning()) stop("level closed", true);
     releaseAnchors();
     m_phase = Phase::Idle;
@@ -1164,25 +1171,17 @@ void AbsensePathfinder::tick() {
         return;  // wait for the player
     }
 
-    // GucciBot (2026-12-25): once GD's end animation has the player, the level
-    // is beaten: it's locked and can't die. If another mod keeps the animation
-    // from ending, levelComplete never comes, and the search stood in front of
-    // the wall for good ("pathfinder stuck before the end wall", DenisGMD). The
-    // animation takes about two seconds; after five the run ends as the finished
-    // one it is. Counted from the tick it began on: the search keeps going back
-    // a few ticks there, and right after that GD's flags can be down.
-    if (m_endAnimTick != UINT64_MAX && currentTick() < m_endAnimTick)
-        m_endAnimTick = UINT64_MAX;  // back to before it
-    if (m_endAnimTick == UINT64_MAX) {
-        if (pl->m_levelEndAnimationStarted && pl->m_player1 && pl->m_player1->m_isLocked) {
-            m_endAnimTick = currentTick();
-            m_endAnimSince = std::chrono::steady_clock::now();
+    // The level is beaten and GD plays its end animation (beginFinish): it calls
+    // levelComplete when it's done, in about a second. If another mod keeps it
+    // from ending, that never comes: after five seconds the run ends as the
+    // finished one it is.
+    if (m_phase == Phase::Finishing) {
+        if (!m_completed) {
+            if (std::chrono::steady_clock::now() - m_endAnimSince <= std::chrono::seconds(5)) return;
+            log("tick %llu: GD's end animation hasn't ended after 5 seconds (another mod?): the level counts as beaten",
+                (unsigned long long)currentTick());
+            m_completed = true;
         }
-    } else if (std::chrono::steady_clock::now() - m_endAnimSince > std::chrono::seconds(5)) {
-        log("tick %llu: GD's end animation began at tick %llu and hasn't ended after 5 seconds (another mod?): the "
-            "level counts as beaten",
-            (unsigned long long)currentTick(), (unsigned long long)m_endAnimTick);
-        m_completed = true;
         noteProgress();
         stop("level complete");
         return;
@@ -1368,6 +1367,17 @@ void AbsensePathfinder::tick() {
         // The player's numbers broke (core/runaway.hpp): no more ticks on it,
         // the next frame stops the search.
         if (gucci::runaway::pending()) goto done;
+        // GucciBot (2026-12-27): the level is beaten; see beginFinish. Not by a
+        // path that died: one going back, one with a death it hasn't gone back
+        // before yet (it may be probing for where to), or one whose last frame
+        // ran on past the plan's end into a death (the phase below looks at
+        // that first).
+        bool const died = m_phase == Phase::Backtracking || m_phase == Phase::Restoring ||
+                          m_deathKept != UINT64_MAX || (!m_live && m_wouldDie);
+        if (!died && endAnimationHasPlayer()) {
+            beginFinish();
+            if (m_phase == Phase::Finishing) goto done;
+        }
         switch (m_phase) {
             case Phase::Restoring:
                 if (m_restorePending) {
@@ -1483,7 +1493,8 @@ done:
     // instead, its last tick's bookkeeping done; the phase's own case carries
     // on from where the game is next frame.
     if (m_live && m_phase != Phase::Committing) {
-        static const char* const kPhase[] = {"idle", "deciding", "committing", "going back", "probing", "restoring", "done"};
+        static const char* const kPhase[] = {"idle", "deciding", "committing", "going back",
+                                             "probing", "restoring", "finishing", "done"};
         if (m_liveGuardLines++ < 20)
             log("tick %llu: the game was left live with the search %s; stopped it until that is done",
                 (unsigned long long)currentTick(), kPhase[(int)m_phase]);
@@ -5732,6 +5743,49 @@ void AbsensePathfinder::pauseLive() {
     }
 }
 
+// GucciBot (2026-12-27): GD's end animation has the player, so the level is
+// beaten. The search used to play on through it, as if nothing had happened, and
+// went back a few ticks whenever the real path left the simulated one or a plan
+// ran out. A state put back from inside the animation has the player locked just
+// before the spot that starts it, so GD doesn't start it again: only what was
+// left of the first one, still running on the player, finished the level. With a
+// mod that stops the player's actions at a reset nothing did, and the player
+// stood before the end wall for good ("pathfinder stuck before the end wall",
+// DenisGMD). So nothing is decided, played or put back from here on, and the
+// game runs until GD is done with it (tick, at its top).
+void AbsensePathfinder::beginFinish() {
+    // The last live tick's bookkeeping first. If the player died on that very
+    // tick, a macro of this path dies there too: the search goes back from it.
+    pauseLive();
+    if (m_phase == Phase::Backtracking) return;
+    cancelAhead();
+    auto& traj = Bot::get()->trajectory();
+    if (m_decision.searching && traj.searching()) {
+        std::vector<TickInput> dropped;
+        (void)traj.finishSearch(dropped);
+    }
+    if (m_decision.routeLeg) {
+        if (auto* inner = traj.unsafeInner(); inner && inner->legActive()) (void)inner->finishLeg();
+    }
+    m_decision = Decision{};
+    if (m_probe.active) endProbe();
+    traj.useStart(nullptr);
+    endFreeze("the level's end");
+    m_plan.clear();
+    m_plan2.clear();
+    m_planIndex = 0;
+    m_planTrace.clear();
+    m_pauseAt = UINT64_MAX;
+    m_goTo = UINT64_MAX;
+    m_wouldDie = false;
+    noteProgress();
+    rememberBest();
+    log("tick %llu: the level is beaten; GD's end animation plays out", (unsigned long long)currentTick());
+    m_endAnimSince = std::chrono::steady_clock::now();
+    m_phase = Phase::Finishing;
+    Bot::get()->updater().setPaused(false);
+}
+
 void AbsensePathfinder::cancelAhead() {
     if (!m_ahead.active) return;
     auto* bot = Bot::get();
@@ -5868,6 +5922,11 @@ bool AbsensePathfinder::rewindTo(uint64_t target) {
 // counter advances (doing it on the counter put every plan a tick off its
 // own trace, and the search thought again every 8 ticks).
 void AbsensePathfinder::liveInput() {
+    // GD's end animation: a click made meanwhile is no part of the path found.
+    if (m_phase == Phase::Finishing) {
+        if (auto* pl = PlayLayer::get()) pl->m_queuedButtons.clear();
+        return;
+    }
     if (!m_live) return;
     auto* pl = PlayLayer::get();
     if (!pl) return;

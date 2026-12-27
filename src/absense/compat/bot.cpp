@@ -78,6 +78,8 @@ static const char* phaseName() {
         return "probing";
     case Phase::Restoring:
         return "restoring";
+    case Phase::Finishing:
+        return "finishing";
     case Phase::Done:
         return "done";
     }

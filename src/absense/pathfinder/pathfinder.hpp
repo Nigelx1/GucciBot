@@ -35,7 +35,7 @@
 
 class AbsensePathfinder {
    public:
-    enum class Phase { Idle, Deciding, Committing, Backtracking, Probing, Restoring, Done };
+    enum class Phase { Idle, Deciding, Committing, Backtracking, Probing, Restoring, Finishing, Done };
 
     struct Stats {
         uint64_t decisions = 0;
@@ -604,6 +604,8 @@ public:
     void saveFurthest();
 
     bool levelReady() const;
+    bool endAnimationHasPlayer() const;
+    void beginFinish();
     uint64_t currentTick() const;
     float levelLength() const;
     float playerX() const;
@@ -978,9 +980,8 @@ public:
     uint64_t m_planKnownDeath = UINT64_MAX;
     bool m_expectReset = false;
     bool m_completed = false;
-    // The tick GD's end animation took the player on (UINT64_MAX: it hasn't on
-    // the path kept now) and since when, see tick().
-    uint64_t m_endAnimTick = UINT64_MAX;
+    // Since when GD's end animation has had the player (Phase::Finishing), see
+    // beginFinish.
     std::chrono::steady_clock::time_point m_endAnimSince{};
     // GucciBot (2026-11-17, pffix lane): the earliest tick (as afterTick
     // labels it: the counter once the tick has run) at which the real game
