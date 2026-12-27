@@ -928,7 +928,12 @@ static void tickStartWork(bool inUpdate = true) {
     if (!pl)
         return;
     gucci::runaway::tickTop(pl);  // before the state is kept
-    if (!pl->m_playerDied && upd.keepsStepBacks() && !SLRenderer::get()->isRecording()) {
+    // None from inside GD's end animation (2026-12-27): a state there has the
+    // player locked just before the spot that starts it, without the animation,
+    // so a step back to one left the player there for good. The newest one is
+    // the tick before, and GD starts its animation again from there.
+    if (!pl->m_playerDied && !pl->m_levelEndAnimationStarted && upd.keepsStepBacks() &&
+        !SLRenderer::get()->isRecording()) {
         // Absense's pathfinder asks for a frame only every few ticks while it
         // searches (Silicate's m_storeEvery); otherwise every tick, as always.
         uint32_t const every = gb->practiceFix.m_storeEvery;

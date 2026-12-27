@@ -474,15 +474,16 @@ namespace gucci::gdcheckpoints {
                     ++i;
                     continue;
                 }
-                // GucciBot's markCheckpoint places none for a dead player;
-                // GD's checks player 1 only. Taken back out of GD's list as
-                // well, so a respawn goes where GucciBot's list says.
-                if (pl->m_player1->m_isDead || pl->m_player2->m_isDead) {
+                // GucciBot's markCheckpoint places none for a dead player, nor
+                // inside GD's end animation; GD's checks player 1's death
+                // only. Taken back out of GD's list as well, so a respawn goes
+                // where GucciBot's list says.
+                if (pl->m_player1->m_isDead || pl->m_player2->m_isDead || pl->m_levelEndAnimationStarted) {
                     takeOut(pl, cp);
                     if (!s_loggedDead) {
                         s_loggedDead = true;
-                        log::info("[GucciBot] Checkpoint: GD placed one for a dead player; GucciBot doesn't save "
-                                  "those, so it went from GD's list too. Logged once.");
+                        log::info("[GucciBot] Checkpoint: GD placed one for a player who is dead or done with the "
+                                  "level; GucciBot doesn't save those, so it went from GD's list too. Logged once.");
                     }
                     continue;
                 }
@@ -519,6 +520,22 @@ namespace gucci::gdcheckpoints {
 } // namespace gucci::gdcheckpoints
 #endif // GB_GD_CHECKPOINT_POLL
 
+// GucciBot (2026-12-27): GD's end animation is a set of actions on the players
+// that ends by calling levelComplete, and GD's reset leaves them running. In GD
+// nothing starts over while it plays (the restart key does nothing without the
+// pause button on screen), but the pathfinder going back and Step back do. The
+// animation then went on in an attempt after it and completed that one, a real
+// 100% if the bot was off by then. So it ends with the attempt it belongs to,
+// also with the bot switched off in between. (GD raises this flag as the
+// animation starts, a platformer level's too, and clears it in its reset.)
+static void stopEndAnimation(PlayLayer* pl) {
+    if (!pl->m_levelEndAnimationStarted)
+        return;
+    for (auto* player : {pl->m_player1, pl->m_player2})
+        if (player)
+            player->stopAllActions();
+}
+
 class $modify(GB7PlayLayer, PlayLayer) {
     // GucciBot (2026-12-22): GucciBot's reset goes around every other mod's.
     // Its checkpoints stay out of GD's own list (m_checkpointArray); the one a
@@ -549,7 +566,9 @@ class $modify(GB7PlayLayer, PlayLayer) {
             return PlayLayer::markCheckpoint();
         // Silicate's guards: no checkpoint for a player who is already dead,
         // and the checkpoint's own object is activated like GD's would be.
-        if (m_player1->m_isDead || m_player2->m_isDead)
+        // Nor inside GD's end animation, where nothing goes on from one (see
+        // tickStartWork, engine_updater.cpp).
+        if (m_player1->m_isDead || m_player2->m_isDead || m_levelEndAnimationStarted)
             return nullptr;
         auto* cp = createCheckpoint();
         storeCheckpoint(cp);
@@ -1190,6 +1209,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // crashed GD (mcp::Server::Hold).
         gucci::mcp::Server::Hold mcpHold;
         gucci::mcp::Server::Busy mcpBusy;  // and nothing queued for later ends the level here
+        stopEndAnimation(this);
         GucciEngine::get()->updater.m_resetCount++;
         GucciEngine::get()->updater.m_runningTick.forget();
         // Presses still waiting for their tick belong to the attempt that
