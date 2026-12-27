@@ -692,6 +692,7 @@ namespace gucci {
         if (gb->isRecording() && !gb->fwAnalyzing) {
             size_t before = m_actionAtom.length();
             if (respawnFrame > 0) {
+                m_nextRunTakesRate = false;  // the run goes on at the checkpoint's rate
                 m_actionAtom.clipFrom(respawnFrame + 1);
                 size_t after = m_actionAtom.length();
                 // A press still held at the checkpoint is part of the path
@@ -737,6 +738,17 @@ namespace gucci {
                 // A new recording, made on this game.
                 stampMadeHere();
                 stampStart();
+                // GucciBot (2026-12-27): at the rate the game runs at. Only
+                // Record pressed inside a level set it, so a recording that
+                // began with the level (Record was on before it opened) went on
+                // saying the last macro's rate, or 240: Calculate wouldn't
+                // start ("recorded at 240"), and a rate change or a restart
+                // brought that rate back. A recording that changed its own rate
+                // on the way starts over at the one it began with
+                // (applyTpsAtIndex, below).
+                if (!hadTpsChanges || m_nextRunTakesRate)
+                    m_initialTPS = gb->updater.m_tps;
+                m_nextRunTakesRate = false;
                 // The run starts over here, from the level's start or from a
                 // start position; Save marks the file with which.
                 auto* pl = PlayLayer::get();
@@ -1551,15 +1563,12 @@ namespace gucci {
         }
 
         GBR6Header hdr;
-        hdr.tps = static_cast<float>(gb->updater.m_tps);
-        // A macro with TPS changes in it starts at the rate it was loaded
-        // with: by now the game may be running at one of the later ones.
-        for (auto const& a : actions) {
-            if (a.m_type == gb::ActionType::TPS) {
-                hdr.tps = static_cast<float>(m_initialTPS);
-                break;
-            }
-        }
+        // GucciBot (2026-12-27): the rate the macro starts at, always. It was
+        // the rate the game ran at when Save was pressed, but for a macro with
+        // TPS changes in it: one recorded at 720 and saved after 240 was typed
+        // in for something else said 240, and played at a third of its speed.
+        // Macro Tools changes a macro's rate.
+        hdr.tps = static_cast<float>(m_initialTPS);
         hdr.name = m_replayName;
         hdr.rngSeed = m_startingSeed;
         // What it was made on: the loaded file's, or this game's once
@@ -1711,9 +1720,12 @@ namespace gucci {
     void GucciReplaySystem::takeRunningAttempt(PlayLayer* pl) {
         stampStart();
         // This attempt's seed (the reset gave GucciBot's random sources a
-        // fresh one in Off), not the old macro's.
+        // fresh one in Off), not the old macro's. Its rate too: the
+        // pathfinder's macro kept saying the last one's (2026-12-27).
         m_startingSeed = m_startingSeedThisAttempt;
         m_seedsNotMacros = false;
+        m_initialTPS = GucciEngine::get()->updater.m_tps;
+        m_nextRunTakesRate = false;
         if (!pl || GucciEngine::get()->updater.getFrame() != 0)
             return;
         forgetLastAttempt(pl);
@@ -1882,6 +1894,7 @@ namespace gucci {
                     f.header.tps = static_cast<float>(t.tps);
             gb->updater.setTps(f.header.tps);
             m_initialTPS = f.header.tps;
+            m_nextRunTakesRate = true;  // a recording over it is a new one
             m_startingSeed = f.header.rngSeed;
             // As an older version may have written it (tools/macro_names.hpp).
             m_replayName = macronames::fromSaved(f.header.name);
@@ -1997,8 +2010,15 @@ namespace gucci {
             Loader::get()->queueInMainThread([] { setupcheck::toastIfNeeded(); });
         // A recording starting has dropped no game time yet (see
         // GucciUpdater::noteDroppedTime).
-        if (m == Mode::Recording && prev != Mode::Recording)
+        if (m == Mode::Recording && prev != Mode::Recording) {
             updater.m_droppedTimeFrame = UINT32_MAX;
+            // GucciBot (2026-12-27): switched on from Off, or with no level
+            // open, the macro in memory isn't this recording's, so its rate
+            // isn't either. (Calculate's trip from a recording comes back from
+            // Play, in the level.)
+            if (prev == Mode::Idle || !PlayLayer::get())
+                replay.m_nextRunTakesRate = true;
+        }
         if (m == Mode::Playing) {
             if (prev != Mode::Playing)
                 userTpsSaved = updater.m_tps;
@@ -2021,6 +2041,10 @@ namespace gucci {
                 updater.setTps(userTpsSaved);
                 userTpsSaved = 0.0;
             }
+            // GucciBot (2026-12-27): nothing in the macro yet: what's recorded
+            // from here on is at the rate the game runs at.
+            if (m == Mode::Recording && prev != Mode::Recording && replay.m_actionAtom.empty())
+                replay.m_initialTPS = updater.m_tps;
         }
     }
 
@@ -2056,6 +2080,14 @@ namespace gucci {
         // went on at one the macro didn't know, and Save wrote it as the rate
         // the whole macro starts at.
         applyTpsAtIndex(replay, hadTpsChanges);
+        // GucciBot (2026-12-27): with no change in the part that's kept, that
+        // part ran at the rate the game runs at, which may have been typed over
+        // the file's (one another bot's file didn't say). Save writes the
+        // macro's own rate now, so it has to be this one.
+        if (std::none_of(atom.m_actions.begin(), atom.m_actions.end(),
+                         [](gb::Action const& a) { return a.m_type == gb::ActionType::TPS; }))
+            replay.m_initialTPS = updater.m_tps;
+        replay.m_nextRunTakesRate = false;
         if (replay.m_pathSamples.size() > (size_t)now + 1)
             replay.m_pathSamples.resize((size_t)now + 1);
         // Switched before the macro's first input: none of its clicks is
@@ -2144,10 +2176,12 @@ namespace gucci {
         // The Macro card's note was the dropped file's ("Recorded from a
         // start position"), not this recording's.
         startPosWarning.clear();
-        rs.m_initialTPS = updater.m_tps;
-        rs.takeRunningAttempt(pl);
+        rs.takeRunningAttempt(pl);  // its rate too
 
         setMode(Mode::Recording);
+        // This run has its rate (takeRunningAttempt); starting over goes back
+        // to it, whatever is typed in between.
+        rs.m_nextRunTakesRate = false;
 
         bool const twoPlayer = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
         for (int lane = 0; lane < (twoPlayer ? 2 : 1); ++lane) {
@@ -2187,6 +2221,11 @@ namespace gucci {
             replay.m_savedFrom.clear();
         if (m == Mode::Recording && !runPlaysMacro && beginRecordingFromOff())
             return;
+        // GucciBot (2026-12-27): from Play with nothing loaded, in a level: the
+        // run that's going is the recording's, at the rate it runs at
+        // (beginResumeRecording does this for a macro that plays).
+        if (m == Mode::Recording && isPlaying() && !runPlaysMacro && replay.m_actionAtom.empty() && PlayLayer::get())
+            userTpsSaved = 0.0;
         setMode(m);
     }
 
@@ -2556,6 +2595,27 @@ namespace gucci {
     void GucciEngine::recordTpsChange(double tps) {
         if (!isRecording()) {
             log::warn("[GucciBot] recordTpsChange: not recording, ignored");
+            return;
+        }
+        // GucciBot (2026-12-27): typed while nothing of a run is going (no
+        // level open or no playtest on, the level beaten, or the player dead
+        // with no checkpoint to go back to), it's the next run's. As a change
+        // at the end of the old one it was cleared with it, and the game went
+        // back to the rate before.
+        auto* pl = PlayLayer::get();
+        auto* editor = LevelEditorLayer::get();
+        bool const running = pl ? !pl->m_hasCompletedLevel &&
+                                      (!pl->m_playerDied || pl->m_isPracticeMode || pl->m_isPlatformer)
+                                : editor && editor->m_playbackMode == PlaybackMode::Playing;
+        if (!running) {
+            replay.m_nextRunTakesRate = true;
+            log::info("[GucciBot] TPS set to {} with no run going: the next recording starts at it", tps);
+            return;
+        }
+        // Typed before the run's first tick, it's the rate the run starts at.
+        if (updater.getFrame() == 0) {
+            replay.m_initialTPS = updater.m_tps;
+            log::info("[GucciBot] This recording starts at {} TPS", updater.m_tps);
             return;
         }
         // At frame + 1, like an input: playback looks actions up one frame
@@ -3308,7 +3368,11 @@ namespace gucci {
         if (it == settingsPresets.end())
             return false;
         auto const& p = *it;
+        bool const newRate = p.tps != updater.m_tps;
         updater.setTps(p.tps);
+        // GucciBot (2026-12-27): while recording, as if typed (the Tick rate row).
+        if (newRate && isRecording())
+            recordTpsChange(p.tps);
         updater.m_speedhack = p.speedhack;
         updater.m_lockDelta = p.lockDelta;
         updater.m_lockDeltaMode = GucciUpdater::LockDeltaMode::Accuracy;  // Accuracy only, whatever the preset saved

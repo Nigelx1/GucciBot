@@ -231,6 +231,11 @@ namespace gucci::ui::pages {
                 return;
             }
             Actions& a = macro();
+            // Started here from nothing, so it's laid out at the rate the game
+            // runs at. The one in memory is still the last macro's, and Save
+            // writes that (2026-12-27).
+            if (a.empty())
+                GucciEngine::get()->replay.m_initialTPS = GucciEngine::get()->updater.m_tps;
             s.history.record(a, d.result, d.label, s.sel, d.selection);
             a = std::move(d.result);
             s.sel = std::move(d.selection);

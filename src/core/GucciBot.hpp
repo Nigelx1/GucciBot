@@ -331,13 +331,22 @@ namespace gucci {
         std::vector<std::pair<double, double>> m_clickIntervalsSec;
         double m_clickBarTps = 240.0;
 
-        // The TPS the loaded macro was actually recorded at, as opposed to the
-        // TPS the game is running now. Silicate keeps this; GucciBot's port
+        // The TPS the macro in memory starts at, as opposed to the TPS the
+        // game is running now: the file's, or the one its recording began at
+        // (onReset, takeRunningAttempt). Silicate keeps this; GucciBot's port
         // dropped it and kept only the TPS *actions* inside the atom, which
         // say when TPS changes mid-run but not what the macro started at.
-        // Used to warn when a macro recorded at one rate is played back at
-        // another, which silently changes what every frame window means.
+        // It's what Save writes. Also used to warn when a macro recorded at
+        // one rate is played back at another, which silently changes what
+        // every frame window means.
         double m_initialTPS = 240.0;
+        // GucciBot (2026-12-27): the next recording that starts over from the
+        // beginning starts at the rate the game runs at then. Off only while
+        // the macro in memory is that recording's own run: with TPS changes in
+        // it, a restart goes back to the rate it began at (applyTpsAtIndex),
+        // unless a rate was typed while nothing of a run was going, or the
+        // Speed card's button says to keep this one.
+        bool m_nextRunTakesRate = true;
         // Whether the macro's run began at a start position: taken at each
         // full restart while recording, read from the file on load, and
         // saved as GBR6_FROM_START_POS, which is what the Macro card's

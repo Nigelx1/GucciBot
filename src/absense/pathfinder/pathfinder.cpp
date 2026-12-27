@@ -514,6 +514,11 @@ bool AbsensePathfinder::start() {
     }
     updater.m_backwardsStepping = true;
     (void)0;  /* notifyChange: GucciBot's fields are plain */
+            // GucciBot (2026-12-27): at the rate the game runs at now, the one
+            // this attempt was played at so far. Leaving playback puts back the
+            // one from before it: the search went on at that, and its macro
+            // said the other (beginResumeRecording does this too).
+            gucci::GucciEngine::get()->userTpsSaved = 0.0;
     if (!updater.m_lockDelta) {
         updater.m_lockDelta = true;
         (void)0;  /* notifyChange: GucciBot's fields are plain */

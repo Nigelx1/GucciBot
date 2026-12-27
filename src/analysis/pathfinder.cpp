@@ -1574,6 +1574,9 @@ namespace gucci {
         // random numbers and first clicks, and safe mode marked it as cheated
         // (hacks/safemode.cpp, resetLevel), so it didn't count. The attempt
         // the search was in keeps its mark until the restart is done.
+        // GucciBot (2026-12-27): the rate the search ran at first: switching
+        // off can put back the one from before playback.
+        double const searchTps = gb->updater.m_tps;
         gb->setMode(GucciEngine::Mode::Idle);
         if (pl) {
             gb->updater.m_fullReset = true;
@@ -1599,8 +1602,10 @@ namespace gucci {
                 return a.m_frame < b.m_frame;
             });
             gb->replay.m_actionAtom.m_actions = committed;
-            // Found on this game: what Save says the macro was made on.
+            // Found on this game: what Save says the macro was made on, and
+            // the rate the search ran at (it was the last loaded macro's).
             gb->replay.stampMadeHere();
+            gb->replay.m_initialTPS = searchTps;
             // GucciBot (2026-10-23): the frame windows in memory were measured
             // on the clicks this replaces. Saved below with the search's
             // macro, they would stand on clicks they were never measured on.

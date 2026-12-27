@@ -718,6 +718,24 @@ namespace gucci::ui {
                 }
             }
         }
+        // The TPS changes in the macro in memory.
+        size_t tpsChangesInMacro() {
+            auto const& actions = GucciEngine::get()->replay.m_actionAtom.m_actions;
+            return static_cast<size_t>(std::count_if(actions.begin(), actions.end(), [](gb::Action const& a) {
+                return a.m_type == gb::ActionType::TPS;
+            }));
+        }
+
+        // GucciBot (2026-12-27): the macro in memory is from another rate than
+        // the game runs at: one was typed in since it was recorded or loaded. A
+        // macro is ticks, so at another rate it's another run. (One with TPS
+        // changes in it sets its own rate at every start.)
+        bool macroAtOtherRate() {
+            auto* gb = GucciEngine::get();
+            return !gb->replay.m_actionAtom.empty() && !gb->isRecording() &&
+                   std::abs(gb->updater.m_tps - gb->replay.m_initialTPS) > 0.01 && tpsChangesInMacro() == 0;
+        }
+
 
         // The loaded macro to the replays folder, under its name and the
         // theme's extension: the Macro page's Save and Compact Mode's. With
@@ -742,8 +760,13 @@ namespace gucci::ui {
             bool const written = gb->replay.save(path);
             gb->reloadMacroList();
             g_saveNoteOk = written;
-            g_saveNote = written ? fmt::format("Saved \"{}\".", name)
-                                 : fmt::format("Couldn't save \"{}\": the file couldn't be written.", name);
+            // At another rate the macro still keeps its own (GucciReplaySystem::
+            // save); one that's wrong in the file is changed in Macro Tools.
+            g_saveNote = !written ? fmt::format("Couldn't save \"{}\": the file couldn't be written.", name)
+                         : macroAtOtherRate()
+                             ? fmt::format("Saved \"{}\" at {:g} TPS, its own rate. Macro Tools can change it.", name,
+                                           gb->replay.m_initialTPS)
+                             : fmt::format("Saved \"{}\".", name);
         }
 
         // GucciBot (2026-11-16), Nigel: "we gotta be able to append stuff, so
@@ -1952,6 +1975,27 @@ namespace gucci::ui {
             }
             kit::RowEnd();
         }
+        // GucciBot (2026-12-27): a rate typed while recording goes into the
+        // macro from that tick on, and a recording that starts over goes back
+        // to the rate it began at. Said here, with a way to keep the new one.
+        void recordedRatesNote() {
+            auto* gb = GucciEngine::get();
+            size_t const changes = gb->isRecording() ? tpsChangesInMacro() : 0;
+            if (changes == 0)
+                return;
+            double const now = gb->updater.m_tps, start = gb->replay.m_initialTPS;
+            if (gb->replay.m_nextRunTakesRate) {
+                kit::Note(fmt::format("The next recording starts at {:g} TPS.", now).c_str());
+                return;
+            }
+            kit::Note(fmt::format("The new rate is in the macro from here on ({} in it so far). If you start over, it "
+                                  "goes back to {:g} TPS.",
+                                  changes == 1 ? "1 TPS change" : fmt::format("{} TPS changes", changes), start)
+                          .c_str());
+            if (now != start && kit::Button(fmt::format("Keep {:g} when I start over", now).c_str(), Tone::Plain))
+                gb->replay.m_nextRunTakesRate = true;
+        }
+
 
         // Tick rate and Game speed: the Speed card's rows, and Compact Mode's
         // (without the hints there).
@@ -1985,6 +2029,8 @@ namespace gucci::ui {
                 if (gb->isRecording())
                     gb->recordTpsChange(tps);
             }
+            if (hints)
+                recordedRatesNote();
             kit::RowEnd();
             gameSpeedRow(hints);
         }
@@ -2063,6 +2109,18 @@ namespace gucci::ui {
             kit::Hint(fmt::format("{} actions  |  {:.0f} TPS{}", actions.size(), gb->updater.m_tps,
                                   calcReady ? "" : "  |  Calculate needs a level open, a loaded macro and Play mode")
                           .c_str());
+            if (macroAtOtherRate()) {
+                double const own = gb->replay.m_initialTPS;
+                kit::Note(fmt::format("This macro is from {:g} TPS and the game runs at {:g}. It only plays right at "
+                                      "its own rate.",
+                                      own, gb->updater.m_tps)
+                              .c_str(),
+                          Tone::Warn);
+                if (kit::Button(fmt::format("Use {:g} TPS", own).c_str(), Tone::Plain)) {
+                    gb->updater.setTps(own);
+                    Mod::get()->setSavedValue<double>("eng_tick_rate", gb->updater.m_tps);
+                }
+            }
             saveNoteRow();
             if (!gb->startPosWarning.empty())
                 kit::Note(gb->startPosWarning.c_str(), Tone::Warn);

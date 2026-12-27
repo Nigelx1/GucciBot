@@ -435,6 +435,7 @@ namespace gucci::mcp {
                 out["mode"] = modeName(gb->mode);
                 out["frame"] = (int64_t)gb->updater.getFrame();
                 out["tps"] = gb->updater.m_tps;
+                out["macro_tps"] = gb->replay.m_initialTPS;  // the rate the macro in memory starts at
                 out["speedhack"] = gb->updater.m_speedhack;
                 out["paused"] = gb->updater.m_paused;
                 {
