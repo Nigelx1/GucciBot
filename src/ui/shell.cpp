@@ -62,6 +62,7 @@
 #include "tools/selfcheck.hpp"
 
 #include <Geode/Geode.hpp>
+#include <Geode/ui/PopupManager.hpp>
 #include <imgui-cocos.hpp>
 
 #include <algorithm>
@@ -546,13 +547,18 @@ namespace gucci::ui {
     // GucciBot (2026-12-25, Nigel's ask): "some sort of starter notification
     // that says to press left alt (or option on mac)", "a first and only first
     // time thing". With whatever key it's on.
-    void startNote() {
-        constexpr const char* kShown = "start_message_shown";
-        if (Mod::get()->getSavedValue<bool>(kShown, false) || !botswitch::on() || standDownBot() || mcponly::launch())
-            return;
-        Mod::get()->setSavedValue(kShown, true);
+    // GucciBot (2026-12-27): once no popup is up any more. The setup check's
+    // (setup_check.cpp) has its button right where the message goes, and most
+    // new players see one: GD's Auto-Checkpoints are on by default.
+    static void startNoteOnceClear() {
         // Next frame: the main menu calls this while it's being made.
         Loader::get()->queueInMainThread([] {
+            auto* scene = CCScene::get();
+            if (!scene || PopupManager::get().hasPendingPopups() || scene->getChildByType<FLAlertLayer>(0)) {
+                startNoteOnceClear();
+                return;
+            }
+            Mod::get()->setSavedValue("start_message_shown", true);
             std::string text = "Pause a level and press the GucciBot button to open the menu";
 #if !defined(GEODE_IS_MOBILE)
             // As saved: the settings load with ImGui, which can be later.
@@ -571,6 +577,15 @@ namespace gucci::ui {
                 note->show();
             log::info("[start message] {}", text);
         });
+    }
+
+    void startNote() {
+        static bool s_waiting = false;
+        if (s_waiting || Mod::get()->getSavedValue<bool>("start_message_shown", false) || !botswitch::on() ||
+            standDownBot() || mcponly::launch())
+            return;
+        s_waiting = true;
+        startNoteOnceClear();
     }
 
     int activeThemeId() {
