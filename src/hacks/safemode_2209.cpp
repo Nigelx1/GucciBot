@@ -64,12 +64,14 @@ using gucci::GucciEngine;
 namespace v2091 = gucci::gdaddr::v2091;
 
 // The Mac's bindings have no address for PlayLayer::dtBumpCell and
-// GJGameLevel::dtBumpBucket, so those two are hooked by address there.
+// GJGameLevel::dtBumpBucket, so those two are hooked by address there. (On
+// iPhone nothing hooks them: GB_FEWER_GUARDS, safemode_2209.hpp.)
 #if defined(GEODE_IS_MACOS)
 #define GB_DT_BY_ADDRESS 1
 #else
 #define GB_DT_BY_ADDRESS 0
 #endif
+#define GB_DT_BY_NAME (!GB_DT_BY_ADDRESS && !GB_FEWER_GUARDS)
 
 #if defined(GEODE_IS_WINDOWS)
 // The named fields this file leans on, at the offsets GD's own code uses for
@@ -84,6 +86,11 @@ static_assert(offsetof(GJBaseGameLayer, m_isTestMode) == 0x3328, "GJBaseGameLaye
 static_assert(offsetof(GJBaseGameLayer, m_level) == 0x878, "GJBaseGameLayer::m_level moved");
 static_assert(offsetof(GJBaseGameLayer, m_player1) == 0xdb8, "GJBaseGameLayer::m_player1 moved");
 static_assert(offsetof(GJBaseGameLayer, m_player2) == 0xdc0, "GJBaseGameLayer::m_player2 moved");
+// What KeepRecords (below) puts back: dtCommitPlaytime adds to the first two
+// (0x51e94c, 0x51e952), and the upload asks the third (0x2268f0).
+static_assert(offsetof(GJGameLevel, m_sessionPlayTime) == 0x740, "GJGameLevel::m_sessionPlayTime moved");
+static_assert(offsetof(GJGameLevel, m_totalPlayTime) == 0x744, "GJGameLevel::m_totalPlayTime moved");
+static_assert(offsetof(GJGameLevel, m_deathDataPendingUpload) == 0x7b8, "GJGameLevel::m_deathDataPendingUpload moved");
 #pragma clang diagnostic pop
 #endif
 
@@ -558,6 +565,49 @@ namespace {
         unsigned* m_count = nullptr;
         unsigned m_was = 0;
     };
+
+#if GB_FEWER_GUARDS
+    // GucciBot (2026-12-27): a shielded run's playtime and its deaths' "send
+    // these" mark, where GD's own functions for them can't be hooked.
+    // dtCommitPlaytime adds the time since the last commit to two of the
+    // level's numbers and counts on from there. Four of GD's functions call it
+    // (read from its Windows code: a death 0x512a76, a completion 0x506e93, a
+    // pause 0x51a3f3, leaving the level 0x51b124), so around each of them the
+    // numbers are put back: what a shielded run added is gone, and it doesn't
+    // reach the next attempt either.
+    //
+    // The upload (GameLevelManager::uploadDeathData) sends the levels with that
+    // mark. A shielded death doesn't get into their data (BeforeGdRecords above)
+    // and doesn't set the mark here, so what goes out is what honest runs left.
+    class KeepRecords {
+    public:
+        KeepRecords(PlayLayer* pl, bool on) {
+            if (!on || !pl || !pl->m_level)
+                return;
+            m_level = pl->m_level;
+            m_session = m_level->m_sessionPlayTime;
+            m_total = m_level->m_totalPlayTime;
+            m_pending = m_level->m_deathDataPendingUpload;
+        }
+        ~KeepRecords() {
+            if (!m_level)
+                return;
+            if (m_level->m_totalPlayTime != m_total || m_level->m_sessionPlayTime != m_session)
+                ++g_counts.playtimeShielded;
+            m_level->m_sessionPlayTime = m_session;
+            m_level->m_totalPlayTime = m_total;
+            m_level->m_deathDataPendingUpload = m_pending;
+        }
+        KeepRecords(KeepRecords const&) = delete;
+        KeepRecords& operator=(KeepRecords const&) = delete;
+
+    private:
+        Ref<GJGameLevel> m_level;
+        int m_session = 0;
+        int m_total = 0;
+        bool m_pending = false;
+    };
+#endif
 }  // namespace
 
 class $modify(GB2209SafeDeath, PlayLayer) {
@@ -565,7 +615,13 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         // Right before GD's own: noclip and the rest decide first whether
         // there is a death at all.
         (void)self.setHookPriority("PlayLayer::destroyPlayer", Priority::VeryLate);
+#if GB_FEWER_GUARDS
+        (void)self.setHookPriority("PlayLayer::levelComplete", Priority::VeryLate);
+        (void)self.setHookPriority("PlayLayer::pauseGame", Priority::VeryLate);
+        (void)self.setHookPriority("PlayLayer::onQuit", Priority::VeryLate);
+#else
         (void)self.setHookPriority("PlayLayer::dtCommitPlaytime", Priority::VeryLate);
+#endif
         (void)self.setHookPriority("PlayLayer::resetLevel", Priority::VeryLate);
         addGuards(self);
     }
@@ -578,9 +634,25 @@ class $modify(GB2209SafeDeath, PlayLayer) {
             g_visit.counted = true;
         safemode::NoProgress guard(this, shield);
         BeforeGdRecords early(this, shield && !checks().flags);
+#if GB_FEWER_GUARDS
+        KeepRecords keep(this, shield);
+#endif
         PlayLayer::destroyPlayer(player, object);
     }
 
+#if GB_FEWER_GUARDS
+    // The other three that commit the playtime (KeepRecords above); onQuit is
+    // further down.
+    void levelComplete() {
+        KeepRecords keep(this, safemode::runShielded());
+        PlayLayer::levelComplete();
+    }
+
+    void pauseGame(bool unfocused) {
+        KeepRecords keep(this, safemode::runShielded());
+        PlayLayer::pauseGame(unfocused);
+    }
+#else
     void dtCommitPlaytime() {
         bool const shield = safemode::runShielded();
         if (shield)
@@ -596,6 +668,7 @@ class $modify(GB2209SafeDeath, PlayLayer) {
         safemode::NoProgress guard(this, shield, false);
         PlayLayer::dtCommitPlaytime();
     }
+#endif
 
     // The level's practice attempt count, which 2.209 added: kept where it
     // was through a shielded reset, as safemode.cpp keeps the normal one
@@ -628,7 +701,7 @@ class $modify(GB2209SafeDeath, PlayLayer) {
             practice = was;
     }
 
-#if !GB_DT_BY_ADDRESS
+#if GB_DT_BY_NAME
     int dtBumpCell(int a, int b, int c) {
         if (deathWriteHeld())
             return 0;  // destroyPlayer ignores what it returns
@@ -640,7 +713,12 @@ class $modify(GB2209SafeDeath, PlayLayer) {
     // the playtime on the way out.
     void onQuit() {
         Ref<GJGameLevel> const level = m_level;
-        PlayLayer::onQuit();
+        {
+#if GB_FEWER_GUARDS
+            KeepRecords keep(this, safemode::runShielded());
+#endif
+            PlayLayer::onQuit();
+        }
         if (level && g_visit.open)
             g_visit.now = recordsOf(level);
         g_visit.open = false;
@@ -652,13 +730,17 @@ class $modify(GB2209SafeDeathLevel, GJGameLevel) {
         addGuards(self);
     }
 
+    // (These are the second line of defense: a shielded death doesn't reach
+    // them. Where they have no known address, there is only the first.)
+#if !GB_FEWER_GUARDS
     void dtBumpRun(gd::string& s, int a, int b) {
         if (deathWriteHeld())
             return;
         GJGameLevel::dtBumpRun(s, a, b);
     }
+#endif
 
-#if !GB_DT_BY_ADDRESS
+#if GB_DT_BY_NAME
     void dtBumpBucket(gd::string& s, int a) {
         if (deathWriteHeld())
             return;
@@ -678,6 +760,7 @@ class $modify(GB2209SafeDeathLevel, GJGameLevel) {
     // (GJBaseGameLayer's m_recordString) through saveNewScore. A shielded
     // completion runs with GD's test-mode flag up, which should already keep
     // it out; this holds it back too.
+#if !GB_FEWER_GUARDS
     void saveNewScore(int value, int type, int ticks, int clicks, int coins, gd::string inputs, bool save) {
         if (PlayLayer::get() && safemode::runShielded()) {
             ++g_counts.scoresBlocked;
@@ -686,6 +769,7 @@ class $modify(GB2209SafeDeathLevel, GJGameLevel) {
         }
         GJGameLevel::saveNewScore(value, type, ticks, clicks, coins, inputs, save);
     }
+#endif
 };
 
 #if GB_DT_BY_ADDRESS
@@ -733,6 +817,7 @@ $execute {
 // passed (GucciBot, 2026-12-22: nobody has seen yet that a shielded death stays
 // out of the data on such a platform, and what's sent can't be taken back. GD
 // keeps the data, as it does for a player who isn't signed in).
+#if !GB_FEWER_GUARDS  // (iPhone: KeepRecords above has what happens there)
 namespace {
     bool holdUpload() {
         return safemode::forced() || GucciEngine::get()->protectedMode || !checks().flags ||
@@ -749,12 +834,16 @@ namespace {
         note("held back GD's death-data upload");
         return true;
     }
+}  // namespace
+#endif
 
+namespace {
     // The hook that asks it. The probe calls GD's upload only while it's in.
     Hook* g_uploadHook = nullptr;
 }  // namespace
 
-#if defined(GEODE_IS_WINDOWS)
+#if GB_FEWER_GUARDS
+#elif defined(GEODE_IS_WINDOWS)
 // Hooked by address: Windows' bindings give it no return type (GD's only
 // caller doesn't look at one).
 namespace {
@@ -789,8 +878,9 @@ namespace {
         if (!g_uploadHook || !g_uploadHook->isEnabled())
             return false;
         // Through the hook: a hooked function runs the hook first.
-        auto* glm = GameLevelManager::sharedState();
-#if defined(GEODE_IS_WINDOWS)
+        [[maybe_unused]] auto* glm = GameLevelManager::sharedState();
+#if GB_FEWER_GUARDS
+#elif defined(GEODE_IS_WINDOWS)
         reinterpret_cast<UploadFn>(geode::base::get() + v2091::kUploadDeathData.offset)(glm);
 #else
         glm->uploadDeathData();
@@ -978,6 +1068,10 @@ class $modify(GB2209PlatformerSave, PlayLayer) {
     }
 };
 
+// (On iPhone GD writes its journal by itself: what it writes there is the
+// level's own save text and numbers, which a held writePersistentSave and the
+// other guards have left as they were. Read from its Windows code, 0x223320.)
+#if !GB_FEWER_GUARDS
 class $modify(GB2209PlatformerJournal, GameLevelManager) {
     static void onModify(auto& self) {
         addGuards(self);
@@ -995,6 +1089,7 @@ class $modify(GB2209PlatformerJournal, GameLevelManager) {
         GameLevelManager::writePlatformerSaveJournal(level);
     }
 };
+#endif
 
 // ---- 2. GD's own speed (Nigel's rule 2, Silicate 1.1.2's way)
 //
@@ -1121,7 +1216,7 @@ $execute {
                          speedKeybindMidhook);
 }
 #else
-// GucciBot (2026-12-22): the same two keys on macOS and Android, which have no
+// GucciBot (2026-12-22): the same two keys on macOS, Android and iOS, which have no
 // midhooks. GD's own rule for them (read from its Windows code, 0x672be5 to
 // 0x672da4) with the step going to GucciBot's speed instead: they act when the
 // key goes down, in the editor's playtest or in a level from the editor, and
@@ -1160,6 +1255,8 @@ namespace {
         return "Mac (Apple silicon)";
 #elif defined(GEODE_IS_ANDROID64)
         return "Android (64-bit)";
+#elif defined(GEODE_IS_IOS)
+        return "iPhone or iPad";
 #else
         return "Android (32-bit)";
 #endif
@@ -1184,6 +1281,14 @@ namespace {
         auto const is = guardIs(hooks, needs);
         return is == GuardIs::Waiting ? GuardIs::InForNow : is;
     }
+
+#if GB_FEWER_GUARDS
+    // ... and one whose function has no known address: the hooks that do its work.
+    GuardIs guardAround(std::initializer_list<std::string_view> hooks) {
+        auto const is = guardIs(hooks);
+        return is == GuardIs::In ? GuardIs::AnotherWay : is;
+    }
+#endif
 
 #if GB_DT_BY_ADDRESS
     // ... and one hooked by address.
@@ -1212,6 +1317,7 @@ safereport::Report safemode::safetyReport() {
     std::string const build = GB_BUILD_LABEL;  // "2026-12-22-a (what changed)": its name is enough here
     f.about = fmt::format("{}, build {}, {}", buildLabel(), build.substr(0, build.find(' ')), platformName());
     f.off = !live();
+    f.deathsHeld = !GB_FEWER_GUARDS;
 
     f.checks = {
         {"No-progress flags", stateOf(k.flags)},
@@ -1222,8 +1328,17 @@ safereport::Report safemode::safetyReport() {
     };
     f.guards = {
         {"Deaths", guardEitherWay({"PlayLayer::destroyPlayer"}, k.flags)},
-        {"Deaths from a start position", guardIs({"GJGameLevel::dtBumpRun"})},
         {"Order of deaths", guardIs({"GJGameLevel::dtAppendOrder"})},
+#if GB_FEWER_GUARDS
+        {"Deaths from a start position", guardAround({"PlayLayer::destroyPlayer"})},
+        {"Deaths per percent", guardAround({"PlayLayer::destroyPlayer"})},
+        {"Death markers", guardAround({"PlayLayer::destroyPlayer"})},
+        {"Death-data upload", guardAround({"PlayLayer::destroyPlayer"})},
+        {"Playtime", guardAround({"PlayLayer::destroyPlayer", "PlayLayer::levelComplete", "PlayLayer::pauseGame",
+                                  "PlayLayer::onQuit"})},
+        {"Leaderboard times", guardAround({"PlayLayer::levelComplete"})},
+#else
+        {"Deaths from a start position", guardIs({"GJGameLevel::dtBumpRun"})},
 #if GB_DT_BY_ADDRESS
         {"Deaths per percent", guardAt(v2091::kDtBumpBucket)},
         {"Death markers", guardAt(v2091::kDtBumpCell)},
@@ -1233,13 +1348,18 @@ safereport::Report safemode::safetyReport() {
 #endif
         {"Death-data upload", guardIs({"GameLevelManager::uploadDeathData"})},
         {"Playtime", guardIs({"PlayLayer::dtCommitPlaytime"})},
-        {"Practice attempts", guardEitherWay({"PlayLayer::resetLevel"}, k.practiceAttempts)},
         {"Leaderboard times", guardIs({"GJGameLevel::saveNewScore"})},
+#endif
+        {"Practice attempts", guardEitherWay({"PlayLayer::resetLevel"}, k.practiceAttempts)},
         {"Achievements", guardIs({"AchievementManager::reportAchievementWithID"})},
         {"Platformer saves", guardEitherWay({"PlayLayer::writePersistentSave", "PlayLayer::loadPersistentCheckpoint",
                                              "PlayLayer::postUpdate", "PlayLayer::resetLevel"},
                                             k.saveCheckpoint)},
+#if GB_FEWER_GUARDS
+        {"Platformer save journal", guardAround({"PlayLayer::writePersistentSave"})},
+#else
         {"Platformer save journal", guardIs({"GameLevelManager::writePlatformerSaveJournal"})},
+#endif
         {"GD's speed held at 1x", guardEitherWay({"GJBaseGameLayer::applyTimeWarp"}, k.speed)},
         {"GD's speed slider", guardIs({"TimeSpeedControl::init", "TimeSpeedControl::timeSliderChanged"})},
 #if GB_GD2091_SITES

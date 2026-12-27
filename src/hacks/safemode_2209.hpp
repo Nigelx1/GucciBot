@@ -18,10 +18,10 @@
 // None of it is in the GD 2.2081 file: everything here is behind
 // GB_SAFETY_2209, which is 0 there.
 //
-// GucciBot (2026-12-22): macOS and Android too. The guards are the same on
-// every platform, and they hold where GucciBot knows GD's own file: each raw
-// field is used only once GD's code around it was found where it should be.
-// The Mac's and Android's files haven't been read yet (core/gd_safety_sites.hpp).
+// GucciBot (2026-12-22): macOS and Android too, and iPhone since 2026-12-27.
+// The guards are the same on every platform, and they hold where GucciBot knows
+// GD's own file: each raw field is used only once GD's code around it was found
+// where it should be. Only Windows' file has been read (core/gd_safety_sites.hpp).
 // Until they are, what needs such a check stays off there and every run counts
 // as a cheat; the log and Settings > Diagnostics say so.
 
@@ -29,26 +29,38 @@
 
 #include <Geode/Geode.hpp>
 
-#if GB_GEODE6 && (defined(GEODE_IS_WINDOWS) || defined(GEODE_IS_MACOS) || defined(GEODE_IS_ANDROID))
+#if GB_GEODE6
 #define GB_SAFETY_2209 1
 #else
 #define GB_SAFETY_2209 0
 #endif
 
-// GucciBot (2026-12-25): an iPhone or iPad on GD 2.2091. The guards above
-// aren't built there yet: five of the functions they hook have no known
-// address in that file. GD 2.2081's half (hacks/safemode.cpp) still runs, but a
-// run can count, so GucciBot says so: once when the game opens, and by the safe
-// mode switches (Nigel, 2026-12-25).
-#if GB_GEODE6 && !GB_SAFETY_2209
-#define GB_NO_SAFETY_HERE 1
-namespace gucci::safemode {
-    inline constexpr const char* kNoSafetyHere =
-        "GucciBot on iPhone and iPad with GD 2.2091 is new and not tested on a real iPhone yet. Safe mode doesn't "
-        "work here yet: anything the bot does can count as your own progress and be sent to GD's servers.";
+// GucciBot (2026-12-27): iPhone and iPad too. Seven of the functions the
+// guards hook have no known address in the iPhone's GD 2.2091:
+// GJGameLevel::dtBumpRun, dtBumpBucket and saveNewScore,
+// PlayLayer::dtBumpCell and dtCommitPlaytime, and GameLevelManager's
+// uploadDeathData and writePlatformerSaveJournal. What they guard is kept to
+// the rules from the functions around them there; safemode_2209.cpp says how
+// at each. GB_TEST_FEWER_GUARDS makes a Windows file that does it the same
+// way, so that it can be tested.
+#if GB_SAFETY_2209 && (defined(GEODE_IS_IOS) || defined(GB_TEST_FEWER_GUARDS))
+#define GB_FEWER_GUARDS 1
+#else
+#define GB_FEWER_GUARDS 0
+#endif
+
+// GucciBot (2026-12-25): GucciBot is new on an iPhone or iPad with GD 2.2091,
+// and says so once when the game opens (Nigel). It also said that safe mode
+// didn't work there yet, until the guards were in (2026-12-27).
+#if GB_GEODE6 && defined(GEODE_IS_IOS)
+#define GB_NEW_ON_IPHONE 1
+namespace gucci {
+    inline constexpr const char* kNewOnIphone =
+        "GucciBot on iPhone and iPad with GD 2.2091 is new and not tested on a real iPhone yet. If something looks "
+        "wrong, please tell us. Settings > Diagnostics shows whether all of safe mode is in.";
 }
 #else
-#define GB_NO_SAFETY_HERE 0
+#define GB_NEW_ON_IPHONE 0
 #endif
 
 #if GB_SAFETY_2209

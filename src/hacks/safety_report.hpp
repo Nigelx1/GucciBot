@@ -55,6 +55,7 @@ namespace gucci::safereport {
     enum class GuardIs {
         In,
         InForNow,       // it has another way until its byte check is known
+        AnotherWay,     // GD's own function for it has no known address: done from around it
         Waiting,        // for a byte check or an address nobody has read yet
         CheckFailed,    // its byte check failed, so it stays off
         Missing,        // a hook of it isn't in
@@ -95,6 +96,7 @@ namespace gucci::safereport {
     struct Facts {
         std::string about;
         bool off = false;  // GucciBot is switched off or stands down for another bot
+        bool deathsHeld = true;  // GD's death data isn't sent while a check isn't known (it can't be held on iPhone)
         std::vector<Check> checks;
         std::vector<Guard> guards;
         std::vector<Count> counts;
@@ -144,6 +146,8 @@ namespace gucci::safereport {
                 return {g.name + ": in", Mark::Good};
             case GuardIs::InForNow:
                 return {g.name + ": in, another way until GD's file is read", Mark::Good};
+            case GuardIs::AnotherWay:
+                return {g.name + ": in, another way", Mark::Good};
             case GuardIs::Waiting:
                 return {g.name + ": waiting for GD's file", Mark::Wait};
             case GuardIs::CheckFailed:
@@ -165,7 +169,7 @@ namespace gucci::safereport {
             ++(c.state == State::Passed ? passed : c.state == State::Failed ? failed : unknown);
         int in = 0, out = 0, waiting = 0;
         for (auto const& g : f.guards) {
-            in += g.is == GuardIs::In || g.is == GuardIs::InForNow;
+            in += g.is == GuardIs::In || g.is == GuardIs::InForNow || g.is == GuardIs::AnotherWay;
             out += g.is == GuardIs::Missing || g.is == GuardIs::CheckFailed;
             waiting += g.is == GuardIs::Waiting;
         }
@@ -191,9 +195,10 @@ namespace gucci::safereport {
         } else if (unknown || waiting) {
             r.verdict = "Waiting for GD's file";
             r.mark = Mark::Wait;
-            r.why = "Safe mode works here, with two differences from Windows until this GD's file has been read. Once the "
-                    "bot or a cheat was on in a platformer level, your checkpoints there aren't saved for that visit. "
-                    "And your deaths aren't sent to GD's servers.";
+            r.why = std::string("Safe mode works here, with ") + (f.deathsHeld ? "two differences" : "one difference") +
+                    " from Windows until this GD's file has been read. Once the "
+                    "bot or a cheat was on in a platformer level, your checkpoints there aren't saved for that visit." +
+                    (f.deathsHeld ? " And your deaths aren't sent to GD's servers." : "");
         } else {
             r.verdict = "Everything is in";
             r.mark = Mark::Good;

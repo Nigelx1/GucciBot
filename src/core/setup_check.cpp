@@ -5,7 +5,7 @@
 #include "core/GucciBot.hpp"
 #include "core/bot_switch.hpp"
 #include "ui/ui.hpp"
-#include "hacks/safemode_2209.hpp"  // GB_NO_SAFETY_HERE
+#include "hacks/safemode_2209.hpp"  // GB_NEW_ON_IPHONE
 
 #include <Geode/Geode.hpp>
 #include <Geode/loader/Hook.hpp>
@@ -458,12 +458,12 @@ namespace gucci::setupcheck {
             return;
         s_done = true;
 
-#if GB_NO_SAFETY_HERE
+#if GB_NEW_ON_IPHONE
         // Once, not on every start: it isn't something the player can fix.
         constexpr const char* kWarned = "iphone_2209_warned";
         if (!Mod::get()->getSavedValue<bool>(kWarned, false)) {
             Mod::get()->setSavedValue(kWarned, true);
-            PopupManager::get().alert("Heads Up", safemode::kNoSafetyHere, "Got It", nullptr, 420.f).showQueue();
+            PopupManager::get().alert("Heads Up", kNewOnIphone, "Got It", nullptr, 420.f).showQueue();
         }
 #endif
 

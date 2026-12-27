@@ -234,6 +234,16 @@ if(GB_FORCE_PORTABLE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE GB_FORCE_PORTABLE=1)
 endif()
 
+# TEST ONLY (2026-12-27): -DGB_TEST_FEWER_GUARDS=ON builds the Windows file for
+# GD 2.2091 with safe mode as an iPhone has it, where seven of GD's functions
+# can't be hooked (GB_FEWER_GUARDS, hacks/safemode_2209.hpp), so a hidden test
+# game can check that nothing counts that way either. Never set for a release.
+option(GB_TEST_FEWER_GUARDS "TEST ONLY: safe mode without the hooks an iPhone lacks" OFF)
+if(GB_TEST_FEWER_GUARDS)
+    message(WARNING "GB_TEST_FEWER_GUARDS: TEST build with an iPhone's safe mode. Never ship it.")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE GB_TEST_FEWER_GUARDS=1)
+endif()
+
 if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /bigobj /utf-8 /wd4201)
 endif()

@@ -1,7 +1,7 @@
 #pragma once
 
-// GucciBot (2026-12-22): safe mode's numbers for GD 2.2091 on macOS and
-// Android (hacks/safemode_2209.cpp). Windows' are in core/gd_addresses.hpp
+// GucciBot (2026-12-22): safe mode's numbers for GD 2.2091 on macOS, Android
+// and iOS (hacks/safemode_2209.cpp). Windows' are in core/gd_addresses.hpp
 // (Lane B), under the same names.
 //
 // Where a field is comes from Geode's bindings here (offsetof), not from a
@@ -26,7 +26,7 @@
 
 #include "core/gd_addresses.hpp"  // GuardedSite, GuardedCheck
 
-#if GB_GEODE6 && (defined(GEODE_IS_MACOS) || defined(GEODE_IS_ANDROID))
+#if GB_GEODE6 && (defined(GEODE_IS_MACOS) || defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS))
 
 #include <Geode/binding/GJBaseGameLayer.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
@@ -98,6 +98,15 @@ namespace gucci::gdaddr::v2091 {
     inline constexpr GuardedCheck kCheckIgnoreDamageOff{"Ignore Damage fields", {}};
     inline constexpr GuardedCheck kCheckPracticeAttempts{"GJGameLevel practice attempts", {}};
     inline constexpr GuardedCheck kCheckSaveCheckpoint{"PlayLayer platformer save checkpoint", {}};
+#elif defined(GEODE_IS_IOS)
+    // ==== ios: the iPhone and iPad game. Not read yet.
+    inline constexpr FileOffsets kFile{};
+    inline constexpr GuardedCheck kCheckFlags{"PlayLayer no-progress flags", {}};
+    inline constexpr GuardedCheck kCheckSpeed{"GD speed", {}};
+    inline constexpr GuardedCheck kCheckMusicSpeed{"GD music speed", {}};
+    inline constexpr GuardedCheck kCheckIgnoreDamageOff{"Ignore Damage fields", {}};
+    inline constexpr GuardedCheck kCheckPracticeAttempts{"GJGameLevel practice attempts", {}};
+    inline constexpr GuardedCheck kCheckSaveCheckpoint{"PlayLayer platformer save checkpoint", {}};
 #endif
 
     // ---- The fields, where the bindings have them (gd_addresses.hpp says what
@@ -156,4 +165,4 @@ namespace gucci::gdaddr::v2091 {
 
 } // namespace gucci::gdaddr::v2091
 
-#endif // GB_GEODE6 && (GEODE_IS_MACOS || GEODE_IS_ANDROID)
+#endif // GB_GEODE6 && (GEODE_IS_MACOS || GEODE_IS_ANDROID || GEODE_IS_IOS)

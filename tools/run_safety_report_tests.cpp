@@ -92,6 +92,16 @@ int main() {
         check("... one without says it waits", has(r, "Playtime: waiting for GD's file", Mark::Wait));
         check("... and only that one isn't counted as in", title(r, "Guards") == "Guards: 1 of 2 in");
         check("... GD's speed isn't made up", has(r, "GD's own speed: not known yet", Mark::Plain));
+        // An iPhone: some of GD's functions can't be hooked, so what they do is
+        // kept out from around them, and GD's death data can't be held back.
+        f.guards[1].is = GuardIs::AnotherWay;
+        f.deathsHeld = false;
+        r = write(f);
+        check("... an iPhone's guard from around is in", has(r, "Playtime: in, another way", Mark::Good) &&
+                                                            title(r, "Guards") == "Guards: 2 of 2 in");
+        check("... and it doesn't say the deaths aren't sent there",
+              r.why.find("one difference") != std::string::npos && r.why.find("deaths aren't sent") == std::string::npos &&
+                  r.why.find("your checkpoints there aren't saved") != std::string::npos);
         f.level.now.deaths = 7;
         r = write(f);
         check("... a death that got through is what it says first",

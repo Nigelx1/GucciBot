@@ -77,7 +77,6 @@
 #include <system_error>
 #include <Geode/utils/async.hpp>
 #include "core/geode_compat.hpp" // sha256
-#include "hacks/safemode_2209.hpp"  // GB_NO_SAFETY_HERE
 #include <thread>
 #include <cctype>
 
@@ -718,6 +717,7 @@ namespace gucci::ui {
                 }
             }
         }
+
         // The TPS changes in the macro in memory.
         size_t tpsChangesInMacro() {
             auto const& actions = GucciEngine::get()->replay.m_actionAtom.m_actions;
@@ -735,7 +735,6 @@ namespace gucci::ui {
             return !gb->replay.m_actionAtom.empty() && !gb->isRecording() &&
                    std::abs(gb->updater.m_tps - gb->replay.m_initialTPS) > 0.01 && tpsChangesInMacro() == 0;
         }
-
 
         // The loaded macro to the replays folder, under its name and the
         // theme's extension: the Macro page's Save and Compact Mode's. With
@@ -1975,6 +1974,7 @@ namespace gucci::ui {
             }
             kit::RowEnd();
         }
+
         // GucciBot (2026-12-27): a rate typed while recording goes into the
         // macro from that tick on, and a recording that starts over goes back
         // to the rate it began at. Said here, with a way to keep the new one.
@@ -1995,7 +1995,6 @@ namespace gucci::ui {
             if (now != start && kit::Button(fmt::format("Keep {:g} when I start over", now).c_str(), Tone::Plain))
                 gb->replay.m_nextRunTakesRate = true;
         }
-
 
         // Tick rate and Game speed: the Speed card's rows, and Compact Mode's
         // (without the hints there).
@@ -2029,9 +2028,9 @@ namespace gucci::ui {
                 if (gb->isRecording())
                     gb->recordTpsChange(tps);
             }
+            kit::RowEnd();
             if (hints)
                 recordedRatesNote();
-            kit::RowEnd();
             gameSpeedRow(hints);
         }
 
@@ -2109,6 +2108,7 @@ namespace gucci::ui {
             kit::Hint(fmt::format("{} actions  |  {:.0f} TPS{}", actions.size(), gb->updater.m_tps,
                                   calcReady ? "" : "  |  Calculate needs a level open, a loaded macro and Play mode")
                           .c_str());
+            saveNoteRow();
             if (macroAtOtherRate()) {
                 double const own = gb->replay.m_initialTPS;
                 kit::Note(fmt::format("This macro is from {:g} TPS and the game runs at {:g}. It only plays right at "
@@ -2121,7 +2121,6 @@ namespace gucci::ui {
                     Mod::get()->setSavedValue<double>("eng_tick_rate", gb->updater.m_tps);
                 }
             }
-            saveNoteRow();
             if (!gb->startPosWarning.empty())
                 kit::Note(gb->startPosWarning.c_str(), Tone::Warn);
             // Made on another GD version: it plays anyway, with this note.
@@ -2457,12 +2456,7 @@ namespace gucci::ui {
                 kit::SwitchRow("Safe mode", "On for this launch (a test run turned it on)", &on);
                 ImGui::EndDisabled();
             } else {
-#if GB_NO_SAFETY_HERE
-                engineSwitch("Safe mode", "Not finished on iPhone yet: a run can still count", &gb->protectedMode,
-                             "hack_safe_mode");
-#else
                 engineSwitch("Safe mode", "No progress or stats are saved", &gb->protectedMode, "hack_safe_mode");
-#endif
             }
             // Mega Hack's kind of switch (Nigel, 2026-11-02): everything safe
             // mode counts as a cheat, off at once and kept off. hacks/legit.hpp.
@@ -3709,13 +3703,8 @@ namespace gucci::ui {
             }
 
             // Auto safe mode and the cheat dot (hacks/safemode.hpp), dihmaster500's ask.
-#if GB_NO_SAFETY_HERE
-            kit::BeginCard("Safe mode", "Not finished on iPhone and iPad yet.");
-            kit::Note(safemode::kNoSafetyHere, Tone::Warn);
-#else
             kit::BeginCard("Safe mode", "While a cheat is on, a run doesn't count: no completion, no new best, "
                                         "nothing sent to the servers.");
-#endif
             if (safemode::forced())
                 kit::Note("A test run turned safe mode on for this launch: no run counts, cheat or not, until the "
                           "game is next started normally.",
