@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-25-k (All of 2.1 in one build: renders survive closing the game, TPS changes land on their own tick, Calculate measures dash orb releases, HUD outline, longer title cards, exact checkpoints on phones, Death Tracker left alone, and a broken icon position no longer closes the game)"
+    "2026-12-27-a (A macro says the tick rate it starts at, the Pathfinder lets the end of a level play out, a restart during the end animation starts clean, and safe mode covers more)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
