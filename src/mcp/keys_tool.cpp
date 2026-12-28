@@ -193,6 +193,8 @@ namespace gucci::mcp {
             int repeats = 0, repeated = 0;  // held: repeats sent, one a frame
             int noclipKey = -1;
             bool keyDown = false, ctrlDown = false, shiftDown = false;  // ours, still down
+            std::vector<int> with;  // more keys held with it: down a frame before it, up after it
+            bool withDown = false;
             matjson::Value out = matjson::Value::object();
         };
 
@@ -209,6 +211,10 @@ namespace gucci::mcp {
 #if !defined(GEODE_IS_IOS)
             if (j.keyDown)
                 geodeKey(static_cast<enumKeyCodes>(j.code), false, j.ctrlDown, j.shiftDown);
+            if (j.withDown)
+                for (int const w : j.with)
+                    geodeKey(static_cast<enumKeyCodes>(w), false, j.ctrlDown, j.shiftDown);
+            j.withDown = false;
             if (j.ctrlDown)
                 geodeKey(KEY_LeftControl, false, false, j.shiftDown);
             if (j.shiftDown)
@@ -233,6 +239,9 @@ namespace gucci::mcp {
                     if (j.ctrl)
                         geodeKey(KEY_LeftControl, true, true, j.shift);
                     j.ctrlDown = j.ctrl;
+                    for (int const w : j.with)
+                        geodeKey(static_cast<enumKeyCodes>(w), true, j.ctrl, j.shift);
+                    j.withDown = true;
                     j.step = 1;
                     return std::nullopt;
                 case 1: {  // a frame later, the key
@@ -255,6 +264,9 @@ namespace gucci::mcp {
                 case 2:  // up again, then the modifiers
                     geodeKey(k, false, j.ctrl, j.shift);
                     j.keyDown = false;
+                    for (int const w : j.with)
+                        geodeKey(static_cast<enumKeyCodes>(w), false, j.ctrl, j.shift);
+                    j.withDown = false;
                     if (j.ctrl)
                         geodeKey(KEY_LeftControl, false, false, j.shift);
                     j.ctrlDown = false;
@@ -376,8 +388,10 @@ namespace gucci::mcp {
                                                "it goes up");
             props["ctrl"] = prop("boolean", "Ctrl held (down a frame before the key, up after it)");
             props["shift"] = prop("boolean", "Shift held, the same way");
+            props["with"] = prop("string", "more keys held with it, like \"h\" or \"h,i\" (down a frame before the key, "
+                                           "up after it)");
             props["bind_noclip"] = prop("boolean",
-                                        "Noclip's hotkey bound to this key for the call (put back after, never "
+                                        "Noclip's hotkey bound to this key (with the ones in `with`, together) for the call (put back after, never "
                                         "saved), so the answer's noclip shows whether a hotkey on it fired");
             auto schema = matjson::Value::object();
             schema["type"] = "object";
@@ -404,9 +418,20 @@ namespace gucci::mcp {
                     job->repeats = std::clamp((int)a["repeats"].asInt().unwrapOr(0), 0, 30);
                     job->ctrl = a["ctrl"].asBool().unwrapOr(false);
                     job->shift = a["shift"].asBool().unwrapOr(false);
+                    std::string const with = a["with"].asString().unwrapOr("");
+                    for (size_t at = 0; at < with.size();) {
+                        size_t const end = std::min(with.find(',', at), with.size());
+                        int const code = keyCode(with.substr(at, end - at));
+                        if (code == 0)
+                            throw ToolError("with: the same names as key, with a comma between them");
+                        job->with.push_back(code);
+                        at = end + 1;
+                    }
                     if (a["bind_noclip"].asBool().unwrapOr(false)) {
                         job->noclipKey = ui::keys().onNoclip;
-                        ui::keys().onNoclip = job->code;
+                        auto all = job->with;
+                        all.push_back(job->code);
+                        ui::keys().onNoclip = keychord::together(all);
                     }
                     throw Defer{[job]() { return pollKey(*job); }, [job] { letGo(*job); }, 120};
                 },

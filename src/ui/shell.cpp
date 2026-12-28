@@ -32,6 +32,7 @@
 #include "ui/probe.hpp"
 #include "ui/right_click.hpp"
 #include "ui/search.hpp"
+#include "ui/switch_keys.hpp"
 #include "ui/state.hpp"
 #include "ui/themes.hpp"
 #include "ui/touch.hpp"
@@ -96,6 +97,8 @@ namespace gucci::ui {
         Keys g_keys;
         int* g_captureTarget = nullptr;
         int* g_justCaptured = nullptr;
+        bool g_captureShown = false;
+        keychord::Pick g_picked;  // the keys held down for g_captureTarget
         bool g_menuClosed = false;  // let go of the keyboard next frame (setOpen)
         // loadSettings has run, so themes::activeId() is the theme picked
         // (disguised() reads the saved choice until then).
@@ -106,6 +109,10 @@ namespace gucci::ui {
             const char* label;
             int Keys::*field;
             const char* hint = nullptr;
+            // Its switch, where the switch has another name than the hotkey
+            // (nullptr: the same name, in any card).
+            const char* card = nullptr;
+            const char* row = nullptr;
         };
         constexpr const char* kCompactTabHint =
             "Only while Compact Mode's window shows. Can be a key with Shift held";
@@ -126,7 +133,7 @@ namespace gucci::ui {
             {"key_rng_lock", "RNG lock", &Keys::onRngLock},
             {"key_layout_mode", "Layout mode", &Keys::onLayoutMode},
             {"key_no_mirror", "No mirror effect", &Keys::onNoMirror},
-            {"key_autoclicker", "Autoclicker", &Keys::onAutoclicker},
+            {"key_autoclicker", "Autoclicker", &Keys::onAutoclicker, nullptr, "Autoclicker", "On"},
             {"key_intentional_death", "Record an intentional death", &Keys::onIntentionalDeath},
             {"key_auto_flip", "Auto flip on death", &Keys::onAutoFlip},
             {"key_prevent_death", "Prevent death", &Keys::onPreventDeath},
@@ -135,8 +142,8 @@ namespace gucci::ui {
             {"key_compact_next", "Next compact tab", &Keys::onCompactNext, kCompactTabHint},
             {"key_compact_prev", "Previous compact tab", &Keys::onCompactPrev, kCompactTabHint},
             {"key_trajectory", "Show Trajectory", &Keys::onTrajectory},
-            {"key_hitboxes", "Hitboxes", &Keys::onHitboxes},
-            {"key_hitborders", "Hitborders", &Keys::onHitborders},
+            {"key_hitboxes", "Hitboxes", &Keys::onHitboxes, nullptr, "Hitboxes", "Show hitboxes"},
+            {"key_hitborders", "Hitborders", &Keys::onHitborders, nullptr, "Hitborders", "Show hitborders"},
         };
 
         // Engine switches the engine does not load itself (engine_core's
@@ -231,6 +238,7 @@ namespace gucci::ui {
             for (auto const& slot : kKeySlots)
                 g_keys.*(slot.field) = static_cast<int>(mod->getSavedValue<int64_t>(slot.saveKey, g_keys.*(slot.field)));
             keepMenuKey();
+            switchkeys::load();
             applySavedTheme();
             g_compact = mod->getSavedValue<bool>("ui_compact_mode", false);
             g_compactTab = compactTabNamed(mod->getSavedValue<std::string>("ui_compact_tab", "Macro"));
@@ -325,6 +333,7 @@ namespace gucci::ui {
         auto* mod = Mod::get();
         for (auto const& slot : kKeySlots)
             mod->setSavedValue<int64_t>(slot.saveKey, g_keys.*(slot.field));
+        switchkeys::save();
         // A test's theme and Animations (gucci_menu) are never saved: the
         // user's own choice stays.
         lapseTestLook();
@@ -356,7 +365,7 @@ namespace gucci::ui {
             // become the menu key); and whatever ImGui had active lets go too.
             // (anticroom's antics-counter beta.5 changelog: "Text boxes in the
             // menu staying selected after the menu closes".)
-            g_captureTarget = nullptr;
+            detail::setCaptureTarget(nullptr);
             g_menuClosed = true;
             openingvideo::answered();
         }
@@ -384,23 +393,47 @@ namespace gucci::ui {
         return g_captureTarget != nullptr;
     }
 
-    bool feedKeyCapture(int keyCode) {
+    bool feedKeyCapture(int keyCode, bool down) {
         if (!g_captureTarget)
             return false;
-        // Compact Mode's tab hotkeys can be a key with Shift held. Shift goes
-        // down first, so their buttons go on waiting for the key.
-        int hotkey = keyCode;
-        if (g_captureTarget == &g_keys.onCompactNext || g_captureTarget == &g_keys.onCompactPrev) {
+        int hotkey = 0;
+        if (keyCode == static_cast<int>(enumKeyCodes::KEY_Escape)) {
+            if (!down)
+                return false;
+        } else if (g_captureTarget == &g_keys.onCompactNext || g_captureTarget == &g_keys.onCompactPrev) {
+            // Compact Mode's tab hotkeys can be a key with Shift held. Shift goes
+            // down first, so their buttons go on waiting for the key.
+            if (!down)
+                return false;
             auto const got = keychord::captured(keyCode, shiftHeld());
             if (!got)
                 return true;
             hotkey = *got;
+        } else {
+            bool const mine = down || g_picked.has(keyCode);
+            auto const got = g_picked.on(keyCode, down);
+            if (!got)
+                return mine;
+            hotkey = *got;
         }
-        *g_captureTarget = keyCode == static_cast<int>(enumKeyCodes::KEY_Escape) ? 0 : hotkey;
+        *g_captureTarget = hotkey;
         g_justCaptured = g_captureTarget;
-        g_captureTarget = nullptr;
+        detail::setCaptureTarget(nullptr);
         saveSettings();
         return true;
+    }
+
+    bool severalKeysHotkey(int keyCode, keychord::Held const& held) {
+        return std::ranges::any_of(kKeySlots, [&](KeySlot const& slot) {
+            return keychord::completes(g_keys.*(slot.field), keyCode, held);
+        }) || switchkeys::anyCompletes(keyCode, held);
+    }
+
+    int* switchkeys::fixedKey(std::string_view card, std::string_view row) {
+        for (auto const& slot : kKeySlots)
+            if (slot.row ? row == slot.row && card == slot.card : row == slot.label)
+                return &(g_keys.*(slot.field));
+        return nullptr;
     }
 
     bool ctrlHeld() {
@@ -436,6 +469,13 @@ namespace gucci::ui {
     }
 
     std::string keyName(int k) {
+        if (keychord::isTogether(k)) {
+            std::string all;
+            for (int i = 0; i < keychord::kMostKeys; ++i)
+                if (int const one = keychord::keyAt(k, i))
+                    all += (all.empty() ? "" : " + ") + keyName(one);
+            return all;
+        }
         if (keychord::hasShift(k))
             return "Shift+" + keyName(keychord::keyOf(k));
         if (k == 0)
@@ -660,6 +700,22 @@ namespace gucci::ui {
         }
         void setCaptureTarget(int* target) {
             g_captureTarget = target;
+            g_captureShown = target != nullptr;
+            g_picked.clear();
+        }
+        void captureShown() {
+            g_captureShown = true;
+        }
+        // GucciBot (2026-12-27): a hotkey button left on "Press a key..." went
+        // on waiting after a click elsewhere had closed its window, and the
+        // next key pressed was bound to it: Left Alt, to close the menu.
+        void captureFrameBegin() {
+            if (g_captureTarget && !g_captureShown)
+                setCaptureTarget(nullptr);
+            g_captureShown = false;
+        }
+        int capturedSoFar() {
+            return g_picked.soFar();
         }
         bool takeCaptured(int* target) {
             if (g_justCaptured != target)
@@ -3865,13 +3921,25 @@ namespace gucci::ui {
                           .c_str(),
                       Tone::Muted);
 #else
-            kit::BeginCard("Keybinds", "Click a key, then press the new one. To unbind it, right-click it, or "
-                                       "click it and press Esc.");
+            kit::BeginCard("Keybinds", "Click a key, then press the new one, or hold two or three together (H + B). To "
+                                       "unbind it, right-click it, or click it and press Esc.");
             for (auto const& slot : kKeySlots)
                 if (kit::KeyRow(slot.label, slot.hint, &(g_keys.*(slot.field)))) {
                     keepMenuKey();
                     saveSettings();
                 }
+#if !defined(GEODE_IS_MOBILE)
+            // Switches given one of their own (ui/switch_keys.hpp).
+            kit::Hint("Any other switch in the menu can have one too: right-click the switch.");
+            for (auto& b : switchkeys::all()) {
+                if (b.key == 0 && detail::captureTarget() != &b.key)
+                    continue;
+                ImGui::PushID(&b);  // two switches can have the same name
+                if (kit::KeyRow(b.row.c_str(), fmt::format("{}, {}", b.page, b.card).c_str(), &b.key))
+                    saveSettings();
+                ImGui::PopID();
+            }
+#endif
 #endif
             kit::EndCard();
 
@@ -4474,6 +4542,33 @@ namespace gucci::ui {
             ImGui::End();
         }
 
+        // A switch's own hotkey went down (ui/switch_keys.hpp): its page is
+        // drawn once, off screen like the index above, and the switch takes a
+        // click there. Menu open or not.
+        void drawSwitchPress() {
+            std::string const* const title = switchkeys::wantedPage();
+            if (!title)
+                return;
+            for (int i = 0; i < kPageCount; ++i) {
+                if (kPages[i].title != *title || (kPages[i].hidden && kPages[i].hidden()))
+                    continue;
+                ImGui::SetNextWindowPos(ImVec2(-30000.f, -30000.f), ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(620.f, 480.f), ImGuiCond_Always);
+                ImGui::Begin("##gucci_switch_press", nullptr,
+                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
+                ImGui::PushID(i);
+                search::hiddenPage(kPages[i].title);
+                kPages[i].draw();
+                search::hiddenPage(nullptr);
+                ImGui::PopID();
+                ImGui::End();
+                break;
+            }
+            switchkeys::done();
+        }
+
         void drawMain() {
             // A search result picked last frame: its page.
             if (auto const picked = search::takePick())
@@ -4994,7 +5089,9 @@ namespace gucci::ui {
                     search::livePageBegin(kPages[i].title);
                     jumpDrawn = true;
                 }
+                switchkeys::page(kPages[i].title);
                 kPages[i].draw();
+                switchkeys::page(nullptr);
                 if (live)
                     search::livePageEnd();
                 layout::pageEnd();
@@ -5611,6 +5708,7 @@ namespace gucci::ui {
                 }
             }
 
+            detail::captureFrameBegin();
             look().refresh();
             sceneLook();
             brrrFollowsTheme();
@@ -5667,6 +5765,7 @@ namespace gucci::ui {
                 return;
             }
             drawOverlay();
+            drawSwitchPress();
             // The trainer lane over the trainer's level, menu open or not.
             pages::trainerLaneOverlay();
             // Video Mode: the click bar over the video instead of the menu,

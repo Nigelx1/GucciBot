@@ -38,7 +38,8 @@ namespace gucci::ui::search {
     inline bool recording() {
         return detail::g_rec;
     }
-    // The hidden index pass is drawing: pages skip their side effects (a
+    // The hidden index pass is drawing, or the one that presses a switch for
+    // its hotkey (ui/switch_keys.hpp): pages skip their side effects (a
     // trainer counting as open, the theme editor's preview, a captured key).
     inline bool indexing() {
         return detail::g_indexing;
@@ -78,6 +79,7 @@ namespace gucci::ui::search {
     bool wantIndex();
     void indexBegin();                    // the hidden pass starts
     void indexPage(const char* title);    // ... each page, before it draws
+    void hiddenPage(const char* title);   // one page, only to press a switch on it; nullptr after it
     void indexEnd();
     // Around the live page's draw (the full menu's ##page child).
     void livePageBegin(const char* title);

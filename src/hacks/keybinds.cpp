@@ -10,6 +10,7 @@
 #include "ui/pages.hpp"
 #include "ui/search.hpp"
 #include "ui/ui.hpp"
+#include "ui/switch_keys.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -35,9 +36,21 @@ namespace {
         return key == enumKeyCodes::KEY_Space || key == enumKeyCodes::KEY_Up || key == enumKeyCodes::KEY_W;
     }
 
+    // The keys down now, and whether the one going down makes a hotkey of
+    // several keys whole (hacks/key_chord.hpp): then none on that key alone
+    // goes off with it.
+    keychord::Held g_held;
+    bool g_several = false;
+
+    bool isHotkey(int bound, int pressed) {
+        if (keychord::isTogether(bound))
+            return g_several && keychord::completes(bound, pressed, g_held);
+        return bound != 0 && bound == pressed && !g_several;
+    }
+
     template <class F>
     bool fire(int bound, int pressed, F&& action) {
-        if (bound == 0 || bound != pressed)
+        if (!isHotkey(bound, pressed))
             return false;
         action();
         return true;
@@ -141,6 +154,8 @@ namespace {
                     ->show();
         });
         used |= fire(keys.onCompactMode, k, [&] { ui::setCompactMode(!ui::compactMode()); });
+        // And the switches with a hotkey of their own.
+        ui::switchkeys::press([&](int hotkey) { return isHotkey(hotkey, k); });
         return used;
     }
 
@@ -211,6 +226,12 @@ $execute {
     KeyboardInputEvent().listen(
         [](KeyboardInputData& d) {
             bool const down = d.action != KeyboardInputData::Action::Release;
+            // A release imgui-cocos takes never reaches the dispatcher, and
+            // that key would count as held from then on.
+            if (!down) {
+                g_held.on(static_cast<int>(d.key), false);
+                gucci::ui::feedKeyCapture(static_cast<int>(d.key), false);
+            }
             switch (d.key) {
                 case enumKeyCodes::KEY_LeftControl:
                 case enumKeyCodes::KEY_Control:
@@ -272,6 +293,21 @@ bool gucci::keybinds::shiftDown() {
     return g_shiftLeft || g_shiftRight;
 }
 #else
+#if GB_GEODE6 && !defined(GEODE_IS_IOS)
+// The same for the releases imgui-cocos takes on a Mac and on Android.
+$execute {
+    KeyboardInputEvent().listen(
+        [](KeyboardInputData& d) {
+            if (d.action == KeyboardInputData::Action::Release) {
+                g_held.on(static_cast<int>(d.key), false);
+                gucci::ui::feedKeyCapture(static_cast<int>(d.key), false);
+            }
+            return ListenerResult::Propagate;
+        },
+        -1000)
+        .leak();
+}
+#endif
 bool gucci::keybinds::ctrlDown() {
 #if defined(GEODE_IS_IOS)  // no keyboard dispatcher binding there
     return false;
@@ -322,8 +358,12 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
         auto* gb = GucciEngine::get();
 
         // A key-capture control in the menu takes the key first.
-        if (down && !repeat && ui::feedKeyCapture(k))
-            return false;
+        if (!repeat) {
+            g_held.on(k, down);
+            if (ui::feedKeyCapture(k, down))
+                return false;
+        }
+        g_several = down && ui::severalKeysHotkey(k, g_held);
         // Ctrl, Alt and the Windows/Command key as Geode set them for this
         // key: with one held it's some other shortcut, not one of the menu's
         // own keys below.
@@ -394,9 +434,9 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
         // Held-repeat keys: frame step and step back, only while paused.
         if (down && gb->updater.m_paused) {
             auto const& keys = ui::keys();
-            if (keys.onFrameStep != 0 && k == keys.onFrameStep)
+            if (isHotkey(keys.onFrameStep, k))
                 gb->updater.userStepForward();
-            if (keys.onBackStep != 0 && k == keys.onBackStep)
+            if (isHotkey(keys.onBackStep, k))
                 gb->updater.userStepBack();
         }
 
@@ -417,10 +457,11 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
         // generic, left and right key codes, as cocos numbers them on Windows
         static constexpr int kCodes[3][3] = {{0x10, 0xA0, 0xA1}, {0x11, 0xA2, 0xA3}, {0x12, 0xA4, 0xA5}};
         for (int m = 0; m < 3; m++) {
-            if (!now[m] || was[m])
+            if (now[m] == was[m])
                 continue;
             // A key-capture control in the menu takes it first, as the left key.
-            if (gucci::ui::feedKeyCapture(kCodes[m][1]) || ImGui::GetIO().WantTextInput)
+            g_held.on(kCodes[m][1], now[m]);
+            if (gucci::ui::feedKeyCapture(kCodes[m][1], now[m]) || !now[m] || ImGui::GetIO().WantTextInput)
                 continue;
             // GucciBot (2026-12-22): then Compact Mode's tab hotkeys, as in
             // gucciHandle: Control or Option could be picked for one and did
@@ -429,6 +470,12 @@ class $modify(GucciKeys, CCKeyboardDispatcher) {
             bool const otherMods = cmd || (m == 1 ? alt : ctrl);
             if (gucci::ui::compactTabKey(kCodes[m][1], true, false, otherMods, false))
                 continue;
+            // One of several keys is the same for either side: once is enough.
+            g_several = gucci::ui::severalKeysHotkey(kCodes[m][1], g_held);
+            if (g_several) {
+                runTogglesOnce(kCodes[m][1]);
+                continue;
+            }
             for (int code : kCodes[m])
                 runTogglesOnce(code);
         }

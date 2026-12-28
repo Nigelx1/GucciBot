@@ -1,6 +1,7 @@
 // The menu's search box: see ui/search.hpp.
 
 #include "ui/search.hpp"
+#include "ui/switch_keys.hpp"
 
 #include "ui/kit.hpp"
 #include "ui/look.hpp"
@@ -574,12 +575,14 @@ namespace gucci::ui::search {
 
     void tabBegin(const char* label) {
         g_tab = label ? label : "";
+        switchkeys::tab(label);
         g_scopes.push_back(scope() + "/t:" + g_tab);
     }
 
     void tabEnd() {
         if (!g_scopes.empty())
             g_scopes.pop_back();
+        switchkeys::tab(nullptr);
         g_tab.clear();
     }
 
@@ -623,6 +626,11 @@ namespace gucci::ui::search {
         g_indexing = true;
         g_rec = true;
         g_live = false;
+    }
+
+    void hiddenPage(const char* title) {
+        g_indexing = title != nullptr;
+        switchkeys::page(title);
     }
 
     void indexPage(const char* title) {
@@ -691,6 +699,7 @@ namespace gucci::ui::search {
     }
 
     void livePageBegin(const char* title) {
+        switchkeys::page(title);
         g_pageWindow = ImGui::GetCurrentWindow();
         std::string const page = title ? title : "";
         bool const jumping = (g_jump.phase == "seeking" || g_jump.phase == "found");
@@ -713,6 +722,7 @@ namespace gucci::ui::search {
     }
 
     void livePageEnd() {
+        switchkeys::page(nullptr);
         if (!g_live)
             return;
         g_live = false;

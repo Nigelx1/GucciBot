@@ -1,13 +1,15 @@
 #pragma once
 
 // A hotkey that can hold Shift with its key: Compact Mode's two tab hotkeys,
-// Shift+Right and Shift+Left by default. Every other hotkey is one key.
+// Shift+Right and Shift+Left by default. Every other hotkey is one key, or two
+// or three held together (the second half of this file).
 // GucciBot (2026-12-22): Juice's tabs for Compact Mode. Plain arrows wouldn't
 // do as the default, since they move a platformer player. Only rules, no game
 // and no ImGui, so tools/run_keychord_tests.cpp runs them offline.
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace gucci::keychord {
@@ -113,6 +115,115 @@ namespace gucci::keychord {
         }
 
         std::vector<int> m_held;
+    };
+
+    // ---- several keys held together (DenisGMD, 2026-12-25: H + B, or H + I + T)
+
+    // Saved as one number too: this bit, then the keys, a byte each, from the
+    // lowest up. A Shift, Ctrl or Alt among them is either one of the two.
+    inline constexpr int kTogether = 0x40000000;
+    inline constexpr int kMostKeys = 3;
+
+    constexpr bool isTogether(int hotkey) {
+        return hotkey > 0 && (hotkey & kTogether) != 0;
+    }
+    // The i-th of its keys, 0 past the last.
+    constexpr int keyAt(int hotkey, int i) {
+        return isTogether(hotkey) && i >= 0 && i < kMostKeys ? hotkey >> (8 * i) & 0xFF : 0;
+    }
+    constexpr int sideless(int key) {
+        switch (key) {
+            case 0xA0:
+            case 0xA1: return 0x10;
+            case 0xA2:
+            case 0xA3: return 0x11;
+            case 0xA4:
+            case 0xA5: return 0x12;
+            default: return key;
+        }
+    }
+
+    // The hotkey these keys make, in the order they went down. One key is
+    // itself, as ever.
+    constexpr int together(std::span<int const> keys) {
+        if (keys.size() < 2)
+            return keys.empty() ? 0 : keys[0];
+        int out = kTogether;
+        for (std::size_t i = 0; i < keys.size() && i < kMostKeys; ++i)
+            out |= (sideless(keys[i]) & 0xFF) << (8 * i);
+        return out;
+    }
+
+    // The keys that are down right now.
+    class Held {
+    public:
+        void on(int key, bool down) {
+            std::erase(m_keys, key);
+            if (down && key > 0)
+                m_keys.push_back(key);
+        }
+        bool has(int key) const {
+            for (int const k : m_keys)
+                if (sideless(k) == sideless(key))
+                    return true;
+            return false;
+        }
+        void clear() { m_keys.clear(); }
+
+    private:
+        std::vector<int> m_keys;
+    };
+
+    // Whether `key` going down makes a hotkey of several keys whole: it's one
+    // of them and the others are held. In any order, and whatever else is held.
+    inline bool completes(int hotkey, int key, Held const& held) {
+        bool mine = false;
+        for (int i = 0; i < kMostKeys; ++i) {
+            int const k = keyAt(hotkey, i);
+            if (k == 0)
+                continue;
+            if (k == sideless(key))
+                mine = true;
+            else if (!held.has(k))
+                return false;
+        }
+        return mine;
+    }
+
+    // What a hotkey's button takes: the keys held down together, up to three,
+    // once the first of them comes up again.
+    class Pick {
+    public:
+        // Nothing yet while they're still down. A key that was down before the
+        // button was clicked isn't one of them.
+        std::optional<int> on(int key, bool down) {
+            bool const mine = has(key);
+            if (!down)
+                return mine ? std::optional(done()) : std::nullopt;
+            // A controller's buttons don't fit in a byte: one on its own.
+            if (key > 0xFF && m_keys.empty())
+                return key;
+            if (!mine && key > 0 && key <= 0xFF && m_keys.size() < kMostKeys)
+                m_keys.push_back(key);
+            return std::nullopt;
+        }
+        bool has(int key) const {
+            for (int const k : m_keys)
+                if (k == key)
+                    return true;
+            return false;
+        }
+        int done() {
+            int const got = together(m_keys);
+            m_keys.clear();
+            return got;
+        }
+        // As a hotkey, so far.
+        int soFar() const { return together(m_keys); }
+        void clear() { m_keys.clear(); }
+
+    private:
+        std::vector<int> m_keys;
     };
 
 } // namespace gucci::keychord

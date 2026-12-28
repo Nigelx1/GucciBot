@@ -68,8 +68,13 @@ namespace gucci::ui {
     Keys& keys();
 
     // A key-capture control is waiting for the next key: the keyboard hook
-    // hands it here first. True when the key was taken (Escape unbinds).
-    bool feedKeyCapture(int keyCode);
+    // hands it here first, going down and coming up. True when the key was
+    // taken (Escape unbinds). It takes the keys held down together, once the
+    // first of them comes up (keychord::Pick).
+    bool feedKeyCapture(int keyCode, bool down = true);
+    // Whether some hotkey of several keys goes off as this key goes down: then
+    // none on that key alone does.
+    bool severalKeysHotkey(int keyCode, keychord::Held const& held);
     bool capturingKey();
 
     // Compact Mode's two tab hotkeys, from the keyboard hook: true when this

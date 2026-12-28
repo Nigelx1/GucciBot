@@ -3,6 +3,7 @@
 #include "ui/layout.hpp"
 #include "ui/probe.hpp"
 #include "ui/search.hpp"
+#include "ui/switch_keys.hpp"
 #include "ui/state.hpp"
 #include "ui/ui.hpp"
 
@@ -108,6 +109,7 @@ namespace gucci::ui::kit {
             probe::card(title, caption);
         if (search::recording())
             search::card(title, caption);
+        switchkeys::card(title);
         if (title && *title) {
             // In a window of its own the title bar says it.
             if (!own) {
@@ -342,6 +344,7 @@ namespace gucci::ui::kit {
         // The search's index keeps the row's own hint, not Legit only's.
         if (search::recording())
             search::row(label, hint);
+        switchkeys::row(label);
         if (g_legitDepth > 0)
             hint = legit::kReason;  // a cheat's row while Legit only is on
         if (probe::on())
@@ -409,6 +412,7 @@ namespace gucci::ui::kit {
 
     void RowEnd() {
         ImGui::EndGroup();
+        switchkeys::row(nullptr);
         if (probe::on())
             probe::endRow();
         float const controlBottom = ImGui::GetItemRectMax().y;
@@ -458,7 +462,10 @@ namespace gucci::ui::kit {
         float const w = SwitchWidth();
         NextLineIfFull(w);
         ImVec2 const p = ImGui::GetCursorScreenPos();
-        bool const clicked = ImGui::InvisibleButton(id, ImVec2(w, frame));
+        bool clicked = ImGui::InvisibleButton(id, ImVec2(w, frame));
+        // Its own hotkey, if the player gave it one (ui/switch_keys.hpp).
+        if (switchkeys::pressedByKey(!*value))
+            clicked = true;
         if (clicked)
             *value = !*value;
         if (probe::on())
@@ -489,6 +496,7 @@ namespace gucci::ui::kit {
         dl->AddCircleFilled(knob, r, u32(ImVec4(0.97f, 0.97f, 0.96f, 1.f), fade));
         if (pal.light)  // the knob's edge, so it keeps its shape over a pale accent too
             dl->AddCircle(knob, r, u32(pal.ink, 0.25f * fade), 0, 1.f);
+        switchkeys::rightClick();
         return clicked;
     }
 
@@ -790,7 +798,12 @@ namespace gucci::ui::kit {
         if (search::recording())
             search::hotkey();
         bool const waiting = detail::captureTarget() == keyCode;
-        std::string const text = (waiting ? std::string("Press a key...") : keyName(*keyCode)) + "##key";
+        if (waiting && !search::indexing())
+            detail::captureShown();
+        int const soFar = waiting ? detail::capturedSoFar() : 0;
+        std::string const shown =
+            !waiting ? keyName(*keyCode) : soFar ? keyName(soFar) + "..." : std::string("Press a key...");
+        std::string const text = shown + "##key";
         float const wide = 140.f * look().roomScale();
         NextLineIfFull(wide);
         if (Button(text.c_str(), waiting ? Tone::Accent : Tone::Plain, std::min(Avail(), wide)))
@@ -804,9 +817,10 @@ namespace gucci::ui::kit {
             }
         }
         if (ImGui::IsItemHovered() && !waiting)
-            Tooltip("Click, then press a key. Right-click, or click and press Esc, to unbind.");
+            Tooltip("Click, then press a key, or hold two or three together. Right-click, or click and press Esc, "
+                    "to unbind.");
         if (probe::on())
-            probe::key(waiting ? std::string("Press a key...") : keyName(*keyCode), waiting);
+            probe::key(shown, waiting);
         ImGui::PopID();
         return changed;
     }
@@ -894,6 +908,7 @@ namespace gucci::ui::kit {
         if (!*enabled && !search::indexing())
             return false;
         featureStack().push_back(ImGui::GetCursorScreenPos());
+        switchkeys::feature(label);
         ImGui::Indent(16.f);
         if (probe::on())
             probe::feature(true);
@@ -904,6 +919,7 @@ namespace gucci::ui::kit {
 
     void FeatureEnd() {
         ImGui::Unindent(16.f);
+        switchkeys::featureEnd();
         if (probe::on())
             probe::feature(false);
         if (search::recording())

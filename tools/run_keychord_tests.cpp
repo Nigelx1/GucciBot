@@ -159,6 +159,53 @@ int main() {
         CHECK(!t.on(keys, kRight, false, false, true, false, true).mine);
     }
 
+    // Several keys held together.
+    {
+        cases++;
+        constexpr int kH = 'H', kB = 'B', kI = 'I', kT = 'T', kCtrl = 0xA2, kF = 'F';
+        int const two[] = {kH, kB}, three[] = {kH, kI, kT}, mods[] = {kCtrl, kF}, one[] = {kLeftShift};
+        int const hb = together(two), hit = together(three), cf = together(mods);
+        CHECK(isTogether(hb) && keyAt(hb, 0) == kH && keyAt(hb, 1) == kB && keyAt(hb, 2) == 0);
+        CHECK(isTogether(hit) && keyAt(hit, 2) == kT && !hasShift(kH));
+        CHECK(together(one) == kLeftShift && !isTogether(kLeftShift) && together({}) == 0);
+        CHECK(!isTogether(kNext) && !isTogether(0x1203) && !isTogether(0) && !isTogether(-1));
+        CHECK(keyAt(cf, 0) == 0x11);  // either Ctrl
+
+        Held held;
+        held.on(kH, true);
+        CHECK(!completes(hb, kH, held));  // B isn't down
+        held.on(kB, true);
+        CHECK(completes(hb, kB, held) && completes(hb, kH, held));  // whichever is last
+        CHECK(!completes(hit, kB, held) && !completes(kH, kH, held) && !completes(0, kH, held));
+        held.on(kI, true);
+        held.on(kT, true);
+        CHECK(completes(hit, kT, held));  // B held as well doesn't matter
+        CHECK(!completes(hb, kT, held));  // T isn't one of them
+        held.on(kH, false);
+        CHECK(!completes(hit, kT, held) && !completes(hb, kB, held));
+        held.clear();
+        held.on(0xA3, true);  // the right one
+        CHECK(completes(cf, kF, held));
+        CHECK(completes(cf, 0xA3, held) == false);  // F isn't down
+        held.on(0xA3, false);
+        CHECK(!held.has(0x11));
+    }
+
+    // Its button: the keys held down together, once the first comes up.
+    {
+        cases++;
+        Pick p;
+        CHECK(!p.on('H', true) && p.soFar() == 'H');
+        CHECK(!p.on('H', true));  // the same key again
+        CHECK(!p.on('X', false));  // was down before the click
+        CHECK(p.on('H', false) == 'H' && p.soFar() == 0);
+        CHECK(!p.on(kLeftShift, true) && !p.on('B', true) && !p.on('T', true) && !p.on('Q', true));  // three at most
+        int const got = *p.on('B', false);
+        CHECK(isTogether(got) && keyAt(got, 0) == 0x10 && keyAt(got, 1) == 'B' && keyAt(got, 2) == 'T');
+        CHECK(!p.on('T', false));  // the rest coming up is nobody's
+        CHECK(p.on(0x1203, true) == 0x1203);  // a controller's, at once
+    }
+
     if (fails) {
         std::printf("tab hotkey tests: %d failure(s) in %d case(s)\n", fails, cases);
         return 1;
