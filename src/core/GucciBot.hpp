@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-25-k (All of 2.1 in one build: renders survive closing the game, TPS changes land on their own tick, Calculate measures dash orb releases, HUD outline, longer title cards, exact checkpoints on phones, Death Tracker left alone, and a broken icon position no longer closes the game)"
+    "2026-12-27-c (2.1.0 with one fix: GD no longer crashes at launch on 32-bit Android)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
