@@ -22,6 +22,7 @@
 #include "hacks/player_box.hpp"
 #include "core/discord_status.hpp"
 #include "legacy/game.hpp"
+#include "ui/step_buttons.hpp"
 #include "hacks/positions.hpp"
 #include "hacks/safemode.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
@@ -391,6 +392,18 @@ namespace gucci::testset {
                              [] { return matjson::Value(discord::showsLevel()); },
                              [](matjson::Value const& val, bool) {
                                  discord::setShowsLevel(wantBool("discord_level", val), false);
+                             }});
+                // ui/step_buttons.hpp. On for this launch only.
+                v.push_back({"step_buttons", "bool", Store::Memory,
+                             [] { return matjson::Value(ui::stepbuttons::on()); },
+                             [](matjson::Value const& val, bool) {
+                                 ui::stepbuttons::setOn(wantBool("step_buttons", val), false);
+                             }});
+                v.push_back({"step_buttons_moving", "bool", Store::Memory,
+                             [] { return matjson::Value(ui::stepbuttons::moving()); },
+                             [](matjson::Value const& val, bool) {
+                                 if (wantBool("step_buttons_moving", val))
+                                     ui::stepbuttons::startMoving();
                              }});
                 v.push_back({"legacy_clock", "number", Store::Memory,
                              [] { return matjson::Value(0.0); },

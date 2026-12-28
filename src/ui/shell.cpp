@@ -19,6 +19,7 @@
 #include "hacks/legit.hpp"
 #include "hacks/safemode.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
+#include "ui/step_buttons.hpp"
 #include "ui/opening_video.hpp"
 #include "ui/ui.hpp"
 #include "ui/brand.hpp"
@@ -2066,6 +2067,18 @@ namespace gucci::ui {
                 stepButtons(false);
             } else {
                 kit::Hint("Open a level to step through it.");
+            }
+            if (stepbuttons::possible()) {
+                bool show = stepbuttons::on();
+                if (kit::SwitchRow("Buttons over the level",
+                                   "Back, pause and forward on the screen: one finger holds the click, another steps",
+                                   &show))
+                    stepbuttons::setOn(show);
+                if (show && PlayLayer::get() && kit::Button("Move them", Tone::Plain)) {
+                    stepbuttons::startMoving();
+                    setOpen(false);
+                    Notification::create("Drag the buttons, then tap one", NotificationIcon::Info)->show();
+                }
             }
             engineSwitch("Backwards stepping", "Step back while paused", &upd.m_backwardsStepping, "feat_backwards_step");
             if (upd.m_backwardsStepping) {
@@ -5707,6 +5720,8 @@ namespace gucci::ui {
             botswitch::service();
             // What the player's Discord profile says, once they've turned that on.
             discord::service();
+            // The frame stepper's buttons over the level (phones).
+            stepbuttons::service();
             // The mouse cursor shows while the menu is open, and goes back to
             // what GD wants when it closes (ui/cursor.hpp; Windows only).
             cursor::frame(g_open);
