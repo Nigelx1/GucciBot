@@ -25,6 +25,8 @@ namespace gucci::ui::pages {
                                "240 TPS is 2.1 at 60 FPS. For a macro made at another FPS, 4 times that many TPS", &on))
                 legacy::setOn(on);
         }
+        if (legacy::on())
+            kit::Hint("The path preview, the Pathfinder and the AI still go by the game's own physics.");
         kit::EndCard();
     }
 
