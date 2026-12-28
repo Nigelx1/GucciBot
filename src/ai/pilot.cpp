@@ -15,6 +15,7 @@
 #include "core/GucciBot.hpp"
 #include "core/platform.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 #include "tools/macro_convert.hpp"
 #include "ui/ui.hpp"  // the theme's macro extension, for the furthest run's macro
 
@@ -2041,6 +2042,10 @@ namespace gucci::ai::pilot {
         }
         if (pl->m_levelSettings && pl->m_levelSettings->m_platformerMode) {
             why = "the AI pilot plays classic levels, not platformer ones";
+            return nullptr;
+        }
+        if (legacy::on()) {
+            why = "the AI doesn't know the 2.1 physics: turn them off on the Hacks page first";
             return nullptr;
         }
         auto* gb = GucciEngine::get();

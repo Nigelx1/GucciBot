@@ -10,6 +10,7 @@
 #include "ai/window.hpp"
 #include "core/GucciBot.hpp"
 #include "core/platform.hpp"
+#include "legacy/game.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -620,6 +621,10 @@ namespace gucci::ai::rollout {
         }
         if (pl->m_levelSettings && pl->m_levelSettings->m_platformerMode) {
             why = "the AI plays classic levels, not platformer ones";
+            return nullptr;
+        }
+        if (legacy::on()) {
+            why = "the AI doesn't know the 2.1 physics: turn them off on the Hacks page first";
             return nullptr;
         }
         auto* gb = GucciEngine::get();

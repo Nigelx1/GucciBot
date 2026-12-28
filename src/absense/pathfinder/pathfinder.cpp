@@ -22,6 +22,7 @@
 #include "absense/world/world.hpp"
 #include "absense/compat/modal.hpp"
 #include "core/runaway.hpp"
+#include "legacy/game.hpp"
 #include "ui/ui.hpp"
 
 #include <string_view>
@@ -450,6 +451,10 @@ bool AbsensePathfinder::start() {
     m_gpuSeed = 0;
     if (!pl || !pl->m_player1) {
         m_stats.message = "Open a level first.";
+        return false;
+    }
+    if (gucci::legacy::on()) {  // its copies of the player move by GD's own physics
+        m_stats.message = "It doesn't know the 2.1 physics: turn them off on the Hacks page first.";
         return false;
     }
     if (!pl->m_started) {

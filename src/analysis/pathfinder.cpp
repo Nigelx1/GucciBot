@@ -6,6 +6,7 @@
 #include "analysis/trajectory.hpp"
 #include "absense/glue.hpp"
 #include "ai/job.hpp"
+#include "legacy/game.hpp"
 #include "visual/meter.hpp"
 
 #include "ui/ui.hpp" // macroExtension, for auto-saving the solved macro
@@ -103,6 +104,11 @@ namespace gucci {
         // for Assistant Access too).
         if (absense::isRunning() || absense::startPending() || gucci::ai::job::holdsGame()) {
             stage = "another pathfinder is running";
+            active = false;
+            return;
+        }
+        if (legacy::on()) { // it looks ahead with copies that move by GD's own physics
+            stage = "turn the 2.1 physics off first";
             active = false;
             return;
         }

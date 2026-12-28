@@ -1152,7 +1152,8 @@ static void afterFinishedTick(GJBaseGameLayer* pl) {
     // Absense's pathfinder drives the game (Absense skips it then too):
     // its dead ends are its own to go back from, and a pause stops it.
     if (upd.m_preventDeath && upd.m_fullGamePrediction && !upd.m_predicting &&
-        !::Bot::get()->pathfinder().drivesGame() && !absense::judge::active()) {
+        !::Bot::get()->pathfinder().drivesGame() && !absense::judge::active() &&
+        !gucci::legacy::on()) { // (the copies move by GD's own physics)
         if (auto* pll = PlayLayer::get()) {
             auto& traj = TrajectoryPredictionService::get();
             auto check = [&](PlayerObject* p, bool p2) {
