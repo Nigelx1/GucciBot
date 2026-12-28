@@ -156,6 +156,23 @@ jobs:
           combine: true
           configure-args: -DGB_PACKAGE_PLATFORMS=win,mac,android,ios -DGB_PACKAGE_GEODE=6.1.0
 
+      # A phone takes each function from the first library in this list that has
+      # it, and the game's carries an older C++ library than ours. With the
+      # game's first, GD crashed at launch on 32-bit Android (CMakeLists.txt,
+      # c++_shared). Nobody here can run that file, so the order is checked.
+      - name: Check which C++ library Android takes
+        if: startsWith(matrix.config.name, 'Android')
+        shell: bash
+        run: |
+          so=$(find build -name "nigelx1.guccibot.android*.so" | head -n 1)
+          echo "$so"
+          readelf -d "$so" | grep NEEDED
+          first=$(readelf -d "$so" | grep -oE 'libc\+\+_shared\.so|libcocos2dcpp\.so' | head -n 1)
+          if [ "$first" != "libc++_shared.so" ]; then
+            echo "The game's library comes first ($first): files would be read with its older C++ library."
+            exit 1
+          fi
+
       # Only on a failed build. The Windows jobs sometimes stop in the
       # bindings' codegen configure at "Could NOT find Boost": PEGTL's
       # std::filesystem test compiles failed, and why is only in CMake's
