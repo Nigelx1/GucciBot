@@ -102,6 +102,15 @@ namespace gucci::visual {
     // long level.
     Level levelOf(std::vector<lstar::Input> const& inputs, std::vector<ClickSeen> const& seen, double tps, Model const& m);
 
+    // How many attempts players count for one of the built-in model's hours
+    // (2026-12-28, Nigel's idea: real playing time). From 10,106 completions
+    // on the Geometry Dash Demon Ladder (gdladder.com), 485 list levels by 1,602
+    // players, compared only inside each player's own list: on the 19 levels
+    // measured here too, the hours and the real attempts agree in order (0.95),
+    // typically within a factor of 1.7. No other constants did better, so
+    // they weren't changed for it.
+    inline constexpr float kAttemptsAnHour = 360.f;
+
     // Nobody plays like that: a macro's timing, not a person's.
     inline constexpr float kNever = 10000.f;
     std::string inWords(float hours);  // "8.4 hours"

@@ -80,10 +80,14 @@ namespace gucci::ui::pages {
                     kit::Hint("Nobody plays like this macro: its timing is a machine's.");
                 else if (visual::model().version == visual::Model{}.version)
                     kit::Hint((visual::comparedTo(level.hours, visual::knownLevels()) + ".").c_str());
-                if (level.hours < visual::kNever)
-                    kit::Hint(fmt::format("About {} attempts. With everything in plain sight it would be {}.",
-                                          visual::about(level.attempts), visual::inWords(level.plain))
+                if (level.hours < visual::kNever) {
+                    bool const real = visual::model().version == visual::Model{}.version;
+                    kit::Hint(fmt::format("About {} attempts{}. With everything in plain sight it would be {}.",
+                                          visual::about(real ? level.hours * visual::kAttemptsAnHour : level.attempts),
+                                          real ? ", going by what players report on the GD Demon Ladder" : "",
+                                          visual::inWords(level.plain))
                                   .c_str());
+                }
                 wholeLevel(meter.curve());
                 kit::Gap(0.25f);
                 // (the copy's name: saveMiddlePath in ui/shell.cpp)
