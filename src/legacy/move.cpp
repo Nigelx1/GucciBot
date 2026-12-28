@@ -1709,7 +1709,7 @@ namespace gucci::legacy {
         case 14:
         case 15:
             b.portalY = t.at.y;
-            w.mirror(t.id == 45);
+            w.mirror(b, t, t.id == 45);
             break;
         case 17:
         case 18:

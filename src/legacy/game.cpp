@@ -626,8 +626,16 @@ namespace gucci::legacy {
             Point drawn(Thing const& t) override {
                 return drawnAt(t, now.lines, entries);
             }
-            void mirror(bool on) override {
+            // The view turns over the way GD does it itself.
+            void mirror(Body& b, Thing const& t, bool on) override {
                 now.lines.mirror(on);
+                if (used(b, t))
+                    return;
+                auto* o = static_cast<GameObject*>(t.object);
+                place(b);
+                layer->toggleFlipped(on, o->m_hasNoEffects);
+                o->playShineEffect();
+                mark(b, t);
             }
             void dual(Body& b, Thing const& t, bool on) override {
                 if (on == now.both)

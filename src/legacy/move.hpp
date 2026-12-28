@@ -279,7 +279,7 @@ namespace gucci::legacy {
             return &t;
         } // a mode portal moves the level's floor and ceiling lines; answers the portal that counts
           // for them from now on
-        virtual void mirror(bool) {} // a mirror portal
+        virtual void mirror(Body&, Thing const&, bool) {} // a mirror portal
         virtual void trigger(Body&, Thing const&) {
         } // an object that only starts something: a touch trigger, a coin, a toggle orb
         virtual ~World() = default;
