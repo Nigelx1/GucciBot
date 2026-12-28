@@ -22,7 +22,7 @@ namespace gucci::ui::pages {
             kit::LegitGate gate;
             bool on = legacy::on();
             if (kit::SwitchRow("Use the 2.1 physics",
-                               "At 240 TPS, 2.1 at 60 FPS. A 2.1 macro made at more FPS plays at 4 times as many TPS", &on))
+                               "240 TPS is 2.1 at 60 FPS. For a macro made at another FPS, 4 times that many TPS", &on))
                 legacy::setOn(on);
         }
         kit::EndCard();
