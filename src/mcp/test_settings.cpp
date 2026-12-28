@@ -180,7 +180,7 @@ namespace gucci::testset {
                 "hack_force_platformer", "hack_no_mirror",   "ind_enabled",         "hack_hitboxes",
                 "hack_hitborders",       "show_macro_path",  "autoclicker_enabled", "ci_enabled",
                 "trainer_any_ghost",     "trainer_any_best_ghost", "hitborder_positions",
-                "hack_layout_mode",
+                "hack_layout_mode",      "autoclicker_black_orb_double",
             };
             for (auto k : kSwitches)
                 if (name == k)
@@ -359,6 +359,8 @@ namespace gucci::testset {
                 v.push_back(engineBool("autoclicker_enabled", [ac]() -> bool& { return ac()->enabled; }));
                 v.push_back(engineBool("autoclicker_only_while_holding",
                                        [ac]() -> bool& { return ac()->onlyWhileHolding; }));
+                v.push_back(engineBool("autoclicker_black_orb_double",
+                                       [ac]() -> bool& { return ac()->blackOrbDouble; }));
                 v.push_back(engineBool("autoclicker_p1_enabled", [ac]() -> bool& { return ac()->p1.enabled; }));
                 v.push_back(engineBool("autoclicker_p2_enabled", [ac]() -> bool& { return ac()->p2.enabled; }));
 

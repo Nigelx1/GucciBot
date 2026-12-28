@@ -120,6 +120,13 @@ namespace gucci::ui::pages {
             kit::RowEnd();
             kit::FeatureEnd();
         }
+        {
+            // On its own: it goes by the player's clicks, not by the rhythm.
+            kit::LegitGate gate;
+            changed |= kit::SwitchRow("Black orb double click",
+                                      "UFO, your own clicks: falling onto a black orb, one click counts as two",
+                                      &ac->blackOrbDouble);
+        }
         if (changed)
             ac->saveSettings();
         kit::EndCard();

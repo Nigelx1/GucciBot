@@ -299,7 +299,7 @@ namespace gucci::safemode {
                || gb->forcedPlatformer // a level played as platformer that isn't one
                || showsTheWay()       // the way through shown in the level: no memory left to test
                || u.m_paused // frame advance
-               || Autoclicker::get()->enabled
+               || Autoclicker::get()->enabled || Autoclicker::get()->blackOrbDouble
                // Seeing what a player can't (2026-11-02; the Demonlist's
                // allowed-mods sheet marks each one Not Allowed): hitboxes and
                // hitborders drawn while you play - their Show on death

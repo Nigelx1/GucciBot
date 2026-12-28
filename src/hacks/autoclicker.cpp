@@ -114,6 +114,19 @@ namespace gucci {
             return nullptr;
         }
 
+        // A UFO on its way down (its own way down: gravity may be turned round)
+        // that touches a black orb no click has taken yet.
+        bool fallsOntoBlackOrb(PlayerObject* p) {
+            if (!p || p->m_isDead || !p->m_isBird || !p->m_touchingRings)
+                return false;
+            if ((p->m_isUpsideDown ? -p->m_yVelocity : p->m_yVelocity) >= 0.0)
+                return false;
+            for (auto* ring : CCArrayExt<GameObject*>(p->m_touchingRings))
+                if (ring && ring->m_objectType == GameObjectType::DropRing)
+                    return true;
+            return false;
+        }
+
         // The saved values, per player: "autoclicker_p1_hold_ticks" and so on.
         struct SavedSwitch {
             const char* name;
@@ -265,6 +278,22 @@ namespace gucci {
         }
     }
 
+    bool Autoclicker::doublesOnBlackOrb(GJBaseGameLayer* layer, bool side2) const {
+        auto* pl = PlayLayer::get();
+        auto* gb = GucciEngine::get();
+        if (!blackOrbDouble || !gb->enabled || !pl || layer != pl || buttonsOwner())
+            return false;
+        bool const twoPlayer = twoPlayerLevel(pl);
+        bool const player2 = twoPlayer && gb->replay.sideMovesPlayer2(pl, side2);
+        // That player's black orb loop does its own double clicks, on its own ticks.
+        if (Settings const& loop = player2 ? p2 : p1; enabled && loop.enabled && loop.blackOrbUfo)
+            return false;
+        if (twoPlayer)
+            return fallsOntoBlackOrb(player2 ? pl->m_player2 : pl->m_player1);
+        // One player: a click moves both icons of a dual.
+        return fallsOntoBlackOrb(pl->m_player1) || (pl->m_gameState.m_isDualMode && fallsOntoBlackOrb(pl->m_player2));
+    }
+
     void Autoclicker::reset() {
         m_lanes[0] = Lane{};
         m_lanes[1] = Lane{};
@@ -308,6 +337,7 @@ namespace gucci {
         auto* mod = Mod::get();
         enabled = mod->getSavedValue<bool>("autoclicker_enabled", enabled);
         onlyWhileHolding = mod->getSavedValue<bool>("autoclicker_only_while_holding", onlyWhileHolding);
+        blackOrbDouble = mod->getSavedValue<bool>("autoclicker_black_orb_double", blackOrbDouble);
         PlayerSettings* players[] = {&p1, &p2};
         for (int i = 0; i < 2; ++i) {
             PlayerSettings& s = *players[i];
@@ -324,6 +354,7 @@ namespace gucci {
         auto* mod = Mod::get();
         mod->setSavedValue<bool>("autoclicker_enabled", legit::kept(enabled));  // never Legit only's forced off
         mod->setSavedValue<bool>("autoclicker_only_while_holding", onlyWhileHolding);
+        mod->setSavedValue<bool>("autoclicker_black_orb_double", legit::kept(blackOrbDouble));
         PlayerSettings const* players[] = {&p1, &p2};
         for (int i = 0; i < 2; ++i) {
             for (auto const& sw : kPlayerSwitches)

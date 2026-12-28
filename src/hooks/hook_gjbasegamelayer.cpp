@@ -3,6 +3,7 @@
 #include "audio/playsound.hpp"
 #include "trainers/calibration.hpp"
 #include "trainers/click_indicators.hpp"
+#include "hacks/autoclicker.hpp"
 #include "hacks/cps.hpp"
 #include "hacks/indicator.hpp"
 #include "hooks/util_midhook.hpp"
@@ -159,6 +160,10 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         size_t m_fromPause = 0;
         bool m_letGoWaits = false;
         pausehold::LateKeyUps m_lateKeyUps;
+
+        // Black orb double click (hacks/autoclicker.hpp), recording: the sides
+        // whose click this tick already counted twice.
+        std::array<bool, 2> m_doubled{};
     };
 
     static void onModify(auto& self) {
@@ -565,6 +570,39 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         return result;
     }
 
+    // Black orb double click (hacks/autoclicker.hpp), recording: whether this
+    // click counts twice. Once a tick for each side: what it goes by is the
+    // icon as the tick began, and after the first the UFO is on its way up.
+    bool countsTwice(PlayerButtonCommand const& cmd) {
+        bool& done = m_fields->m_doubled[cmd.m_isPlayer2 ? 1 : 0];
+        if (done || !cmd.m_isPush || (int)cmd.m_button != 1 ||
+            !Autoclicker::get()->doublesOnBlackOrb(this, cmd.m_isPlayer2))
+            return false;
+        return done = true;
+    }
+
+    // Adds a click to this tick's queue, and right behind it the release and
+    // the press that make it two.
+    void queueClick(PlayerButtonCommand cmd) {
+        bool const twice = countsTwice(cmd);
+        m_queuedButtons.push_back(cmd);
+        if (!twice)
+            return;
+        for (bool down : {false, true}) {
+            cmd.m_isPush = down;
+            m_queuedButtons.push_back(cmd);
+        }
+    }
+
+    void doubleQueuedClicks() {
+        if (!Autoclicker::get()->blackOrbDouble || m_queuedButtons.empty())
+            return;
+        std::vector<PlayerButtonCommand> const queued(m_queuedButtons.begin(), m_queuedButtons.end());
+        m_queuedButtons.clear();
+        for (auto const& cmd : queued)
+            queueClick(cmd);
+    }
+
     void saveQueuedButtons() {
         for (auto& cmd : m_queuedButtons)
             addInputToReplay(cmd);
@@ -614,7 +652,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         double split = 0.0;
         for (auto const& due : live.takeDue(frame)) {
             if (due.offset <= 0.0) {
-                m_queuedButtons.push_back(due.cmd);
+                queueClick(due.cmd);
                 live.noteAligned(due.cmd);
                 continue;
             }
@@ -622,20 +660,28 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             if (split <= 0.0)
                 split = due.offset;
             eng->arm(frame, split);
-            if (!eng->capture(frame,
-                              static_cast<int>(due.cmd.m_button),
-                              due.cmd.m_isPush,
-                              due.cmd.m_isPlayer2)) {
-                m_queuedButtons.push_back(due.cmd);
+            auto const place = [&](PlayerButtonCommand const& cmd) {
+                if (!eng->capture(frame, static_cast<int>(cmd.m_button), cmd.m_isPush, cmd.m_isPlayer2))
+                    return false;
+                size_t const before = actions.length();
+                this->addInputToReplay(cmd);
+                if (actions.length() > before)
+                    scbf::setOffset(actions.m_actions.back(), split);
+                return true;
+            };
+            if (!place(due.cmd)) {
+                queueClick(due.cmd);
                 live.noteAligned(due.cmd);
                 continue;
             }
-
-            size_t const before = actions.length();
-            this->addInputToReplay(due.cmd);
-            if (actions.length() > before)
-                scbf::setOffset(actions.m_actions.back(), split);
             live.notePlaced(due.cmd);
+            if (countsTwice(due.cmd)) {
+                auto more = due.cmd;
+                for (bool down : {false, true}) {
+                    more.m_isPush = down;
+                    place(more);
+                }
+            }
         }
     }
 
@@ -1004,7 +1050,17 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         //     run and died on a cold replay at 10%.
         if (!gb->isRecording() || gb->updater.inputFpsActive() ||
             cbf::Engine::get()->m_midStep || scbf::LiveRecorder::get().recording() || s_queueRecorded) {
-            return passButton(pressed, button, player1);
+            // Black orb double click, with the bot Off: here, where the Click
+            // Between Frames mod's clicks come through as well. A recording
+            // has the added click in the queue already.
+            bool const twice = gb->isIdle() && pressed && button == 1 &&
+                               Autoclicker::get()->doublesOnBlackOrb(this, !player1);
+            passButton(pressed, button, player1);
+            if (twice) {
+                passButton(false, button, player1);
+                passButton(true, button, player1);
+            }
+            return;
         }
         addInputToReplay({.m_button = (PlayerButton)button,
                           .m_isPush = pressed,
@@ -1318,6 +1374,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                 return;
             }
             dropLateKeyUps(fromPause);
+            m_fields->m_doubled = {};
             auto& live = scbf::LiveRecorder::get();
             if (gb->updater.inputFpsActive())
                 holdUntilFrame();
@@ -1325,6 +1382,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
                 releaseLiveInputs();
             else if (live.recording())
                 live.passThrough(m_queuedButtons);
+            if (!live.splitting())
+                doubleQueuedClicks();
             requeueInverted();
             saveQueuedButtons();
             // The game's own processQueuedButtons below hands these to

@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <vector>
 
+class GJBaseGameLayer;
+
 namespace gucci {
 
     struct Autoclicker {
@@ -40,6 +42,12 @@ namespace gucci {
         // Click only while the player holds jump themselves: a key, a mouse
         // button or a touch, read from GD's UILayer (autoclicker.cpp).
         bool onlyWhileHolding = false;
+        // The player's own clicks, with the clicker on or off: a UFO falling
+        // onto a black orb takes one click as two on the same tick, the first
+        // for the orb and the second for the flap (suggested by mielmo,
+        // 2026-12-26). Going up, a click stays one click. Recorded, the added
+        // click is in the macro like any other, so playback needs no switch.
+        bool blackOrbDouble = false;
         // Player 2's settings only apply in two-player levels: anywhere else
         // the game gives Player 2's input to Player 1, so its clicks would
         // land on Player 1 a second time.
@@ -55,6 +63,10 @@ namespace gucci {
         };
 
         TickResult processTick();
+        // Whether a press on that button side now is one of those (blackOrbDouble).
+        // Asked before the press reaches the game: the orb it takes isn't
+        // touched any more after it.
+        bool doublesOnBlackOrb(GJBaseGameLayer* layer, bool side2) const;
         // Every reset of the level (new attempt, respawn, step back, quit,
         // editor playtest): the rhythm starts over on the next tick.
         void reset();
