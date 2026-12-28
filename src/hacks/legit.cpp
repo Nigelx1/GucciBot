@@ -264,6 +264,9 @@ namespace gucci::legit {
         // held here is the player's own choice.
         if (auto& meter = visual::Meter::get(); meter.playing())
             meter.stop("Stopped, because Legit only is on.");
+        // The same for what only the macro that plays asked for (stopRuns ends
+        // it below).
+        legacy::forMacro(false);
         for (auto& r : rows()) {
             bool const applies = !r.when || r.when();
             if (!applies) {

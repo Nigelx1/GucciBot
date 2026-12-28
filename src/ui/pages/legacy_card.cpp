@@ -23,7 +23,9 @@ namespace gucci::ui::pages {
             kit::LegitGate gate;
             // A macro is made with one or the other from its first frame on.
             auto* gb = GucciEngine::get();
-            bool const busy = PlayLayer::get() && (gb->isRecording() || gb->isPlaying());
+            // One made with them has turned them on as soon as it's loaded.
+            bool const busy = (PlayLayer::get() && (gb->isRecording() || gb->isPlaying())) ||
+                              (gb->isPlaying() && gb->replay.m_physics == legacy::kPhysics);
             ImGui::BeginDisabled(busy);
             bool on = legacy::on();
             if (kit::SwitchRow("Use the 2.1 physics",
