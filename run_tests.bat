@@ -32,6 +32,12 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
 
 build\run_middle_tests.exe || exit /b 1
 
+REM The Discord status' words and envelopes (src/core/discord_say.hpp).
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_discord_tests.cpp /Fe:build\run_discord_tests.exe /Fo:build\ || exit /b 1
+
+build\run_discord_tests.exe || exit /b 1
+
 REM Macro Tools: trim, merge, diff and TPS changes (src/tools/macro_ops).
 cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_macroops_tests.cpp src\tools\macro_ops.cpp src\core\gbr6_format.cpp /Fe:build\run_macroops_tests.exe /Fo:build\ || exit /b 1

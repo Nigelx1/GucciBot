@@ -48,6 +48,7 @@
 #include "audio/juice_song.hpp"
 #include "core/GucciBot.hpp"
 #include "core/bot_switch.hpp"
+#include "core/discord_status.hpp"
 #include "core/mcp_only.hpp"
 #include "hacks/autoclicker.hpp"
 #include "mcp/mcp_server.hpp"
@@ -4007,6 +4008,8 @@ namespace gucci::ui {
 #endif
             kit::EndCard();
 
+            pages::discordCard();
+
             kit::BeginCard("Assistant Access",
                            "Lets an AI assistant on this computer read the game and drive it: step, press, record, "
                            "open levels, restart. 127.0.0.1 only, but no password, so leave it off when you're not "
@@ -5702,6 +5705,8 @@ namespace gucci::ui {
             // The master switch's once-a-frame step: here the game's update for
             // the frame is over, so its code and hooks can come out or go back.
             botswitch::service();
+            // What the player's Discord profile says, once they've turned that on.
+            discord::service();
             // The mouse cursor shows while the menu is open, and goes back to
             // what GD wants when it closes (ui/cursor.hpp; Windows only).
             cursor::frame(g_open);

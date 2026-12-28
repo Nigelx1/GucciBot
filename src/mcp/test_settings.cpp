@@ -20,6 +20,7 @@
 #include "visual/node.hpp"
 #include "hacks/legit.hpp"
 #include "hacks/player_box.hpp"
+#include "core/discord_status.hpp"
 #include "legacy/game.hpp"
 #include "hacks/positions.hpp"
 #include "hacks/safemode.hpp"
@@ -379,6 +380,17 @@ namespace gucci::testset {
                              [] { return matjson::Value(legacy::on()); },
                              [](matjson::Value const& val, bool) {
                                  legacy::setOn(wantBool("legacy_on", val));
+                             }});
+                // core/discord_status.hpp. On for this launch only.
+                v.push_back({"discord_on", "bool", Store::Memory,
+                             [] { return matjson::Value(discord::on()); },
+                             [](matjson::Value const& val, bool) {
+                                 discord::setOn(wantBool("discord_on", val), false);
+                             }});
+                v.push_back({"discord_level", "bool", Store::Memory,
+                             [] { return matjson::Value(discord::showsLevel()); },
+                             [](matjson::Value const& val, bool) {
+                                 discord::setShowsLevel(wantBool("discord_level", val), false);
                              }});
                 v.push_back({"legacy_clock", "number", Store::Memory,
                              [] { return matjson::Value(0.0); },
