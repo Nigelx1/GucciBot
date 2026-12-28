@@ -11,6 +11,7 @@
 #include "ui/ui.hpp"
 
 #include "core/GucciBot.hpp"
+#include "legacy/game.hpp"
 #include "tools/edit_core.hpp"
 #include "tools/macro_names.hpp"
 #include "tools/macro_ops.hpp"
@@ -370,6 +371,8 @@ namespace gucci::ui::pages {
             int boxFor = 0;  // both players, 1 or 2
             gb::PlayerBox box;
             Message boxMsg;
+            int oldLater = 0;
+            Message oldMsg;
         };
         EditState g_edit;
 
@@ -618,6 +621,41 @@ namespace gucci::ui::pages {
             message(s.boxMsg);
         }
 
+        void physicsSection(EditState& s) {
+            if (!legacy::possible())
+                return;
+            auto& h = s.macro->header;
+            kit::Section("Physics");
+            bool old = h.physics == legacy::kPhysics;
+            if (kit::SwitchRow("2.1 physics", "They turn on by themselves when it plays (Hacks page)", &old)) {
+                h.physics = old ? legacy::kPhysics : 0;
+                s.dirty = true;
+                s.oldMsg = {};
+            }
+            if (!old) {
+                kit::RowBegin("From a bot for GD 2.1", "Four times the TPS, each click on its old frame, and the 2.1 "
+                                                       "physics: the old game moved four steps a frame");
+                if (kit::Button("Convert")) {
+                    std::string err;
+                    if (mo::fromOldGame(*s.macro, s.oldLater, &err)) {
+                        s.dirty = true;
+                        s.stats = mo::stats(*s.macro);
+                        s.oldMsg = {fmt::format("Done: it starts at {} TPS now. Save it, then play it.", fmtTps(h.tps)),
+                                    Tone::Good};
+                    } else {
+                        s.oldMsg = {err, Tone::Bad};
+                    }
+                }
+                kit::RowEnd();
+                kit::RowBegin("Old frames later", "Not every bot counted frames the same way. If it dies early, "
+                                                  "press Revert and try 1 or -1");
+                if (kit::InputInt("oldLater", &s.oldLater, 1))
+                    s.oldLater = std::clamp(s.oldLater, -9, 9);
+                kit::RowEnd();
+            }
+            message(s.oldMsg);
+        }
+
         void editCard() {
             auto* gb = GucciEngine::get();
             auto& s = g_edit;
@@ -644,6 +682,7 @@ namespace gucci::ui::pages {
             metadataSection(s);
             tpsSection(s);
             boxSection(s);
+            physicsSection(s);
 
             kit::Divider();
             ImGui::BeginDisabled(!s.dirty);

@@ -3,6 +3,7 @@
 #include "ui/pages.hpp"
 #include "ui/kit.hpp"
 
+#include "core/GucciBot.hpp"
 #include "legacy/game.hpp"
 
 #include <Geode/Geode.hpp>
@@ -20,13 +21,22 @@ namespace gucci::ui::pages {
                        "A macro you record with this on turns it on by itself when it plays.");
         {
             kit::LegitGate gate;
+            // A macro is made with one or the other from its first frame on.
+            auto* gb = GucciEngine::get();
+            bool const busy = PlayLayer::get() && (gb->isRecording() || gb->isPlaying());
+            ImGui::BeginDisabled(busy);
             bool on = legacy::on();
             if (kit::SwitchRow("Use the 2.1 physics",
-                               "240 TPS is 2.1 at 60 FPS. For a macro made at another FPS, 4 times that many TPS", &on))
+                               busy ? "Not while a macro is recording or playing"
+                                    : "240 TPS is 2.1 at 60 FPS: the old game moved 4 steps a frame",
+                               &on))
                 legacy::setOn(on);
+            ImGui::EndDisabled();
         }
         if (legacy::on())
             kit::Hint("The path preview, the Pathfinder and the AI still go by the game's own physics.");
+        else
+            kit::Hint("For a macro from a bot for GD 2.1: Macro Tools > Edit a macro > Physics.");
         kit::EndCard();
     }
 

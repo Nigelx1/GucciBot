@@ -93,6 +93,14 @@ namespace gucci::macroops {
     bool setTpsChange(Macro& m, uint32_t frame, double tps, std::string* error);
     bool removeTpsChange(Macro& m, uint32_t frame);
 
+    // A macro made in Geometry Dash 2.1, for the 2.1 physics here
+    // (legacy/game.hpp): the old game moved four steps a frame and took a
+    // click only between frames, and here every step is a tick. So it plays
+    // at four times the rate, each click on the first tick of its old frame.
+    // `later`: that many old frames further on, for a bot that counted them
+    // differently. False (with *error) for one that can't be from 2.1.
+    bool fromOldGame(Macro& m, int later, std::string* error);
+
     // What a player has once every action before `frame` has been handed over.
     gb::PlayerBox boxBefore(Macro const& m, uint32_t frame, bool player2);
 

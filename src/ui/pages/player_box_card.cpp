@@ -5,6 +5,7 @@
 
 #include "core/GucciBot.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 
 #include <Geode/Geode.hpp>
 #include <imgui.h>
@@ -64,9 +65,11 @@ namespace gucci::ui::pages {
             kit::Note(fmt::format("The macro decides this while it plays. Right now: {}.",
                                   boxText(playerbox::now(false)))
                           .c_str());
+        else if (legacy::on())
+            kit::Note("Not with the 2.1 physics: turn them off first (the card below).");
         {
             kit::LegitGate gate;
-            ImGui::BeginDisabled(waits);
+            ImGui::BeginDisabled(waits || legacy::on());
 
             bool sized = playerbox::sizeOn();
             if (kit::SwitchRow("Change the hitbox size", "Blocks, spikes, orbs and portals all go by the new size",

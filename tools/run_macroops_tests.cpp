@@ -494,6 +494,33 @@ int main() {
             }
         }
         CHECK(ran > 1000);
+        // A macro from the old game: four ticks a frame, the clicks on the first of them.
+        {
+            auto m = randomMacro();
+            std::erase_if(m.actions, [](gb::Action const& a) { return a.m_type == T::Player || a.m_subtick > 0.0; });
+            m.header.tps = 60;
+            m.header.physics = 0;
+            auto const was = m;
+            std::string err;
+            CHECK(fromOldGame(m, 0, &err));
+            CHECK(m.header.physics == 21 && m.header.tps == 240 && m.actions.size() == was.actions.size());
+            for (size_t i = 0; i < m.actions.size() && i < was.actions.size(); i++) {
+                CHECK(m.actions[i].m_frame == (was.actions[i].m_frame - 1) * 4 + 1);
+                CHECK(m.actions[i].m_type == was.actions[i].m_type && m.actions[i].m_holding == was.actions[i].m_holding);
+                if (m.actions[i].m_type == T::TPS)
+                    CHECK(m.actions[i].m_tps == was.actions[i].m_tps * 4);
+            }
+            CHECK(!fromOldGame(m, 0, &err) && !err.empty()); // never twice
+            auto n = was;
+            CHECK(fromOldGame(n, -3, &err) && fromFile(toFile(n)).header.physics == 21);
+            for (size_t i = 0; i < n.actions.size(); i++)
+                CHECK(n.actions[i].m_frame == static_cast<uint32_t>(std::max<int64_t>(0, int64_t(was.actions[i].m_frame) - 4) * 4 + 1));
+            auto c = was;
+            c.actions.push_back({9, T::Jump, true, false, 0.0, 0.5});
+            CHECK(!fromOldGame(c, 0, &err) && c.header.tps == 60);
+            // and it isn't joined to one made with the game's own physics
+            CHECK(!join(m, was, 40).ok && !merge(m, was, {}).ok);
+        }
         CHECK(joined > 1000 && halves > 1000 && mixed > 500);
     }
 

@@ -2,6 +2,7 @@
 
 #include "core/GucciBot.hpp"
 #include "core/geode_compat.hpp"
+#include "hacks/player_box.hpp"
 #include "move.hpp"
 
 #if defined(GEODE_IS_WINDOWS) && GEODE_COMP_GD_VERSION >= 22090
@@ -462,6 +463,10 @@ void setOn(bool on) {
     s_byMacro = false;
     if (on == s_on) return;
     s_on = on;
+    if (on) { // these have boxes of their own
+        playerbox::setSizeOn(false);
+        playerbox::setHoldOn(false);
+    }
     if (auto* pl = PlayLayer::get(); on && pl) startOver(pl);
     if (!on) levelClosed();
 }

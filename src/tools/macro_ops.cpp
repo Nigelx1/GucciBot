@@ -322,6 +322,33 @@ namespace gucci::macroops {
         return true;
     }
 
+    bool fromOldGame(Macro& m, int later, std::string* error) {
+        auto const no = [&](char const* why) {
+            if (error)
+                *error = why;
+            return false;
+        };
+        if (m.header.physics)
+            return no("It's marked as a 2.1 macro already.");
+        for (auto const& a : m.actions) {
+            if (a.m_type == gb::ActionType::Player)
+                return no("It changes the hitbox, so it wasn't made in 2.1.");
+            if (a.m_subtick > 0.0)
+                return no("It has clicks inside ticks, so it wasn't made in 2.1.");
+            if (a.m_frame > 1'000'000'000)
+                return no("It's too long.");
+        }
+        for (auto& a : m.actions) {
+            int64_t const old = static_cast<int64_t>(a.m_frame) - kFirstFrame + later;
+            a.m_frame = static_cast<uint32_t>(std::max<int64_t>(0, old) * 4 + kFirstFrame);
+            if (a.m_type == gb::ActionType::TPS)
+                a.m_tps *= 4;
+        }
+        m.header.tps *= 4;
+        m.header.physics = 21;
+        return true;
+    }
+
     bool removeTpsChange(Macro& m, uint32_t frame) {
         auto it = std::find_if(m.actions.begin(), m.actions.end(), [frame](gb::Action const& a) {
             return a.m_type == gb::ActionType::TPS && a.m_frame == frame;
@@ -506,6 +533,10 @@ namespace gucci::macroops {
             o.message = !aInputs ? "Macro A has no inputs." : "Macro B has no inputs.";
             return o;
         }
+        if (a.header.physics != b.header.physics) {
+            o.message = "One of them plays with the 2.1 physics and the other doesn't.";
+            return o;
+        }
 
         uint32_t const lastA = a.actions.back().m_frame;
         uint32_t const lastB = b.actions.back().m_frame;
@@ -585,6 +616,10 @@ namespace gucci::macroops {
         bool const bInputs = std::any_of(b.actions.begin(), b.actions.end(), isInput);
         if (!aInputs || !bInputs) {
             o.message = !aInputs ? "Macro A has no inputs." : "Macro B has no inputs.";
+            return o;
+        }
+        if (a.header.physics != b.header.physics) {
+            o.message = "One of them plays with the 2.1 physics and the other doesn't.";
             return o;
         }
 
