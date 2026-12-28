@@ -7,6 +7,7 @@
 #include "ai/record.hpp"
 #include "ai/sim.hpp"
 #include "ai/start.hpp"
+#include "ai/window.hpp"
 #include "core/GucciBot.hpp"
 #include "core/platform.hpp"
 
@@ -196,6 +197,7 @@ namespace gucci::ai::rollout {
             obs::Observer m_obs;
             net::Net* m_pilot = nullptr;
             int m_hold = 0;
+            int m_window = 0;  // ticks it decides at once (0: one at a time, hold_logit)
             std::string m_pilotPath, m_pilotHash;
             double m_tps = 240.0;
             float m_levelLength = 0.0f;
@@ -218,6 +220,7 @@ namespace gucci::ai::rollout {
             int m_epKind = 0;  // 0 start, 1 human, 2 frontier
             uint32_t m_t = 0;  // tick from the level's start
             uint32_t m_epTicks = 0;
+            uint32_t m_nextFrontier = 0;
             bool m_prev = false;
             float m_x = 0.0f, m_epX0 = 0.0f, m_epMaxX = 0.0f, m_frontierX = 0.0f;
             double m_epReturn = 0.0;
@@ -233,6 +236,7 @@ namespace gucci::ai::rollout {
 
             // totals
             int64_t m_ticksWritten = 0;
+            int64_t m_decisions = 0;
             int m_episodes = 0, m_deaths = 0, m_completions = 0, m_truncated = 0;
             double m_returnSum = 0.0, m_progressSum = 0.0;
             int m_kindCount[3] = {}, m_kindDone[3] = {};
@@ -285,7 +289,7 @@ namespace gucci::ai::rollout {
                     stopAll();
                     return true;
                 }
-                m_pilot = pilot::pilotNet(m_hold, m_pilotPath);
+                m_pilot = pilot::pilotNet(m_hold, m_pilotPath, &m_window);
                 if (!m_pilot) {
                     error = pilot::weightsLine();
                     stopAll();
@@ -391,6 +395,7 @@ namespace gucci::ai::rollout {
                 }
                 m_epKind = kind;
                 m_epTicks = 0;
+                m_nextFrontier = (uint32_t)std::max(30.0, std::round(0.5 * m_tps));
                 m_epX0 = m_epMaxX = m_x;
                 m_epReturn = 0.0;
                 m_inEpisode = true;
@@ -420,9 +425,12 @@ namespace gucci::ai::rollout {
             bool run(Clock::time_point until) {
                 obs::Record rec;
                 float x[obs::kObsDim];
-                float out[4];
+                float out[window::kMaxOutputs];
+                double logp[window::kMaxOutputs];
+                window::Plan plan;
                 sim::State st;
                 double const temp = std::max(0.05, opt.temperature);
+                int const K = std::max(1, m_window);
                 uint32_t const frontierEvery = (uint32_t)std::max(30.0, std::round(0.5 * m_tps));
                 for (int n = 1;; n++) {
                     if (!m_inEpisode) {
@@ -430,7 +438,9 @@ namespace gucci::ai::rollout {
                         startEpisode();
                     }
                     // A new furthest point (every half second of play): a start for later episodes.
-                    if (m_epTicks > 0 && m_epTicks % frontierEvery == 0 && m_x > m_frontierX + 30.0f) {
+                    bool const frontier = m_epTicks >= m_nextFrontier;
+                    if (frontier) m_nextFrontier += frontierEvery;
+                    if (frontier && m_x > m_frontierX + 30.0f) {
                         m_frontierX = m_x;
                         if (m_frontier.size() >= 16) {
                             auto s = std::move(m_frontier.front().s);
@@ -445,35 +455,54 @@ namespace gucci::ai::rollout {
                     m_obs.observe(rec);
                     obs::expand(rec, x);
                     m_pilot->forward(x, out);
-                    double const z = (double)out[m_hold] / temp;
-                    double const ph = 1.0 / (1.0 + std::exp(-z));
-                    bool const held = uniform(m_rng) < ph;
-                    double const lp = held ? logSigmoid(z) : logSigmoid(-z);
-                    if (ph > 0.0 && ph < 1.0) m_entropySum += -(ph * std::log(ph) + (1.0 - ph) * std::log(1.0 - ph));
-                    bool const dead = sim::step(held && !m_prev ? 1 : 0, held);
-                    sim::read(st);
-                    m_obs.after(st.p[0].button);
-                    float const nx = st.p[0].x;
-                    bool const completed = !dead && st.complete;
-                    float const r = reward(nx - m_x, m_levelLength, dead, completed);
+                    double lp = 0.0;
+                    int choice = 0;
+                    if (m_window) {
+                        window::logShares(out, K + 1, temp, logp);
+                        choice = window::pick(logp, K + 1, uniform(m_rng));
+                        lp = logp[choice];
+                        m_entropySum += window::entropy(logp, K + 1);
+                        plan.make(m_prev, choice, logp, K);
+                    } else {
+                        double const z = (double)out[m_hold] / temp;
+                        double const ph = 1.0 / (1.0 + std::exp(-z));
+                        choice = uniform(m_rng) < ph ? 1 : 0;
+                        lp = choice ? logSigmoid(z) : logSigmoid(-z);
+                        if (ph > 0.0 && ph < 1.0)
+                            m_entropySum += -(ph * std::log(ph) + (1.0 - ph) * std::log(1.0 - ph));
+                    }
+                    // The ticks this decision covers; a death or the end stops it early.
+                    int32_t const t0 = (int32_t)m_t;
+                    bool dead = false, completed = false;
+                    float r = 0.0f;
+                    for (int i = 0; i < K && !dead && !completed; i++) {
+                        bool const held = m_window ? plan.next() : choice != 0;
+                        dead = sim::step(held && !m_prev ? 1 : 0, held);
+                        sim::read(st);
+                        m_obs.after(st.p[0].button);
+                        float const nx = st.p[0].x;
+                        completed = !dead && st.complete;
+                        r += reward(nx - m_x, m_levelLength, dead, completed);
+                        m_ticksWritten++;
+                        m_prev = held;
+                        m_t++;
+                        m_epTicks++;
+                        m_x = nx;
+                        m_epMaxX = std::max(m_epMaxX, nx);
+                    }
+                    m_decisions++;
                     m_state.insert(m_state.end(), rec.state, rec.state + obs::kStateDim);
                     m_scan.insert(m_scan.end(), rec.scan, rec.scan + obs::kScanDim);
                     m_tok.insert(m_tok.end(), rec.tok, rec.tok + obs::kTokDim);
                     m_geo.insert(m_geo.end(), rec.geo, rec.geo + obs::kGeoDim);
-                    m_act.push_back(held ? 1 : 0);
+                    m_act.push_back((uint8_t)choice);
                     m_logp.push_back((float)lp);
                     m_reward.push_back(r);
                     m_done.push_back(0);
                     m_trunc.push_back(0);
-                    m_tick.push_back((int32_t)m_t);
+                    m_tick.push_back(t0);
                     m_epId.push_back(m_ep);
-                    m_ticksWritten++;
                     m_epReturn += r;
-                    m_prev = held;
-                    m_t++;
-                    m_epTicks++;
-                    m_x = nx;
-                    m_epMaxX = std::max(m_epMaxX, nx);
                     if (dead) endEpisode(true, false, false);
                     else if (completed) endEpisode(false, true, false);
                     else if (m_epTicks >= m_maxEp) endEpisode(false, false, true);
@@ -498,7 +527,10 @@ namespace gucci::ai::rollout {
                           writeArray(pathOf(".ep.i32"), m_epId);
                 auto h = matjson::Value::object();
                 h["format"] = "gbai-rollout";
-                h["version"] = 1;
+                // Version 2: a row is one decision for `window` ticks (act: 0 keep,
+                // 1 + i the button changes at tick i), its reward their sum.
+                h["version"] = m_window ? 2 : 1;
+                if (m_window) h["window"] = m_window;
                 h["level_id"] = m_levelId;
                 h["level_name"] = m_levelName;
                 h["level_length_x"] = (double)m_levelLength;
@@ -538,7 +570,9 @@ namespace gucci::ai::rollout {
                 out["truncated"] = m_truncated;
                 out["mean_return"] = m_episodes ? m_returnSum / m_episodes : 0.0;
                 out["mean_progress"] = m_episodes ? m_progressSum / m_episodes : 0.0;
-                out["mean_entropy"] = m_ticksWritten ? m_entropySum / (double)m_ticksWritten : 0.0;
+                out["mean_entropy"] = m_decisions ? m_entropySum / (double)m_decisions : 0.0;
+                out["decisions"] = m_decisions;
+                out["window"] = m_window;
                 out["best_percent_from_start"] = (double)m_bestFromStart;
                 char const* names[3] = {"start", "human", "frontier"};
                 auto kinds = matjson::Value::object();

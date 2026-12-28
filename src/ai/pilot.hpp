@@ -52,14 +52,16 @@ namespace gucci::ai::pilot {
     // The pilot is loaded (loads on first ask, and when the AI base changed).
     bool ready();
     // Why this network can't be a pilot ("": it can): a dense one with the
-    // inputs a pilot sees and a hold_logit output.
+    // inputs a pilot sees and a hold_logit output, or (2026-12-28) the odds
+    // of keep, flip0, flip1, ... for the next few ticks (ai/window.hpp).
     std::string pilotProblem(net::Net const& n);
     // One plain line for the menu: which pilot is loaded (the built-in one or
     // the user's own), or why none is.
     std::string weightsLine();
     // The loaded pilot for the other AI jobs (the rollout), or null; its
-    // hold_logit output and the file it came from.
-    net::Net* pilotNet(int& holdIndex, std::string& path);
+    // hold_logit output and the file it came from. window: how many ticks it
+    // decides at once (0: one at a time, by hold_logit).
+    net::Net* pilotNet(int& holdIndex, std::string& path, int* window = nullptr);
 
     struct PlayOptions {
         int maxAttempts = 50000;  // a few thousand a second on easy levels

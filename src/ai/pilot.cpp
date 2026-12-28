@@ -11,6 +11,7 @@
 #include "ai/start.hpp"
 #include "ai/tape.hpp"
 #include "ai/train.hpp"
+#include "ai/window.hpp"
 #include "core/GucciBot.hpp"
 #include "core/platform.hpp"
 #include "hacks/player_box.hpp"
@@ -75,6 +76,7 @@ namespace gucci::ai::pilot {
             Model pilot{"pilot"}, critic{"critic"}, reader{"reader"};
             bool tried = false;
             int hold = -1;
+            int window = 0;  // ticks the pilot decides at once (ai/window.hpp), 0: one, by hold
             int aliveHold = -1, aliveRelease = -1;
         };
 
@@ -413,6 +415,7 @@ namespace gucci::ai::pilot {
                 sim::SnapshotPtr s;
                 obs::Observer::History h;
                 bool prev = false;
+                window::Plan plan;
             };
 
             LevelStart m_start;
@@ -482,6 +485,12 @@ namespace gucci::ai::pilot {
             // level's own trained network (self-training, 2026-11-19).
             net::Net m_pilot;
             int m_hold = -1;
+            // A pilot that decides several ticks at once (ai/window.hpp): how many (0:
+            // one at a time), what it plans for the ticks ahead, and, while a variety
+            // retry samples, what was drawn for them.
+            int m_window = 0;
+            window::Plan m_plan, m_drawn;
+            bool m_drawing = false;
             std::string m_pilotFrom;
             bool m_levelNet = false;
             // The line's newest records (what the pilot saw): m_recs[k] is tick m_recFrom + k.
@@ -614,6 +623,8 @@ namespace gucci::ai::pilot {
                 }
                 m_pilot = M.pilot.net;
                 m_hold = M.hold;
+                m_window = M.window;
+                m_plan = {};
                 m_pilotFrom = M.pilot.path;
                 m_learn.baseFp = train::fingerprint(train::save(M.pilot.net));
                 std::string levelNetLine;
@@ -621,6 +632,8 @@ namespace gucci::ai::pilot {
                 if (opt.selfTrain && opt.practice) {
                     m_learn.error = "it's off while Practice is on (its line replays the network's own "
                                     "decisions, so the network can't change mid-run)";
+                } else if (opt.selfTrain && m_window) {
+                    m_learn.error = "it can't train a pilot that decides several ticks at once yet";
                 } else if (opt.selfTrain) {
                     m_learn.net = m_pilot;
                     std::string w;
@@ -686,6 +699,7 @@ namespace gucci::ai::pilot {
                     return "This level's trained network isn't a pilot, so it plays the loaded pilot.";
                 m_pilot = std::move(n);
                 m_hold = hold;
+                m_window = 0;
                 m_pilotFrom = utf8(p);
                 m_levelNet = true;
                 return "It plays the network it trained on this level before (" + m_pilotFrom + ").";
@@ -968,6 +982,7 @@ namespace gucci::ai::pilot {
                 sim::save(*s.s);
                 s.h = m_obs.history();
                 s.prev = m_prev;
+                s.plan = m_plan;
                 m_snaps.emplace(m_t, std::move(s));
                 if (m_snaps.size() > kMaxSnaps) {
                     // Thin out the oldest (tick 0 stays): every other one more
@@ -987,11 +1002,29 @@ namespace gucci::ai::pilot {
                 }
             }
 
+            // The next ticks, by a pilot that decides several at once: its best guess, or a
+            // sampled one for the network alone. A variety retry also draws its own.
+            void planTicks(float const* out) {
+                int const count = m_window + 1;
+                double logp[window::kMaxOutputs];
+                bool const alone = !opt.practice && m_attempt > 1 && !m_checking;
+                window::logShares(out, count, alone ? std::max(0.05, opt.temperature) : 1.0, logp);
+                auto const chance = [](uint64_t& rng) {
+                    return (double)(splitmix(rng) >> 11) * (1.0 / 9007199254740992.0);
+                };
+                m_plan.make(m_prev, alone ? window::pick(logp, count, chance(m_freeRng)) : window::best(logp, count), logp,
+                            m_window);
+                m_drawing = m_varietyOn && m_t >= m_varFrom && m_lastX <= m_varPastX;
+                if (!m_drawing) return;
+                window::logShares(out, count, (double)m_varTemp, logp);
+                m_drawn.make(m_prev, window::pick(logp, count, chance(m_varRng)), logp, m_window);
+            }
+
             // Steps the line until the attempt ends or the slice is used up.
             bool run(Clock::time_point until) {
                 obs::Record rec;
                 float x[obs::kObsDim];
-                float out[4];
+                float out[window::kMaxOutputs];
                 auto& M = models();
                 sim::State st;
                 for (int n = 1;; n++) {
@@ -1001,12 +1034,19 @@ namespace gucci::ai::pilot {
                         !m_snaps.count(m_t))
                         saveSnap();
                     auto const o0 = Clock::now();
-                    m_obs.observe(rec);
-                    obs::expand(rec, x);
+                    // A pilot that decides several ticks at once looks again when they're played.
+                    bool const decide = !m_window || m_plan.due(m_prev);
+                    if (decide || m_critic || m_learn.on || opt.logPractice) {
+                        m_obs.observe(rec);
+                        obs::expand(rec, x);
+                    }
                     if (m_learn.on) keepRec(rec);
                     auto const o1 = Clock::now();
-                    m_pilot.forward(x, out);
-                    float const logit = out[m_hold];
+                    if (decide) {
+                        m_pilot.forward(x, out);
+                        if (m_window) planTicks(out);
+                    }
+                    float const logit = m_window ? m_plan.logitNow() : out[m_hold];
                     float adv = 0.0f;
                     if (m_critic) {
                         M.critic.net.forward(x, out);
@@ -1015,8 +1055,20 @@ namespace gucci::ai::pilot {
                     auto const o2 = Clock::now();
                     m_obsUs += std::chrono::duration<double, std::micro>(o1 - o0).count();
                     m_netUs += std::chrono::duration<double, std::micro>(o2 - o1).count();
-                    bool held = forcedHere ? m_forced[m_t] : net::holds(logit);
-                    if (!opt.practice && m_attempt > 1 && !forcedHere && !m_checking) {
+                    bool const own = m_window ? m_plan.next() : net::holds(logit);
+                    bool held = forcedHere ? m_forced[m_t] : own;
+                    if (m_window) {
+                        // What a variety retry drew: where it differs from the plan it's kept
+                        // as a forced choice, so the line replays exactly.
+                        if (m_varietyOn && m_lastX > m_varPastX) m_varietyOn = m_drawing = false;
+                        if (m_drawing) {
+                            bool const pick = m_drawn.next();
+                            if (!forcedHere) {
+                                if (pick != held) m_forced[m_t] = pick;
+                                held = pick;
+                            }
+                        }
+                    } else if (!opt.practice && m_attempt > 1 && !forcedHere && !m_checking) {
                         // The network alone (no practice rules): after its first, greedy
                         // attempt it samples from its own odds.
                         double const z = (double)logit / std::max(0.05, opt.temperature);
@@ -1024,7 +1076,7 @@ namespace gucci::ai::pilot {
                         double const u = (double)(splitmix(m_freeRng) >> 11) * (1.0 / 9007199254740992.0);
                         held = u < ph;
                     }
-                    if (m_varietyOn && !forcedHere && m_t >= m_varFrom) {
+                    if (!m_window && m_varietyOn && !forcedHere && m_t >= m_varFrom) {
                         if (m_lastX > m_varPastX) {
                             m_varietyOn = false;  // past the death: greedy again
                         } else {
@@ -1358,6 +1410,8 @@ namespace gucci::ai::pilot {
                 sim::restore(*s0.s);
                 m_obs.setHistory(s0.h);
                 m_prev = s0.prev;
+                m_plan = s0.plan;
+                m_drawing = false;
                 m_t = 0;
                 trimRecs();
                 m_d.clear();
@@ -1394,6 +1448,8 @@ namespace gucci::ai::pilot {
                 sim::restore(*it->second.s);
                 m_obs.setHistory(it->second.h);
                 m_prev = it->second.prev;
+                m_plan = it->second.plan;
+                m_drawing = false;
                 m_t = it->first;
                 trimRecs();
                 m_d.resize(m_t);
@@ -1435,6 +1491,8 @@ namespace gucci::ai::pilot {
                 sim::restore(*it->second.s);
                 m_obs.setHistory(it->second.h);
                 m_prev = it->second.prev;
+                m_plan = it->second.plan;
+                m_drawing = false;
                 m_t = it->first;
                 trimRecs();
                 m_d.resize(m_t);
@@ -1869,6 +1927,7 @@ namespace gucci::ai::pilot {
         if (n.kind() != net::Kind::Mlp) return "it isn't a dense network (mlp)";
         if (n.inputs() != (uint32_t)obs::kObsDim)
             return fmt::format("it takes {} inputs, and the pilot sees {}", n.inputs(), obs::kObsDim);
+        if (window::ticksOf(n) > 0) return {};  // keep, flip0, flip1, ...
         if (n.outputs() > 4) return "it has more outputs than a pilot has";
         if (n.outputs() > 1 && n.output("hold_logit") < 0) return "it has no hold_logit output";
         return {};
@@ -1884,8 +1943,10 @@ namespace gucci::ai::pilot {
         loadOne(M.critic, obsHash);
         loadOne(M.reader, tape::layoutHash());
         M.hold = M.aliveHold = M.aliveRelease = -1;
+        M.window = 0;
         if (M.pilot.net.loaded()) {
             auto& n = M.pilot.net;
+            M.window = window::ticksOf(n);
             M.hold = n.output("hold_logit");
             if (M.hold < 0 && n.outputs() == 1) M.hold = 0;
             if (auto const why = pilotProblem(n); !why.empty()) refuse(M.pilot, why);
@@ -1926,10 +1987,11 @@ namespace gucci::ai::pilot {
         return out;
     }
 
-    net::Net* pilotNet(int& holdIndex, std::string& path) {
+    net::Net* pilotNet(int& holdIndex, std::string& path, int* window) {
         if (!ready()) return nullptr;
         auto& M = models();
         holdIndex = M.hold;
+        if (window) *window = M.window;
         path = M.pilot.path;
         return &M.pilot.net;
     }
