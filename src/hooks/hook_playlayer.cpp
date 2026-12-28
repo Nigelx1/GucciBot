@@ -1035,7 +1035,10 @@ class $modify(GB7PlayLayer, PlayLayer) {
             return;
 
         if (gb->isPlaying()) {
-            if (gb->practiceFix.m_savedCheckpoints.empty()) {
+            // Not after a step back: the stored tick put back what the macro
+            // held then, and its next input is the release. Let go of here, a
+            // ship stepped back into the middle of a hold flew on without it.
+            if (gb->practiceFix.m_savedCheckpoints.empty() && !gb->practiceFix.m_isBackstep) {
                 m_player1->releaseAllButtons();
                 m_player2->releaseAllButtons();
             }
