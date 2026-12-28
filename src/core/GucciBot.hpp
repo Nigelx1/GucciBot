@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-27-b (Small changes to the menu, hotkeys and the Autoclicker, and clicks on one tick keep the order they were played in)"
+    "2026-12-27-d (GD no longer crashes at launch on 32-bit Android)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
