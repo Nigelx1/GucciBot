@@ -1672,6 +1672,68 @@ namespace gucci::ai::pilot {
 
             // The attempt's practice log (AI contract v2 section 6): rows
             // from the tick it began at to its end.
+            // log_line: the furthest line once more from the level's start with every tick looked
+            // at, as one run to learn from: AI_ROOT\\lines\\<level>.*, in place of the last one.
+            void writeLine(std::vector<uint8_t> const& line, bool completed) {
+                if (!opt.logLine || m_levelId <= 0 || line.empty() || !m_snaps.count(0)) return;
+                auto const& s0 = m_snaps.at(0);
+                sim::restore(*s0.s);
+                m_obs.setHistory(s0.h);
+                bool prev = s0.prev, dead = false;
+                std::vector<float> state, meta, geo;
+                std::vector<uint8_t> scan, tok, act;
+                obs::Record rec;
+                sim::State st;
+                size_t n = 0;
+                for (; n < line.size() && !dead; n++) {
+                    m_obs.observe(rec);
+                    bool const held = line[n] != 0;
+                    dead = sim::step(held && !prev ? 1 : 0, held);
+                    prev = held;
+                    sim::read(st);
+                    m_obs.after(st.p[0].button);
+                    state.insert(state.end(), rec.state, rec.state + obs::kStateDim);
+                    scan.insert(scan.end(), rec.scan, rec.scan + obs::kScanDim);
+                    tok.insert(tok.end(), rec.tok, rec.tok + obs::kTokDim);
+                    meta.insert(meta.end(), rec.meta, rec.meta + obs::kMetaDim);
+                    geo.insert(geo.end(), rec.geo, rec.geo + obs::kGeoDim);
+                    act.push_back(st.p[0].button ? 1 : 0);
+                }
+                if (dead) meta[meta.size() - 1] = 1.0f;
+                auto const dir = aiRoot() / "lines";
+                std::error_code ec;
+                fs::create_directories(dir, ec);
+                auto const base = utf8(dir / std::to_string(m_levelId));
+                auto pathOf = [&](char const* ext) { return u8path(base + ext); };
+                bool const ok = writeArray(pathOf(".state.f32"), state.data(), state.size()) &&
+                                writeArray(pathOf(".scan.u8"), scan.data(), scan.size()) &&
+                                writeArray(pathOf(".tok.u8"), tok.data(), tok.size()) &&
+                                writeArray(pathOf(".act.u8"), act.data(), act.size()) &&
+                                writeArray(pathOf(".meta.f32"), meta.data(), meta.size()) &&
+                                writeArray(pathOf(".geo.f32"), geo.data(), geo.size());
+                auto h = matjson::Value::object();
+                h["format"] = "gbai-run";
+                h["version"] = 2;
+                h["source"] = "ai";
+                h["level_id"] = m_levelId;
+                h["level_name"] = m_levelName;
+                h["tps"] = m_tps;
+                h["ticks"] = (int64_t)n;
+                h["first_tick"] = 0;
+                h["layout_hash"] = obs::layoutHash();
+                h["completed"] = completed && !dead;
+                h["died_tick"] = dead ? matjson::Value((int64_t)n - 1) : matjson::Value(nullptr);
+                h["died_x"] = dead ? matjson::Value((double)st.p[0].x) : matjson::Value(nullptr);
+                h["level_length_x"] = (double)m_levelLength;
+                h["percent"] = completed ? 100.0 : (double)m_bestPercent;
+                h["attempts"] = m_attempt;
+                h["start_frame"] = m_startFrame;
+                h["build"] = GB_BUILD_LABEL;
+                std::string const text = h.dump(2);
+                if (!ok || !writeArray(pathOf(".json"), text.data(), text.size()))
+                    m_logError = "could not write " + base;
+            }
+
             void writeLog(bool completed, int64_t diedTick, float diedX) {
                 if (!opt.logPractice || m_levelId <= 0) return;
                 uint32_t const T = m_t;
@@ -1865,6 +1927,7 @@ namespace gucci::ai::pilot {
                 uint32_t const T = m_t;
                 m_completed = true;
                 writeLog(true, -1, 0.0f);
+                writeLine(m_d, true);
                 if (m_learn.on && m_checking) judgeCheck(m_levelLength);  // the trained network's best guess finished it
                 else if (m_attempt > 1) learnFrom(T, m_levelLength, true);  // the last round (slice() runs it after this)
                 m_bestPercent = 100.0f;
@@ -1992,6 +2055,7 @@ namespace gucci::ai::pilot {
             }
 
             bool finish(char const* stopped, std::string const& why) {
+                writeLine(m_bestD, false);
                 sim::end();
                 m_start.release();
                 adoptLive();

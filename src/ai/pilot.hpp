@@ -68,6 +68,7 @@ namespace gucci::ai::pilot {
         double maxSeconds = 300.0;
         std::string saveMacro;      // empty: "AI - <level name>"
         bool logPractice = false;   // write practice logs (AI contract v2 section 6)
+        bool logLine = false;       // write the furthest line to AI_ROOT\lines, to learn from
         bool judge = true;          // confirm a completed run in the real game
         // The hand-written practice rules (2026-11-03): the Pathfinder page's
         // Practice switch, on by default there since 2026-11-19 (practiceOn,
