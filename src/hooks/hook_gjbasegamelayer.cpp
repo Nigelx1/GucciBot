@@ -7,6 +7,7 @@
 #include "hacks/cps.hpp"
 #include "hacks/indicator.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 #include "hooks/util_midhook.hpp"
 #include "trainers/jupiterghost.hpp"
 #include "trainers/trainerghost.hpp"
@@ -536,6 +537,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         playerbox::fit(player);
         if (real)
             ::Bot::get()->trailBuffer().saveCollision(this, player);
+        if (real && legacy::moves(player)) // it has touched everything already
+            return 0;
 
         // Congregation slope diagnostic, see engine_updater.cpp. GD copies
         // m_isOnSlope into m_wasOnSlope at the top of this pass and calls

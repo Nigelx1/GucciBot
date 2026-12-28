@@ -18,6 +18,7 @@
 #include "core/standdown.hpp"
 #include "hacks/hud.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 #include "mcp/test_settings.hpp"
 #include "tools/edit_core.hpp"
 #include "tools/macro_convert.hpp"
@@ -129,6 +130,7 @@ namespace gucci {
         state.m_heldCamera = pl->m_unk322a;
         state.m_firstCameraStep = pl->m_unk3251;
         state.m_p2DualGravity = m_p2DualGravity;
+        state.m_legacy = legacy::keep();
 
         return state;
     }
@@ -338,6 +340,7 @@ namespace gucci {
              i < state.m_advRandStates.size() && i < m_advancedRandom.size(); i++)
             if (m_advancedRandom[i].m_randomState)
                 *m_advancedRandom[i].m_randomState = state.m_advRandStates[i];
+        legacy::goBackTo(state.m_legacy);
     }
 
     // GucciBot (2026-12-22): both players leave a respawn as the checkpoint

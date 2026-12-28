@@ -51,6 +51,7 @@ struct Thing {
         return !hazard ? y : ceiling() ? y - 4.f : y + 4.f;
     }
     float surface(Rect const& r) const { return surface(up != ceiling() ? r.minX() : r.maxX()); }
+    bool known = false;                                      // read from the game already (the caller's business)
 };
 
 struct Body {
@@ -134,10 +135,16 @@ void afterCollisions(Body& b, float dt, World& w);
 void snap(Body& b, Thing const* t);
 void spiderJump(Body& b, World& w, bool again = false);
 bool inCircle(Rect const& r, Thing const& t, bool sides);                             // a round object and a box; sides: also when only the middle of a side is inside
-void setMode(Body& b, Mode m); void setSize(Body& b, bool small); void setSpeed(Body& b, float speed);
+void setMode(Body& b, Mode m); void setSize(Body& b, bool mini); void setSpeed(Body& b, float speed);
 void orb(Body& b, Thing const& t, World& w); void pad(Body& b, Thing const& t, World& w); void dash(Body& b, Thing const& t);
 void touch(Body& b, Thing const& t, float dt, World& w);                              // everything that isn't a block or a spike
 void collide(Body& b, float dt, World& w);                                           // PlayLayer::checkCollisions, all of it
+// The floor and the ceiling for modes that fly, roll or crawl, and for two icons: which portal they hang on, and how far apart they are.
+struct Lines {
+    float low = 90, high = 0; Thing const *last = nullptr, *pair = nullptr;          // the last portal, and the one that made it two
+    void set(int type, Body const* other);                                          // for the mode of that portal's type; other = the other icon while there are two
+};
+int typeOf(Mode m);
 void second(Body& b, Body const& first);                                             // the second icon appears next to the first
 void copy(Body& b, Body const& a);                                                   // the first icon goes on as the second one, when that one ended the dual
 void bounce(Body& a, Body& b);                                                       // once a frame: two balls that fall the same way push each other off

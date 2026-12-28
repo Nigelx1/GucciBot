@@ -20,6 +20,7 @@
 #include "visual/node.hpp"
 #include "hacks/legit.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 #include "hacks/positions.hpp"
 #include "hacks/safemode.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
@@ -371,6 +372,20 @@ namespace gucci::testset {
                                  Mod::get()->setSavedValue<double>("eng_tick_rate", tps);
                                  if (g->isRecording())
                                      g->recordTpsChange(static_cast<float>(tps));
+                             }});
+                // legacy/game.hpp. On for this launch only; the list goes to a
+                // file next to the logs.
+                v.push_back({"legacy_on", "bool", Store::Memory,
+                             [] { return matjson::Value(legacy::on()); },
+                             [](matjson::Value const& val, bool) {
+                                 legacy::setOn(wantBool("legacy_on", val));
+                             }});
+                v.push_back({"legacy_list", "bool", Store::Memory,
+                             [] { return matjson::Value(false); },
+                             [](matjson::Value const& val, bool) {
+                                 if (wantBool("legacy_list", val))
+                                     (void)geode::utils::file::writeString(
+                                         geode::Mod::get()->getSaveDir() / "legacy_list.txt", legacy::list());
                              }});
                 // The Player's hitbox card (hacks/player_box.hpp). Only the
                 // numbers are saved.

@@ -12,6 +12,7 @@
 #include "core/tick_plan.hpp"
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <functional>
 #include <forward_list>
 #include <optional>
@@ -37,6 +38,10 @@ namespace FMOD {
 // collide with GD/Geode/library symbols. Geode's $modify(...) hook classes
 // are declared OUTSIDE this namespace (Geode expects them in global scope)
 // and reach in via `using namespace gucci;` in their own translation units.
+namespace gucci::legacy {
+    struct State;
+}
+
 namespace gucci {
 
     void logFrameIncrement(const char* callSite, uint32_t frame, PlayerObject* p = nullptr);
@@ -131,6 +136,9 @@ namespace gucci {
         // gravity's upright for player 2 in a 2-player dual). -1: not known
         // (no dual, or a checkpoint from before 2026-11-10).
         int m_p2DualGravity = -1;
+
+        // What legacy/game.hpp's rules knew here; null while they're off.
+        std::shared_ptr<legacy::State const> m_legacy;
     };
 
     struct StoredFrame {

@@ -29,6 +29,7 @@
 #include "hacks/hitborders.hpp"
 #include "hacks/noclip_accuracy.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 #include "hacks/safemode.hpp"
 #include "trainers/jupiterghost.hpp"
 #include "trainers/trainerghost.hpp"
@@ -250,6 +251,7 @@ namespace gucci::levelexit {
         gb->replay.onExit();
         Autoclicker::get()->reset();
         playerbox::levelClosed();
+        legacy::levelClosed();
     }
 
 } // namespace gucci::levelexit
@@ -1348,6 +1350,10 @@ class $modify(GB7PlayLayer, PlayLayer) {
         g_attemptsSeen = m_attempts;
         g_restoredOwnState = false;
         PlayLayer::resetLevel();
+        if (auto& pf = gb->practiceFix; !g_restoredOwnState || (!pf.m_forcedState && pf.m_savedCheckpoints.empty()))
+            legacy::startOver(this);
+        else
+            legacy::goBackTo((pf.m_forcedState ? *pf.m_forcedState : pf.m_savedCheckpoints.back()).m_legacy);
         // The spawn effect GD plays at a respawn, but not while the camera
         // waits at the start, which applyCheckpoint just put back.
         if (std::exchange(gb->practiceFix.m_heldPutBack, false)) {

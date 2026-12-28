@@ -3,6 +3,7 @@
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/trajectory.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 #include "hooks/gd_checkpoints.hpp"
 #include "hooks/pause_hold.hpp"
 #include "hooks/util_midhook.hpp"
@@ -159,12 +160,24 @@ class $modify(GB7PlayerObject, PlayerObject) {
             if (auto* ppl = PlayLayer::get(); ppl && this == ppl->m_player1 && tickprobe::lastPushes < 255)
                 tickprobe::lastPushes++;
         }
+        if (button == PlayerButton::Jump && gucci::legacy::moves(this)) {
+            gucci::legacy::click(this, true);
+            bool const did = PlayerObject::pushButton(button);
+            gucci::legacy::show(this);
+            return did;
+        }
         return PlayerObject::pushButton(button);
     }
     bool releaseButton(PlayerButton button) {
         if (tickprobe::armed && button == PlayerButton::Jump) {
             if (auto* ppl = PlayLayer::get(); ppl && this == ppl->m_player1 && tickprobe::lastReleases < 255)
                 tickprobe::lastReleases++;
+        }
+        if (button == PlayerButton::Jump && gucci::legacy::moves(this)) {
+            gucci::legacy::click(this, false);
+            bool const did = PlayerObject::releaseButton(button);
+            gucci::legacy::show(this);
+            return did;
         }
         return PlayerObject::releaseButton(button);
     }
@@ -318,6 +331,13 @@ class $modify(GB7PlayerObject, PlayerObject) {
 
         if (real && !gucci::runaway::beforeMove(this, dt))
             return;
+
+        if (real && gucci::legacy::moves(this)) {
+            gucci::legacy::update(this, [&] { PlayerObject::update(dt); });
+            gucci::runaway::afterMove(this);
+            upd.m_currentPlayerX = this->getPositionX();
+            return;
+        }
 
         // Player 2 was already stepped inside player 1's split loop this tick.
         if (auto* eng = cbf::Engine::get(); eng->m_p2Handled && !eng->m_midStep) {

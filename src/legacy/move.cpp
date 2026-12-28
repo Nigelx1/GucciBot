@@ -88,13 +88,13 @@ void release(Body& b) { b.holding = b.justHeld = false; b.canRobotJump = true; i
 void jump(Body& b, float d, World& w) {
     float const g = b.cubeLike() || b.robot ? static_cast<float>(b.gravity) : 0.958199024f, sign = b.sign();
     if (!b.flying()) {
-        float const kind = b.ball || b.spider ? 0.600000024f : b.robot ? 0.899999976f : 1.f, small = b.size == 1 ? 1.f : 0.800000012f;
+        float const kind = b.ball || b.spider ? 0.600000024f : b.robot ? 0.899999976f : 1.f, mini = b.size == 1 ? 1.f : 0.800000012f;
         bool const press = b.robot ? b.justHeld && b.holding : b.holding;
         if (press && b.ground && !b.dashing) {
             if (b.spider) { spiderJump(b, w); return; }
             b.sliding = b.ground = b.justHeld = b.canRobotJump = false; b.rising = true; b.robotTimer = 0;
             float v = static_cast<float>(b.jump); if (b.robot) v *= 0.5f;
-            b.ySpeed = static_cast<double>(sign * v * small);
+            b.ySpeed = static_cast<double>(sign * v * mini);
             if ((b.wasOnSlope || b.onSlope) && sign * b.slopeRise > 0) {
                 double const most = static_cast<double>(static_cast<float>(b.ySpeed * 1.399999976158142));
                 float const extra = b.ball ? b.slopeRise : static_cast<float>(static_cast<double>(b.slopeRise) * settle(b));
@@ -116,7 +116,7 @@ void jump(Body& b, float d, World& w) {
         if (b.falling() && (b.down ? b.ySpeed > 4 : -4 > b.ySpeed)) b.sliding = false;
         return;
     }
-    float const small = b.size == 1 ? 1.f : 0.850000024f, up = 8.f / small, dn = -6.4000001f / small;
+    float const mini = b.size == 1 ? 1.f : 0.850000024f, up = 8.f / mini, dn = -6.4000001f / mini;
     if (!b.down ? (b.ySpeed >= 0 && static_cast<double>(up) > b.ySpeed) || (0 >= b.ySpeed && b.ySpeed > static_cast<double>(dn))
                 : (0 >= b.ySpeed && b.ySpeed > static_cast<double>(-up)) || (b.ySpeed >= 0 && static_cast<double>(-dn) > b.ySpeed)) b.accelerating = false;
     if (b.ship) {
@@ -125,22 +125,22 @@ void jump(Body& b, float d, World& w) {
         if (b.holding ? !b.accelerating || back : b.accelerating && back) f = -1.f;
         if (!b.holding && !b.falling()) f = 1.20000005f;
         float const q = b.holding && b.falling() ? 0.5f : 0.400000006f;
-        b.ySpeed -= static_cast<double>(g * d * sign * f * q / small);
+        b.ySpeed -= static_cast<double>(g * d * sign * f * q / mini);
         if (b.holding) b.sliding = false;
     } else if (b.bird) {
         if (b.justHeld && b.holding) {
             b.justHeld = false;
-            float const s = sign * (b.size == 1 ? 7.f : 8.f) * small;
+            float const s = sign * (b.size == 1 ? 7.f : 8.f) * mini;
             if (b.down ? b.ySpeed > static_cast<double>(s) : static_cast<double>(s) > b.ySpeed) {
                 b.ySpeed = s;
                 if ((b.wasOnSlope || b.onSlope) && b.slopeRise > 0) b.ySpeed = notAbove(static_cast<double>(b.slopeRise * 0.5f) + b.ySpeed, static_cast<double>(static_cast<float>(b.ySpeed * 1.399999976158142)));
             }
         }
         float const f = b.falling() ? 0.800000012f : 1.20000005f;
-        b.ySpeed -= static_cast<double>(g * d * sign * f * 0.5f / small);
+        b.ySpeed -= static_cast<double>(g * d * sign * f * 0.5f / mini);
         if (b.holding) b.sliding = false;
     } else b.ySpeed = static_cast<double>(b.speed) * b.xSpeed * static_cast<double>(sign) * (b.holding ? 1.0 : -1.0);
-    if (!b.accelerating && !b.dart) { b.ySpeed = notBelow(b.ySpeed, static_cast<double>(b.down ? -8.f / small : dn)); b.ySpeed = notAbove(b.ySpeed, static_cast<double>(b.down ? 6.4000001f / small : up)); }
+    if (!b.accelerating && !b.dart) { b.ySpeed = notBelow(b.ySpeed, static_cast<double>(b.down ? -8.f / mini : dn)); b.ySpeed = notAbove(b.ySpeed, static_cast<double>(b.down ? 6.4000001f / mini : up)); }
 }
 
 void step(Body& b, float dt, World& w) {
@@ -190,12 +190,12 @@ void spiderJump(Body& b, World& w, bool again) {
 void snap(Body& b, Thing const* t) {
     if (!t) return;
     if (b.snapped && b.snapped->uid != t->uid && b.snapped->type == 0) {
-        float far = 150, one = 90, up = 120, slack = 1; float const s = b.speed;
-        if (s == 0.699999988f) { far = 120; one = 60; up = 90; } else if (s == 1.10000002f) { one = 120; far = 195; slack = 2; up = 150; } else if (s == 1.29999995f) { far = 225; one = 135; slack = 2; up = 180; }
+        float wide = 150, one = 90, up = 120, slack = 1; float const s = b.speed;
+        if (s == 0.699999988f) { wide = 120; one = 60; up = 90; } else if (s == 1.10000002f) { one = 120; wide = 195; slack = 2; up = 150; } else if (s == 1.29999995f) { wide = 225; one = 135; slack = 2; up = 180; }
         if (b.size != 1 && s != 0.699999988f) up = s == 1.29999995f || s == 1.10000002f || s == 0.899999976f ? 90 : up;
         Point const from = b.snapped->at, to = t->at; float const sign = b.sign();
         auto const near_ = [&](float dx, float dy) { return slack >= std::fabs(to.x - (from.x + dx)) && slack >= std::fabs(to.y - dy); };
-        if (near_(up, sign * 30.f + from.y) || near_(far, from.y - sign * 30.f) || near_(one, sign * 60.f + from.y)) {
+        if (near_(up, sign * 30.f + from.y) || near_(wide, from.y - sign * 30.f) || near_(one, sign * 60.f + from.y)) {
             float x = static_cast<float>(static_cast<double>(to.x) + b.snapGap);
             if (!(slack >= std::fabs(x - b.at.x))) x = x > b.at.x ? b.at.x + slack : b.at.x - slack;
             b.move(x, b.at.y);
@@ -431,13 +431,23 @@ void setMode(Body& b, Mode m) {
     if (!b.ball) b.turn(0);
     if (b.dart) { b.side = 10; b.groundBox = 20; } else if (b.spider) b.side = b.groundBox = 27;
 }
-void setSize(Body& b, bool small) { b.size = small ? 0.600000024f : 1.f; }
+void setSize(Body& b, bool mini) { b.size = mini ? 0.600000024f : 1.f; }
 void setSpeed(Body& b, float v) {
     b.speed = v; b.xSpeed = 5.7700018882751465; b.jump = 11.180031776428223; b.gravity = 0.9581990242004395;
     if (v == 0.699999988f) { b.xSpeed = 5.980002; b.jump = 10.620032; b.gravity = 0.940199; }
     else if (v == 1.10000002f) { b.xSpeed = 5.870002; b.jump = 11.420032; b.gravity = 0.957199; }
     else if (v == 1.29999995f || v == 1.60000002f) { b.xSpeed = 6.000002; b.jump = 11.230032; b.gravity = 0.961199; }
 }
+int typeOf(Mode m) { switch (m) { case Mode::Ship: return 5; case Mode::Bird: return 19; case Mode::Ball: return 16; case Mode::Dart: return 26; case Mode::Robot: return 27; case Mode::Spider: return 33; default: return 6; } }
+
+void Lines::set(int type, Body const* other) {
+    float height = type == 5 || type == 19 || type == 26 ? 320.f : type == 16 ? 260.f : 290.f;
+    if (other) { if (height == 260) height = 290; height = std::max(height, other->flying() ? 320.f : other->ball ? 290.f : 260.f); }
+    else if (height == 290 && type != 33) { low = 90; return; }          // back to the plain ground
+    Thing const* t = other && pair ? pair : last; float const y = t ? t->real.y : 0;
+    low = std::max(static_cast<float>(std::floor((y - height * 0.5f + 10.f) / 30.f)) * 30.f, 90.f); high = low + height - 20.f;
+}
+
 void copy(Body& b, Body const& a) {
     b.time = a.time; b.move(a.at.x, a.at.y); flipGravity(b, a.down);
     auto const take = [&](bool& mode, bool on, Mode m, bool flies) { if (mode == on) return; if (on) setMode(b, m); else leave(b, mode, flies); };
@@ -493,11 +503,11 @@ void orb(Body& b, Thing const& t, World& w) {
         if (t.type == 13) w.flip(b, !b.down);
         if (t.type == 35) b.accelerating = true;
     }
-    if (!t.many) w.use(b, t);
+    w.use(b, t);
 }
 
 void pad(Body& b, Thing const& t, World& w) {
-    if (!t.many) w.use(b, t);
+    w.use(b, t);
     bool const full = b.size >= 1; float f = 1;
     if (t.type == 9) f = b.ship ? 0.349999994f : b.bird ? 0.400000006f : b.ball || b.spider ? 0.699999988f : 0.649999976f;
     else if (t.type == 34) f = b.ship ? (full ? 0.629999995f : 0.949999988f) : b.bird ? (full ? 0.600000024f : 0.980000019f) : 1.25f;

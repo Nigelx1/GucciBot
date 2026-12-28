@@ -10,6 +10,7 @@
 #include "visual/counter.hpp"
 #include "hacks/hud.hpp"
 #include "hacks/player_box.hpp"
+#include "legacy/game.hpp"
 #include "hacks/run_rules.hpp"
 #include "mcp/mcp_server.hpp"
 #include "render/renderer.hpp"
@@ -302,6 +303,7 @@ namespace gucci::safemode {
                || showsTheWay()       // the way through shown in the level: no memory left to test
                || u.m_paused // frame advance
                || Autoclicker::get()->enabled || Autoclicker::get()->blackOrbDouble
+               || legacy::on()        // the players move by older rules
                || playerbox::changed() // a player's hitbox, or the height it's held at
                // Seeing what a player can't (2026-11-02; the Demonlist's
                // allowed-mods sheet marks each one Not Allowed): hitboxes and
