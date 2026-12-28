@@ -137,23 +137,12 @@ namespace gucci::macroops {
         m.header = f.header;
 
         // Exactly GucciReplaySystem::load's order: P1's stream, P2's, the
-        // deaths, then the sub-tick offsets onto the first input they fit.
+        // deaths.
         gb::ActionAtom atom;
-        for (auto const& in : f.p1Inputs)
-            atom.addAction(in.frame, static_cast<gb::ActionType>(in.button), in.pressed, false);
-        for (auto const& in : f.p2Inputs)
-            atom.addAction(in.frame, static_cast<gb::ActionType>(in.button), in.pressed, true);
+        for (auto const& a : f.inputs())
+            atom.addAction(a.m_frame, a.m_type, a.m_holding, a.m_player2, a.m_subtick);
         for (auto const& d : f.deaths)
             atom.addAction(d.frame, static_cast<gb::ActionType>(d.type), false, false);
-        for (auto const& st : f.subticks) {
-            for (auto& a : atom.m_actions) {
-                if (a.m_frame == st.frame && static_cast<uint8_t>(a.m_type) == st.button &&
-                    a.m_holding == st.pressed && a.m_player2 == st.player2) {
-                    a.m_subtick = st.offset;
-                    break;
-                }
-            }
-        }
         for (auto const& t : f.tpsChanges) {
             // Playback never asks for frame 0, so a change there would sit
             // unmatched at the front of the list; it is the starting rate.
@@ -173,8 +162,10 @@ namespace gucci::macroops {
         if (!hdr.levelName.empty())
             hdr.flags |= GBR6_HAS_LEVELNAME;
 
+        auto actions = m.actions;
+        toPlayedOrder(actions, &gb::Action::m_frame, &gb::Action::m_subtick);
         std::vector<GBR6Input> p1, p2;
-        for (auto const& a : m.actions) {
+        for (auto const& a : actions) {
             if (!a.isInput())
                 continue;
             GBR6Input in;
@@ -186,7 +177,7 @@ namespace gucci::macroops {
         }
         auto f = GBR6File::fromInputs(hdr, std::move(p1), std::move(p2));
 
-        for (auto const& a : m.actions) {
+        for (auto const& a : actions) {
             if (macrocheck::isReset(a))
                 f.deaths.push_back({a.m_frame, static_cast<uint8_t>(a.m_type)});
             else if (a.m_type == gb::ActionType::TPS && a.m_frame > 0 && validTps(a.m_tps))

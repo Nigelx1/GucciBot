@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 
 namespace gucci {
 
@@ -588,6 +589,84 @@ namespace gucci {
         std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),
                                    std::istreambuf_iterator<char>());
         return deserialize(bytes.data(), bytes.size());
+    }
+
+    // An offset is saved with its input's frame, button, direction and player,
+    // and a tick can hold several inputs alike in all four (a press, a release
+    // and a press again): the last ones of them have the offsets, as a tick is
+    // saved in the order it plays (toPlayedOrder).
+    // GucciBot (2026-12-27): each went to the first input that fitted, so of
+    // two presses in one tick one got both offsets, the other none, and the
+    // loaded macro played that tick in another order.
+    // A recording saved before that has the inputs inside a tick first. Where
+    // the last ones would have a tick press twice in a row (or let go), and
+    // the first ones wouldn't, it's one of those.
+    std::vector<gb::Action> GBR6File::inputs(size_t* placed) const {
+        std::vector<gb::Action> all;
+        for (auto const* list : {&p1Inputs, &p2Inputs})
+            for (auto const& in : *list)
+                all.push_back({in.frame, static_cast<gb::ActionType>(in.button), in.pressed, in.player2});
+
+        auto offsets = subticks;
+        std::ranges::stable_sort(offsets, {}, &GBR6Subtick::frame);
+        // A button's presses are one kind, its releases another.
+        constexpr int kKinds = 6;
+        auto const kindOf = [](uint8_t button, bool pressed) { return (button - 1) * 2 + (pressed ? 1 : 0); };
+        size_t found = 0;
+        for (bool const second : {false, true}) {
+            size_t next = second ? p1Inputs.size() : 0;
+            size_t const end = second ? all.size() : p1Inputs.size();
+            for (size_t s = 0; s < offsets.size();) {
+                // One tick of this player's: its offsets and its inputs, by kind.
+                uint32_t const frame = offsets[s].frame;
+                std::vector<double> inside[kKinds];
+                for (; s < offsets.size() && offsets[s].frame == frame; ++s)
+                    if (auto const& st = offsets[s]; st.player2 == second && st.button >= 1 && st.button <= 3)
+                        inside[kindOf(st.button, st.pressed)].push_back(st.offset);
+                while (next < end && all[next].m_frame < frame)
+                    ++next;
+                std::vector<std::pair<int, size_t>> tick;  // its kind, and which one of that kind it is
+                std::vector<size_t> alike[kKinds];
+                for (; next < end && all[next].m_frame == frame; ++next) {
+                    auto const button = static_cast<uint8_t>(all[next].m_type);
+                    if (button < 1 || button > 3)
+                        continue;
+                    int const kind = kindOf(button, all[next].m_holding);
+                    tick.push_back({kind, alike[kind].size()});
+                    alike[kind].push_back(next);
+                }
+
+                // Which inputs of a kind have the offsets: from the first of
+                // them, and up to where they end.
+                auto const theirs = [&](int kind, bool last) {
+                    size_t const n = alike[kind].size(), k = std::min(n, inside[kind].size());
+                    return last ? std::pair(n - k, n) : std::pair(size_t{0}, k);
+                };
+                auto const inTurn = [&](bool last) {
+                    int before[3] = {-1, -1, -1};
+                    for (bool const insideIt : {false, true})
+                        for (auto const& [kind, i] : tick) {
+                            auto const [from, to] = theirs(kind, last);
+                            if ((i >= from && i < to) != insideIt)
+                                continue;
+                            if (before[kind / 2] == kind % 2)
+                                return false;
+                            before[kind / 2] = kind % 2;
+                        }
+                    return true;
+                };
+                bool const last = inTurn(true) || !inTurn(false);
+                for (int kind = 0; kind < kKinds; ++kind) {
+                    auto const [from, to] = theirs(kind, last);
+                    for (size_t i = from; i < to; ++i)
+                        all[alike[kind][i]].m_subtick = inside[kind][inside[kind].size() - (to - i)];
+                    found += to - from;
+                }
+            }
+        }
+        if (placed)
+            *placed = found;
+        return all;
     }
 
     GBR6File

@@ -501,7 +501,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             gb->replay.seedGdRandom(~static_cast<uint32_t>(gb->updater.m_frameOnLastAttempt));
     }
 
-    void addInputToReplay(PlayerButtonCommand cmd) {
+    // `offset`: how far into its tick it's pressed, 0 for the edge.
+    void addInputToReplay(PlayerButtonCommand cmd, double offset = 0.0) {
         auto* gb = GucciEngine::get();
         if (cmd.m_isPlayer2 && !m_levelSettings->m_twoPlayerMode)
             cmd.m_isPlayer2 = false;
@@ -513,7 +514,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         bool added = atom.addAction(f,
                                     static_cast<gb::ActionType>(cmd.m_button),
                                     cmd.m_isPush,
-                                    gb->replay.playerFlipped(cmd.m_isPlayer2));
+                                    gb->replay.playerFlipped(cmd.m_isPlayer2),
+                                    offset);
         if (gb->isRecording() && added) {
             // Recorded on this game: what Save says the macro was made on.
             gb->replay.stampMadeHere();
@@ -643,7 +645,6 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
     void releaseLiveInputs() {
         auto* gb = GucciEngine::get();
         auto& live = scbf::LiveRecorder::get();
-        auto& actions = gb->replay.m_actionAtom;
         auto* eng = cbf::Engine::get();
         uint32_t const frame = gb->updater.getFrame();
 
@@ -663,10 +664,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             auto const place = [&](PlayerButtonCommand const& cmd) {
                 if (!eng->capture(frame, static_cast<int>(cmd.m_button), cmd.m_isPush, cmd.m_isPlayer2))
                     return false;
-                size_t const before = actions.length();
-                this->addInputToReplay(cmd);
-                if (actions.length() > before)
-                    scbf::setOffset(actions.m_actions.back(), split);
+                this->addInputToReplay(cmd, split);
                 return true;
             };
             if (!place(due.cmd)) {
@@ -853,11 +851,8 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             if (split > 0.0)
                 eng->arm(frame, split);
             bool const waits = split > 0.0 && eng->capture(frame, 1, holding, side);
-            auto& actions = gb->replay.m_actionAtom;
-            size_t const length = actions.length();
-            addInputToReplay({.m_button = (PlayerButton)1, .m_isPush = holding, .m_isPlayer2 = side, .m_step = 0});
-            if (waits && actions.length() > length)
-                scbf::setOffset(actions.m_actions.back(), split);
+            addInputToReplay({.m_button = (PlayerButton)1, .m_isPush = holding, .m_isPlayer2 = side, .m_step = 0},
+                             waits ? split : 0.0);
             if (!waits)
                 handleButton(holding, 1, !side);
             return waits;

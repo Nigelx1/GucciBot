@@ -1545,7 +1545,8 @@ namespace gucci {
         decltype(m_actionAtom.m_actions) unshifted;
         auto& acfw = ::Bot::get()->frameWindow();
         bool const moved = acfw.running() && (unshifted = m_actionAtom.m_actions, acfw.unshiftedTiming(unshifted));
-        auto const& actions = moved ? unshifted : m_actionAtom.m_actions;
+        auto actions = moved ? std::move(unshifted) : m_actionAtom.m_actions;
+        toPlayedOrder(actions, &gb::Action::m_frame, &gb::Action::m_subtick);
 
         std::vector<GBR6Input> p1, p2;
         for (auto const& a : actions) {
@@ -1923,25 +1924,11 @@ namespace gucci {
             m_savedFrom = path;
             m_savedFromLevel = f.header.levelName;
             m_madeSinceSave = false;
-            for (auto& inp : f.p1Inputs)
-                m_actionAtom.addAction(
-                    inp.frame, static_cast<gb::ActionType>(inp.button), inp.pressed, false);
-            for (auto& inp : f.p2Inputs)
-                m_actionAtom.addAction(
-                    inp.frame, static_cast<gb::ActionType>(inp.button), inp.pressed, true);
+            size_t placedSubticks = 0;
+            for (auto const& a : f.inputs(&placedSubticks))
+                m_actionAtom.addAction(a.m_frame, a.m_type, a.m_holding, a.m_player2, a.m_subtick);
             for (auto& d : f.deaths)
                 m_actionAtom.addAction(d.frame, static_cast<gb::ActionType>(d.type), false, false);
-            size_t placedSubticks = 0;
-            for (auto const& st : f.subticks) {
-                for (auto& a : m_actionAtom.m_actions) {
-                    if (a.m_frame == st.frame && (uint8_t)a.m_type == st.button &&
-                        a.m_holding == st.pressed && a.m_player2 == st.player2) {
-                        a.m_subtick = st.offset;
-                        placedSubticks++;
-                        break;
-                    }
-                }
-            }
             if (!f.subticks.empty())
                 log::info("[GucciBot] Loaded {} sub-tick offset(s) ({} matched an input)",
                           f.subticks.size(), placedSubticks);

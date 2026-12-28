@@ -204,24 +204,7 @@ namespace gucci::ui::share {
             using Key = std::tuple<uint32_t, int, bool, bool, double>;
             std::vector<Key> file, mem;
             auto const sub = [](double v) { return v > 0.0 && v < 1.0 ? v : 0.0; };
-            std::vector<gb::Action> loaded;
-            for (auto const* list : {&f->p1Inputs, &f->p2Inputs})
-                for (auto const& in : *list) {
-                    gb::Action a;
-                    a.m_frame = in.frame;
-                    a.m_type = static_cast<gb::ActionType>(in.button);
-                    a.m_holding = in.pressed;
-                    a.m_player2 = in.player2;
-                    loaded.push_back(a);
-                }
-            for (auto const& st : f->subticks)
-                for (auto& a : loaded)
-                    if (a.m_frame == st.frame && (uint8_t)a.m_type == st.button && a.m_holding == st.pressed &&
-                        a.m_player2 == st.player2) {
-                        a.m_subtick = st.offset;
-                        break;
-                    }
-            for (auto const& a : loaded)
+            for (auto const& a : f->inputs())
                 file.emplace_back(a.m_frame, (int)a.m_type, a.m_holding, a.m_player2, sub(a.m_subtick));
             for (auto const& t : f->tpsChanges)
                 if (t.frame > 0)

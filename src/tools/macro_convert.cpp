@@ -2652,7 +2652,9 @@ namespace gucci::convert {
     std::vector<uint8_t> toGucciBot(Macro const& m) {
         std::vector<GBR6Input> p1, p2;
         std::vector<GBR6Subtick> subticks;
-        for (auto const& in : m.inputs) {
+        auto inputs = m.inputs;
+        toPlayedOrder(inputs, &Input::frame, &Input::subtick);
+        for (auto const& in : inputs) {
             GBR6Input g;
             g.frame = u32Frame(in.frame);
             g.button = in.button >= 1 && in.button <= 3 ? in.button : 1;
@@ -2704,16 +2706,10 @@ namespace gucci::convert {
         out.levelName = f->header.levelName;
         out.platformer = f->header.platformer();
         out.bot = "GucciBot";
-        for (auto const* list : {&f->p1Inputs, &f->p2Inputs})
-            for (auto const& g : *list)
-                out.inputs.push_back(mk(g.frame, g.pressed, g.player2, g.button));
-        for (auto& in : out.inputs)
-            for (auto const& st : f->subticks)
-                if (st.frame == in.frame && st.button == in.button && st.pressed == in.down &&
-                    st.player2 == in.player2) {
-                    in.subtick = st.offset;
-                    break;
-                }
+        for (auto const& a : f->inputs()) {
+            out.inputs.push_back(mk(a.m_frame, a.m_holding, a.m_player2, static_cast<uint8_t>(a.m_type)));
+            out.inputs.back().subtick = a.m_subtick;
+        }
         for (auto const& t : f->tpsChanges) {
             if (t.frame == 0)
                 out.tps = t.tps;

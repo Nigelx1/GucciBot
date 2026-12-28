@@ -56,7 +56,20 @@ namespace gucci {
                 m_actions.clear();
             }
 
-            bool addAction(uint32_t frame, ActionType type, bool holding, bool player2) {
+            // `subtick`: where inside its tick it lands, 0 for the edge.
+            //
+            // GucciBot (2026-12-27): a tick's inputs are kept in the order it
+            // plays them: the ones on its edge, then the ones inside it
+            // (processReplayAction). A recording hears of the ones inside
+            // first, so one on the edge goes in ahead of them.
+            bool addAction(uint32_t frame, ActionType type, bool holding, bool player2, double subtick = 0.0) {
+                if (!(subtick > 0.0 && subtick < 1.0))
+                    subtick = 0.0;
+                auto const inside = [](Action const& a) { return a.isInput() && a.m_subtick > 0.0; };
+                auto at = m_actions.end();
+                if ((uint8_t)type <= 3 && subtick == 0.0)
+                    while (at != m_actions.begin() && (at - 1)->m_frame == frame && inside(*(at - 1)))
+                        --at;
                 // A button event that repeats that button's previous event on
                 // the same frame says nothing new, and is dropped. Only the
                 // previous one: this used to drop it if the same event was
@@ -66,10 +79,14 @@ namespace gucci {
                 // its last event. The game ended the tick with the button up,
                 // the macro with it down, and the replay died (Zafari 2,
                 // 2026-09-28: tick 1658, a replay death at 2154). Silicate
-                // records every event.
+                // records every event. GucciBot (2026-12-27): one inside the
+                // tick stays after the same one on its edge: the tick is played
+                // in two parts then, and has to be again. One on the edge was
+                // dropped after the same one inside, and played late.
                 if ((uint8_t)type <= 3) {
-                    for (auto it = m_actions.rbegin(); it != m_actions.rend(); ++it) {
-                        if (it->m_frame != frame)
+                    for (auto it = at; it != m_actions.begin();) {
+                        --it;
+                        if (it->m_frame != frame || (subtick > 0.0 && !inside(*it)))
                             break;
                         if (it->m_type == type && it->m_player2 == player2) {
                             if (it->m_holding == holding)
@@ -78,7 +95,7 @@ namespace gucci {
                         }
                     }
                 }
-                m_actions.push_back({frame, type, holding, player2, 0.0});
+                m_actions.insert(at, {frame, type, holding, player2, 0.0, subtick});
                 return true;
             }
             void addTpsChange(uint32_t frame, double tps) {

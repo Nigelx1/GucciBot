@@ -8,6 +8,7 @@
 #include "core/running_tick.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 using namespace gucci;
@@ -41,7 +42,115 @@ static GBR6File make(bool deaths, bool subticks) {
     return f;
 }
 
+// A macro's inputs, in words: "20:P" a press on tick 20's edge, "20:R.3" a
+// release 0.3 into it, the second player's in small letters.
+using Actions = std::vector<gb::Action>;
+static std::string shown(Actions const& all) {
+    std::string out;
+    for (auto const& a : all) {
+        char text[48];
+        std::snprintf(text, sizeof text, "%s%u:%c", out.empty() ? "" : " ", a.m_frame,
+                      a.m_player2 ? (a.m_holding ? 'p' : 'r') : (a.m_holding ? 'P' : 'R'));
+        out += text;
+        if (a.m_subtick > 0.0) {
+            std::snprintf(text, sizeof text, "%g", a.m_subtick);
+            out += text + 1;
+        }
+    }
+    return out;
+}
+static Actions inputs(char const* words) {
+    Actions out;
+    for (char const* w = words; *w; w = std::strchr(w, ' ') ? std::strchr(w, ' ') + 1 : w + std::strlen(w)) {
+        gb::Action a;
+        a.m_frame = static_cast<uint32_t>(std::strtoul(w, nullptr, 10));
+        char const* what = std::strchr(w, ':') + 1;
+        a.m_holding = *what == 'P' || *what == 'p';
+        a.m_player2 = *what == 'p' || *what == 'r';
+        a.m_subtick = what[1] == '.' ? std::strtod(what + 1, nullptr) : 0.0;
+        out.push_back(a);
+    }
+    return out;
+}
+// What a file has of these inputs. `now`: saved as we do, each tick in the
+// order it plays. Otherwise as they stand, as it was before that.
+static std::vector<uint8_t> file(Actions actions, bool now) {
+    if (now)
+        toPlayedOrder(actions, &gb::Action::m_frame, &gb::Action::m_subtick);
+    std::vector<GBR6Input> p1, p2;
+    std::vector<GBR6Subtick> subticks;
+    for (auto const& a : actions) {
+        (a.m_player2 ? p2 : p1).push_back({a.m_frame, 1, a.m_holding, a.m_player2});
+        if (a.m_subtick > 0.0)
+            subticks.push_back({a.m_frame, 1, a.m_holding, a.m_player2, a.m_subtick});
+    }
+    GBR6Header hdr;
+    hdr.tps = 240.f;
+    auto f = GBR6File::fromInputs(hdr, p1, p2);
+    f.subticks = subticks;
+    f.header.flags |= GBR6_HAS_SUBTICK;
+    return f.serialize();
+}
+// The macro a file loads as (GucciReplaySystem::load).
+static std::string loaded(std::vector<uint8_t> const& bytes) {
+    auto const f = GBR6File::deserialize(bytes.data(), bytes.size());
+    if (!f)
+        return "no file";
+    size_t placed = 0;
+    gb::ActionAtom atom;
+    for (auto const& a : f->inputs(&placed))
+        atom.addAction(a.m_frame, a.m_type, a.m_holding, a.m_player2, a.m_subtick);
+    return placed == f->subticks.size() ? shown(atom.m_actions) : "an offset without an input";
+}
+static bool is(std::string const& got, std::string const& want) {
+    if (got != want)
+        std::printf("  got    %s\n  wanted %s\n", got.c_str(), want.c_str());
+    return got == want;
+}
+// Saved and loaded again it's the same.
+static bool comesBack(char const* words) {
+    return is(loaded(file(inputs(words), true)), words);
+}
+// What a recording makes of a tick's clicks: the ones inside it first.
+static std::string recorded(char const* words) {
+    gb::ActionAtom atom;
+    for (auto const& a : inputs(words))
+        atom.addAction(a.m_frame, a.m_type, a.m_holding, a.m_player2, a.m_subtick);
+    return shown(atom.m_actions);
+}
+
 int main() {
+    // several inputs in one tick keep their own offsets (2026-12-27)
+    CHECK(comesBack(""));
+    CHECK(comesBack("5:P.9 7:R 20:P.37 20:R.37 20:P.37"));
+    CHECK(comesBack("20:P 20:R 20:P.37"));
+    CHECK(comesBack("20:P 20:R.1 20:P.37 21:R.1"));
+    CHECK(comesBack("20:R 20:P 20:R.2 20:P.2 20:R.2"));
+    CHECK(comesBack("20:P 20:R 20:P 20:R.4"));
+    CHECK(comesBack("20:P 20:R 20:R.4"));  // let go of on the edge, and again inside: it's played in two parts
+    // both players, and the next tick
+    CHECK(comesBack("20:P.4 20:R.4 21:R 20:p 20:r.4 20:p.4 21:r.6"));
+    // a recording hears of the ones inside a tick first
+    CHECK(is(recorded("20:R.4 20:P 20:R 20:P"), "20:P 20:R 20:P 20:R.4"));
+    CHECK(is(recorded("20:R.4 20:R"), "20:R 20:R.4"));
+    CHECK(is(recorded("20:P.5 20:p.5 20:P 20:R 21:R"), "20:P 20:R 20:P.5 20:p.5 21:R"));
+    // the same again says nothing new
+    CHECK(is(recorded("20:P 20:P 20:R.4 20:R.4 21:R"), "20:P 20:R.4 21:R"));
+    // and it's what a file from before that has them in
+    CHECK(is(loaded(file(inputs("20:R.4 20:P 20:R 20:P"), false)), "20:P 20:R 20:P 20:R.4"));
+    CHECK(is(loaded(file(inputs("20:R.1 20:P.37 20:P"), false)), "20:P 20:R.1 20:P.37"));
+    CHECK(is(loaded(file(inputs("20:P.2 20:R.2 20:P.2 20:R 21:R"), false)), "20:R 20:P.2 20:R.2 20:P.2 21:R"));
+    // more offsets than inputs: the ones there are, no crash
+    {
+        auto f = make(false, true);
+        for (int i = 0; i < 3; ++i)
+            f.subticks.push_back({10, 1, true, false, 0.3 + 0.1 * i});
+        f.subticks.push_back({10, 9, true, false, 0.3});
+        f.subticks.push_back({4000, 1, true, true, 0.3});
+        size_t placed = 0;
+        auto const all = f.inputs(&placed);
+        CHECK(placed == 3 && all.size() == 6 && all[0].m_subtick == 0.5);
+    }
     // offsets + deaths survive a round trip, and the inputs are untouched
     {
         auto f = make(true, true);

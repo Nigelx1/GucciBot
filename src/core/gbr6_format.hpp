@@ -1,11 +1,14 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 #include <filesystem>
 #include <optional>
 
+#include "core/action_types.hpp"
 #include "core/start_kind.hpp"
 
 #define GBR6_MAGIC "GBR6"
@@ -129,6 +132,21 @@ namespace gucci {
         }
     };
 
+    // Puts each tick's inputs in the order the tick plays them: the ones on its
+    // edge, then the ones inside it. That's how a macro is saved, so that its
+    // offsets find their inputs again (GBR6File::inputs).
+    // `frame`, `offset`: an input's, as members or functions of it.
+    template <class Input, class Frame, class Offset>
+    void toPlayedOrder(std::vector<Input>& inputs, Frame frame, Offset offset) {
+        for (auto tick = inputs.begin(); tick != inputs.end();) {
+            auto const at = std::invoke(frame, *tick);
+            auto const end = std::find_if(tick, inputs.end(),
+                                          [&](Input const& in) { return std::invoke(frame, in) != at; });
+            std::stable_partition(tick, end, [&](Input const& in) { return !(std::invoke(offset, in) > 0.0); });
+            tick = end;
+        }
+    }
+
     // The Macro card's note for a macro made on another GD version, or ""
     // when it was made on this one or nobody knows (old and converted macros
     // carry no version). Never a reason to refuse it: it only warns.
@@ -148,6 +166,10 @@ namespace gucci {
         std::vector<GBR6TpsChange> tpsChanges;
 
         void decode();
+
+        // Its inputs, player 1's and then player 2's, each with where in its
+        // tick it goes. `placed`: how many of the offsets found their input.
+        std::vector<gb::Action> inputs(size_t* placed = nullptr) const;
 
         std::vector<uint8_t> serialize() const;
 
