@@ -40,10 +40,10 @@ TICKS = 4
 
 
 def defaults():
-    return dict(gamma=0.997, lam=0.97, clip=0.2, epochs=3, minibatch=8192, lr_actor=1e-4, lr_critic=5e-4,
-                lr_min=1e-5, lr_max=4e-4, target_kl=0.01, entropy=0.002, entropy_floor=0.08, imitation=0.1,
-                imitation_decay=0.99, imitation_off=0.004, finish=1.0, grad_clip=0.5, warmup_epochs=4,
-                human_ticks=300000, seed=0)
+    return dict(gamma=0.997, lam=0.97, clip=0.2, epochs=2, minibatch=8192, lr_actor=1e-4, lr_critic=5e-4,
+                lr_min=1e-5, lr_max=4e-4, target_kl=0.01, entropy=0.002, entropy_floor=0.08, entropy_cap=0.0,
+                entropy_over=0.004, imitation=0.1, imitation_decay=0.99, imitation_least=0.0, imitation_off=0.004,
+                finish=1.0, grad_clip=0.5, warmup_epochs=4, human_ticks=300000, reuse=1.0, reuse_updates=12, seed=0)
 
 
 def folder(root, name, *parts):
@@ -76,8 +76,24 @@ class Rows:
         self.state, self.scan = t(np.ascontiguousarray(state)), t(np.ascontiguousarray(scan))
         self.tok, self.geo = t(np.ascontiguousarray(tok)), t(np.ascontiguousarray(geo))
 
+    PARTS = ("state", "scan", "tok", "geo")
+
     def __len__(self):
         return len(self.state)
+
+    def take(self, idx):
+        """Those rows alone, copied."""
+        out = Rows.__new__(Rows)
+        for k in self.PARTS:
+            setattr(out, k, getattr(self, k)[idx])
+        return out
+
+    @staticmethod
+    def join(parts):
+        out = Rows.__new__(Rows)
+        for k in Rows.PARTS:
+            setattr(out, k, torch.cat([getattr(p, k) for p in parts]))
+        return out
 
     def batch(self, idx):
         return gbai.expand_torch(self.state[idx], self.scan[idx], self.tok[idx], self.geo[idx])
@@ -239,11 +255,12 @@ class Learner:
         self.actor, self.critic, self.opt_a, self.opt_c, self.st = load_state(root, name, self.cfg, log)
         self.ticks = self.actor.ticks
         self.human = None
+        self.past = []  # a sample of what the last updates learned from (not saved: a restart begins without)
 
     def imitation(self):
         """(weight now, Rows, labels) of the human ticks it's still pulled toward."""
         c = self.cfg
-        w = c["imitation"] * c["imitation_decay"] ** self.st["iteration"]
+        w = max(c["imitation_least"], c["imitation"] * c["imitation_decay"] ** self.st["iteration"])
         if w < c["imitation_off"]:
             self.human = None
             return 0.0, None, None
@@ -296,6 +313,17 @@ class Learner:
             st["warm"] = True
         A = torch.from_numpy((adv - adv.mean()) / (adv.std() + 1e-8))
         R = torch.from_numpy(ret)
+        # One batch comes from a handful of levels. With a sample of the last
+        # updates' play next to it, an update sees many: what helps in one
+        # level only doesn't get to push the others out. The clipped ratio is
+        # to the odds of the pilot that played them, so old play counts less
+        # the more the pilot has changed since.
+        new, mine = n, {"act": act, "old": old, "temp": temp, "A": A, "R": R}
+        fresh = rows
+        if self.past:
+            rows = Rows.join([rows] + [p["rows"] for p in self.past])
+            act, old, temp, A, R = (torch.cat([v] + [p[k] for p in self.past]) for k, v in mine.items())
+            n = len(act)
         w, Xh, yh = self.imitation()
         for g in self.opt_a.param_groups:
             g["lr"] = st["lr"]
@@ -313,6 +341,8 @@ class Learner:
                 loss = pl
                 if float(ent.detach()) < c["entropy_floor"]:
                     loss = loss - c["entropy"] * ent  # only when it stops trying anything
+                elif c["entropy_cap"] and float(ent.detach()) > c["entropy_cap"]:
+                    loss = loss + c["entropy_over"] * ent  # and only when it mostly guesses
                 if w:
                     hi = torch.from_numpy(rng.integers(0, len(yh), max(256, len(idx) // 4)))
                     il = F.cross_entropy(self.actor(Xh.batch(hi)), yh[hi])
@@ -327,10 +357,11 @@ class Learner:
                 vl.backward()
                 torch.nn.utils.clip_grad_norm_(self.critic.parameters(), c["grad_clip"])
                 self.opt_c.step()
-                with torch.no_grad():
-                    kl = float(((ratio - 1) - diff).mean())
-                    seen["clip"].append(float(((ratio - 1).abs() > c["clip"]).float().mean()))
-                kls.append(kl)
+                with torch.no_grad():  # how far this update moved it: only the new play says that
+                    now = idx < new
+                    if bool(now.any()):
+                        kls.append(float(((ratio - 1) - diff)[now].mean()))
+                        seen["clip"].append(float(((ratio[now] - 1).abs() > c["clip"]).float().mean()))
                 for k, t in (("pl", pl), ("vl", vl), ("ent", ent)):
                     seen[k].append(t.item())
             seen["kl"].append(float(np.mean(kls)))
@@ -341,9 +372,14 @@ class Learner:
             st["lr"] = max(c["lr_min"], st["lr"] / 1.5)
         elif seen["kl"][-1] < 0.5 * c["target_kl"]:
             st["lr"] = min(c["lr_max"], st["lr"] * 1.5)
+        keep = int(new * c["reuse"] / max(1, c["reuse_updates"]))
+        if keep:
+            some = torch.from_numpy(np.sort(rng.choice(new, keep, replace=False)))
+            self.past.append({"rows": fresh.take(some), **{k: v[some] for k, v in mine.items()}})
+            del self.past[:-int(c["reuse_updates"])]
         st["iteration"] += 1
-        st["decisions"] += n
-        golden = rows.batch(torch.linspace(0, n - 1, 6).long()).numpy()
+        st["decisions"] += new
+        golden = fresh.batch(torch.linspace(0, new - 1, 6).long()).numpy()
         self.actor.eval()
         export.export_model(self.actor, st["layout_hash"],
                             os.path.join(folder(self.root, self.name, "weights"), "pilot.gbnn"), golden, note="PPO")
@@ -352,8 +388,8 @@ class Learner:
         m = {k: (float(np.mean(a)) if a else 0.0) for k, a in seen.items()}
         eps = int(d["done"].sum() + d["trunc"].sum())
         var = float(np.var(ret))
-        return {"iteration": st["iteration"], "decisions": n, "episodes": eps, "deaths": int(died.sum()),
-                "seconds_alive": n * self.ticks / 240.0 / max(1, eps), "entropy": m["ent"], "value_loss": m["vl"],
+        return {"iteration": st["iteration"], "decisions": new, "episodes": eps, "deaths": int(died.sum()),
+                "seconds_alive": new * self.ticks / 240.0 / max(1, eps), "entropy": m["ent"], "value_loss": m["vl"],
                 "explained": 1.0 - float(np.var(ret - v)) / var if var > 1e-9 else 0.0, "kl": seen["kl"][-1],
                 "epochs": len(seen["kl"]), "clip_share": m["clip"], "imitation_loss": m["il"], "imitation_weight": w,
                 "lr": st["lr"], "seconds": round(time.time() - t0, 1)}

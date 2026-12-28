@@ -1353,8 +1353,41 @@ class StepTests(unittest.TestCase):
                 self.assertEqual(st["deaths"], int(dead.sum()))
                 right.append(1.0 - dead.mean())
             self.assertGreater(right[-1], right[0] + 0.4, right)
+            self.assertEqual([len(p["act"]) for p in learner.past], [125] * 12)  # a sample of the last twelve updates
+            self.assertEqual(st["decisions"], 1500)
             again = steps.Learner(root, "s", {"imitation": 0.0}, quiet)  # and it carries on from its file
             self.assertEqual(again.st["iteration"], 14)
+
+    def test_guesses_less_above_the_cap(self):
+        """Play that says nothing (every episode ends the same way): with a cap the odds get clearer, without they don't."""
+        import torch
+        import models
+        import steps
+        got = {}
+        for cap in (0.0, 0.3):
+            rng = np.random.default_rng(6)
+            with TempRoot() as root:
+                torch.manual_seed(3)
+                actor = models.StepPilot(gbai.OBS_DIM, (16,), 4)
+                os.makedirs(os.path.join(root, "s"))
+                models.save_checkpoint(os.path.join(root, "s", "start.pt"),
+                                       {"model_config": actor.config(), "model_state": actor.state_dict(),
+                                        "layout_hash": "00" * 8})
+                learner = steps.Learner(root, "s", {"imitation": 0.0, "lr_actor": 2e-3, "minibatch": 256,
+                                                    "entropy_cap": cap, "entropy_over": 0.1}, quiet)
+                for it in range(6):
+                    n = 1000
+                    state, scan, tok, geo = random_compact(rng, n)
+                    with torch.no_grad():
+                        rows = steps.Rows(state, scan, tok, geo)
+                        logs = torch.log_softmax(learner.actor(rows.batch(torch.arange(n))), 1).numpy()
+                    act = np.array([rng.choice(5, p=np.exp(p) / np.exp(p).sum()) for p in logs])
+                    done = np.arange(n) % 10 == 9
+                    d = {"state": state, "scan": scan, "tok": tok, "geo": geo, "act": act,
+                         "logp": logs[np.arange(n), act], "reward": np.where(done, -1.0, 0.01), "done": done,
+                         "trunc": np.zeros(n), "tick": np.arange(n) * 4, "ep": np.arange(n) // 10}
+                    got[cap] = learner.update([self.write_rollout(root, f"r{it}", "00" * 8, d)])["entropy"]
+        self.assertLess(got[0.3], got[0.0] - 0.1, got)
 
     def test_old_rollouts_are_refused(self):
         import models
