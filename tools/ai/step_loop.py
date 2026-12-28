@@ -120,6 +120,7 @@ class Player:
         self.game = None
         self.rng = random.Random(time.time() + args.game)
         self.seed = int(time.time()) % 1000000 * 100 + args.game
+        self.lid, self.failed = None, {}  # the level it's on, and how often one didn't open
 
     def ensure(self):
         """The game is up, plays with the newest pilot, and hasn't grown too big."""
@@ -148,7 +149,7 @@ class Player:
 
     def pick(self):
         """A level: one in four at random, else likelier the longer it lives there (up to 10 s)."""
-        lv = list(self.f.levels().items())
+        lv = [(k, v) for k, v in self.f.levels().items() if self.failed.get(k, 0) < 2]
         if self.rng.random() < 0.25:
             return self.rng.choice(lv)
         return self.rng.choices(lv, [min(10.0, max(0.25, float(v["alive"]))) for _, v in lv])[0]
@@ -157,7 +158,11 @@ class Player:
         lid, info = self.pick()
         a, g = self.args, self.game
         t0 = time.time()
-        orchestrate.open_level(g, lid, settle=0.5)
+        try:
+            orchestrate.open_level(g, lid, settle=0.5)
+        except TimeoutError:
+            self.failed[lid] = self.failed.get(lid, 0) + 1  # taken off the servers, most likely
+            raise
         self.seed += 1
         tag = f"{rl_name(a.name)}_g{a.game}_{self.seed}_"
         job = g.call("gucci_ai_rollout", level_id=lid, seconds=a.seconds, max_ticks=a.max_ticks,
@@ -315,7 +320,8 @@ def main(argv=None):
     ap.add_argument("--game", type=int, default=0, help="play: which game this is (0 also takes the exams)")
     ap.add_argument("--port", type=int, default=8790, help="play: its Assistant Access port")
     ap.add_argument("--seconds", type=float, default=60, help="play: time on a level")
-    ap.add_argument("--max-ticks", type=int, default=500000, help="play: ticks on a level, then the next one")
+    ap.add_argument("--max-ticks", type=int, default=250000,
+                    help="play: ticks on a level, then the next one (short visits: more levels in an update)")
     ap.add_argument("--max-episode-seconds", type=float, default=20)
     ap.add_argument("--slice-ms", type=float, default=30, help="play: AI work per game frame")
     ap.add_argument("--max-game-mb", type=float, default=3000)
