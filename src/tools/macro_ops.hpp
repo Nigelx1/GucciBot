@@ -93,6 +93,11 @@ namespace gucci::macroops {
     bool setTpsChange(Macro& m, uint32_t frame, double tps, std::string* error);
     bool removeTpsChange(Macro& m, uint32_t frame);
 
+    // Whether it plays with the 2.1 physics (legacy/game.hpp). They have
+    // their own hitbox: false (and why) for a macro that changes it, and
+    // setBox refuses one that plays with them.
+    bool setOldPhysics(Macro& m, bool old, std::string* error);
+
     // A macro made in Geometry Dash 2.1, for the 2.1 physics here
     // (legacy/game.hpp): the old game moved four steps a frame and took a
     // click only between frames, and here every step is a tick. So it plays

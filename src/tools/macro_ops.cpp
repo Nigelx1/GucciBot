@@ -322,6 +322,21 @@ namespace gucci::macroops {
         return true;
     }
 
+    static constexpr char const* kOwnBox =
+        "The 2.1 physics have their own hitbox, so a macro can't have them and hitbox changes.";
+
+    bool setOldPhysics(Macro& m, bool old, std::string* error) {
+        if (old && std::any_of(m.actions.begin(), m.actions.end(), [](gb::Action const& a) {
+                return a.m_type == gb::ActionType::Player;
+            })) {
+            if (error)
+                *error = kOwnBox;
+            return false;
+        }
+        m.header.physics = old ? 21 : 0;
+        return true;
+    }
+
     bool fromOldGame(Macro& m, int later, std::string* error) {
         auto const no = [&](char const* why) {
             if (error)
@@ -385,6 +400,11 @@ namespace gucci::macroops {
                              ? "The first frame a macro can change something on is frame 1."
                              : "The width and the height have to be between " + num(gb::PlayerBox::kMin) + " and " +
                                    num(gb::PlayerBox::kMax) + ".";
+            return false;
+        }
+        if (m.header.physics) {
+            if (error)
+                *error = kOwnBox;
             return false;
         }
         for (auto& a : m.actions) {

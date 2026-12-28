@@ -628,9 +628,14 @@ namespace gucci::ui::pages {
             kit::Section("Physics");
             bool old = h.physics == legacy::kPhysics;
             if (kit::SwitchRow("2.1 physics", "They turn on by themselves when it plays (Hacks page)", &old)) {
-                h.physics = old ? legacy::kPhysics : 0;
-                s.dirty = true;
-                s.oldMsg = {};
+                std::string err;
+                if (mo::setOldPhysics(*s.macro, old, &err)) {
+                    s.dirty = true;
+                    s.oldMsg = {};
+                } else {
+                    old = false;
+                    s.oldMsg = {err, Tone::Bad};
+                }
             }
             if (!old) {
                 kit::RowBegin("From a bot for GD 2.1", "Four times the TPS, each click on its old frame, and the 2.1 "

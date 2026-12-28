@@ -518,6 +518,15 @@ int main() {
             auto c = was;
             c.actions.push_back({9, T::Jump, true, false, 0.0, 0.5});
             CHECK(!fromOldGame(c, 0, &err) && c.header.tps == 60);
+            // The 2.1 physics and hitbox changes: never in one macro.
+            auto d = was;
+            err.clear();
+            CHECK(setBox(d, 9, false, {0.5f, 0.5f}, &err) && !setOldPhysics(d, true, &err));
+            CHECK(!err.empty() && d.header.physics == 0);
+            CHECK(setOldPhysics(m, false, &err) && m.header.physics == 0 && setBox(m, 9, false, {0.5f, 0.5f}, &err));
+            CHECK(removeBox(m, 9, false) && setOldPhysics(m, true, &err) && m.header.physics == 21);
+            err.clear();
+            CHECK(!setBox(m, 9, false, {0.5f, 0.5f}, &err) && !err.empty());
             // and it isn't joined to one made with the game's own physics
             CHECK(!join(m, was, 40).ok && !merge(m, was, {}).ok);
         }
