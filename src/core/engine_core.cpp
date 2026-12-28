@@ -2072,13 +2072,16 @@ namespace gucci {
             boxesAt(replay.m_actionAtom, updater.getFrame(), boxes);
             playerbox::playingStarts(boxes);
             legacy::forMacro(replay.m_physics == legacy::kPhysics);
-            // The switch was on already, and it's the player's: said, not changed.
-            if (legacy::on() && replay.m_physics != legacy::kPhysics && prev != m && !fwAnalyzing &&
-                !replay.m_actionAtom.empty())
-                Loader::get()->queueInMainThread([] {
-                    Notification::create("The 2.1 physics are on (Hacks page), and this macro wasn't made with them",
-                                         NotificationIcon::Warning, NOTIFICATION_LONG_TIME)
-                        ->show();
+            // Said, not changed: the switch was on already, and it's the
+            // player's; or there are no such rules here (a phone, a Mac).
+            char const* note = nullptr;
+            if (replay.m_physics && !(legacy::on() && replay.m_physics == legacy::kPhysics))
+                note = "This macro needs physics this version of GucciBot doesn't have, so it won't play right";
+            else if (legacy::on() && !replay.m_physics)
+                note = "The 2.1 physics are on (Hacks page), and this macro wasn't made with them";
+            if (note && prev != m && !fwAnalyzing && !replay.m_actionAtom.empty())
+                Loader::get()->queueInMainThread([note] {
+                    Notification::create(note, NotificationIcon::Warning, NOTIFICATION_LONG_TIME)->show();
                 });
             if (replay.m_seedsNotMacros && !fwAnalyzing)
                 replay.seedRunningAttempt();
