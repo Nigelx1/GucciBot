@@ -418,6 +418,7 @@ public:
         if (auto* from = pl->m_startPosObject) {
             startAt.real = startAt.at = {from->getPositionX(), from->getPositionY()};
             now.lines.last = &startAt;
+            if (now.both) now.lines.pair = &startAt;
         }
         Body& one = now.body[0];
         if (now.both || one.flying() || one.ball || one.spider)

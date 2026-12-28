@@ -333,6 +333,13 @@ class $modify(GB7PlayerObject, PlayerObject) {
             return;
 
         if (real && gucci::legacy::moves(this)) {
+            // The older rules have no clicks between two ticks: such a one
+            // counts at the tick's start.
+            if (auto* pl = PlayLayer::get(); pl && this == pl->m_player1)
+                if (auto* eng = cbf::Engine::get(); eng->beginTick()) {
+                    eng->fire();
+                    eng->endTick();
+                }
             gucci::legacy::update(this, [&] { PlayerObject::update(dt); });
             gucci::runaway::afterMove(this);
             upd.m_currentPlayerX = this->getPositionX();
