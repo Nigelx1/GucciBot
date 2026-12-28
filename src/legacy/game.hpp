@@ -38,7 +38,8 @@ namespace gucci::legacy {
 
     void levelClosed();
     // GD has put the players back at the start, or where a start position is.
-    void startOver(PlayLayer* layer);
+    // `midway`: they're anywhere, in an attempt that runs already.
+    void startOver(PlayLayer* layer, bool midway = false);
     // The players' step. Player 1's is the whole tick for both; `draw` is
     // GD's own, for what it shows.
     void update(PlayerObject* player, std::function<void()> const& draw);

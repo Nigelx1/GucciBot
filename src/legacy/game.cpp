@@ -19,6 +19,8 @@
 #include <Geode/binding/RingObject.hpp>
 #include <Geode/binding/TeleportPortalObject.hpp>
 
+#include <list>
+
 using namespace geode::prelude;
 
 namespace gucci::legacy {
@@ -163,6 +165,7 @@ namespace gucci::legacy {
                 byId.clear();
                 rows.clear();
                 rowsNow.clear();
+                starts.clear();
                 std::vector<GameObject*> all;
                 int most = 0;
                 bool newer = false;
@@ -740,7 +743,7 @@ namespace gucci::legacy {
                     show(now.body[1]);
             }
 
-            void start(PlayLayer* pl) {
+            void start(PlayLayer* pl, bool midway = false) {
                 if (pl != layer)
                     open(pl);
                 now = State{};
@@ -754,14 +757,19 @@ namespace gucci::legacy {
                 auto const window = CCDirector::get()->getWinSize();
                 now.lines.screen = screenHeight > 0 ? screenHeight : window.height;
                 now.lines.wide = screenHeight > 0 ? screenHeight * 4.f / 3.f : window.width;
-                if (auto* from = pl->m_startPosObject) {
-                    startAt.real = startAt.at = {from->getPositionX(), from->getPositionY()};
-                    now.lines.last = &startAt;
-                    if (now.both)
-                        now.lines.pair = &startAt;
-                }
                 Body& one = now.body[0];
-                if (now.both || one.flying() || one.ball || one.spider)
+                bool const between = now.both || one.flying() || one.ball || one.spider;
+                Thing const* from = nullptr;
+                if (midway && between) // halfway between GD's own floor and ceiling (the half: never just below it)
+                    from = startFrom({0, (pl->getMinPortalY() + pl->getMaxPortalY()) * 0.5f + 0.5f});
+                else if (auto* o = pl->m_startPosObject; o && !midway)
+                    from = startFrom({o->getPositionX(), o->getPositionY()});
+                if (from) {
+                    now.lines.last = from;
+                    if (now.both)
+                        now.lines.pair = from;
+                }
+                if (between)
                     now.lines.set(typeOf(one.mode()), now.both ? &now.body[1] : nullptr);
                 if (now.both || now.lines.last || now.lines.in)
                     now.lines.settle(one, now.both);
@@ -779,7 +787,15 @@ namespace gucci::legacy {
             std::vector<Row> rows;
             std::vector<int> rowsNow;
             uint64_t stamp = 1;
-            Thing startAt; // the start position, when there is one
+            std::list<Thing> starts; // where attempts began, for `last` (saved states point there too)
+            Thing const* startFrom(Point at) {
+                for (Thing const& t : starts)
+                    if (t.at.x == at.x && t.at.y == at.y)
+                        return &t;
+                Thing& t = starts.emplace_back();
+                t.real = t.at = at;
+                return &t;
+            }
         };
 
         bool s_on = false, s_byMacro = false;
@@ -801,25 +817,28 @@ namespace gucci::legacy {
     bool on() {
         return s_on;
     }
+    static void turn(bool on) {
+        if (on == s_on)
+            return;
+        s_on = on;
+        if (auto* pl = PlayLayer::get(); on && pl)
+            startOver(pl, GucciEngine::get()->updater.getFrame() > 0);
+        if (!on)
+            levelClosed();
+    }
     void forMacro(bool needed) {
         if (needed == s_on || (!needed && !s_byMacro))
             return;
-        setOn(needed);
+        turn(needed); // the player's own hitbox waits: a macro that plays goes by its own
         s_byMacro = needed;
     }
     void setOn(bool on) {
         s_byMacro = false;
-        if (on == s_on)
-            return;
-        s_on = on;
         if (on) { // these have boxes of their own
             playerbox::setSizeOn(false);
             playerbox::setHoldOn(false);
         }
-        if (auto* pl = PlayLayer::get(); on && pl)
-            startOver(pl);
-        if (!on)
-            levelClosed();
+        turn(on);
     }
     bool moves(PlayerObject* player) {
         return bodyOf(player) != nullptr;
@@ -839,12 +858,15 @@ namespace gucci::legacy {
         s_game.layer = nullptr;
         s_wentBack.reset();
     }
-    void startOver(PlayLayer* layer) {
-        if (!s_on || !layer || !layer->m_player1 || !layer->m_player2 || layer->m_isPlatformer) {
+    void startOver(PlayLayer* layer, bool midway) {
+        // Not while the level still loads: only a part of it is there, and the
+        // first attempt comes here again.
+        if (!s_on || !layer || !layer->m_player1 || !layer->m_player2 || layer->m_isPlatformer ||
+            layer->m_loadingProgress < 1.0f) {
             levelClosed();
             return;
         }
-        s_game.start(layer);
+        s_game.start(layer, midway);
     }
 
     void update(PlayerObject* player, std::function<void()> const& draw) {
@@ -890,11 +912,15 @@ namespace gucci::legacy {
     }
     void goBackTo(std::shared_ptr<State const> const& state) {
         s_wentBack = state;
-        if (!s_on || !s_game.layer)
+        if (!s_on)
             return;
+        if (!s_game.layer) { // the bot was off for a while
+            startOver(PlayLayer::get(), true);
+            return;
+        }
         // Saved while this was off, or before the level was read again.
         if (!state || state->level != s_game.opened) {
-            s_game.start(s_game.layer);
+            s_game.start(s_game.layer, true);
             return;
         }
         s_game.now = *state;
@@ -926,7 +952,7 @@ namespace gucci::legacy {
     void setFirstClock(float) {}
     void setScreen(float) {}
     void levelClosed() {}
-    void startOver(PlayLayer*) {}
+    void startOver(PlayLayer*, bool) {}
     void update(PlayerObject*, std::function<void()> const& draw) {
         draw();
     }
