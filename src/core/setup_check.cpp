@@ -452,6 +452,21 @@ namespace gucci::setupcheck {
         log::info("[SETUP-CHECK] Warning about every mod's checkpoint hooks again");
     }
 
+    // GucciBot (2026-12-28): GD's popup grows with its text. With a few
+    // problems in it the button was below the screen, and a phone or an iPad
+    // has no key to close it with, so the game was stuck there at every start
+    // (GitHub #41). One that wouldn't fit scrolls its text instead.
+    static void showHeadsUp(std::string const& body) {
+        auto const screen = CCDirector::get()->getWinSize();
+        float const width = std::min(420.f, screen.width - 20.f), room = screen.height - 20.f;
+        auto* popup = FLAlertLayer::create(nullptr, "Heads Up", body, "Got It", nullptr, width);
+        auto* box = popup && popup->m_mainLayer ? popup->m_mainLayer->getChildByType<CCScale9Sprite>(0) : nullptr;
+        if (box && box->getScaledContentSize().height > room)
+            popup = FLAlertLayer::create(nullptr, "Heads Up", body, "Got It", nullptr, width, true, room, 1.f);
+        if (popup)
+            PopupManager::get().manage(popup).showQueue();
+    }
+
     void showLaunchPopupOnce() {
         static bool s_done = false;
         if (s_done)
@@ -463,7 +478,7 @@ namespace gucci::setupcheck {
         constexpr const char* kWarned = "iphone_2209_warned";
         if (!Mod::get()->getSavedValue<bool>(kWarned, false)) {
             Mod::get()->setSavedValue(kWarned, true);
-            PopupManager::get().alert("Heads Up", kNewOnIphone, "Got It", nullptr, 420.f).showQueue();
+            showHeadsUp(kNewOnIphone);
         }
 #endif
 
@@ -502,7 +517,7 @@ namespace gucci::setupcheck {
         // MenuLayer::init, before the menu is on screen, and a popup added
         // then doesn't get the back key (Geode moved its own MenuLayer popups
         // for that reason). The queue shows it once the menu is up.
-        PopupManager::get().alert("Heads Up", body, "Got It", nullptr, 420.f).showQueue();
+        showHeadsUp(body);
     }
 
     void toastIfNeeded() {
