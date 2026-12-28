@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-28-a (Small fixes to the start message and Share my windows, and work on Calculate that's off by default)"
+    "2026-12-28-b (Small additions to the macro format and the Hacks page, off by default, and work on the AI training)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
