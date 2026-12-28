@@ -309,15 +309,16 @@ public:
         mark(b, t);
     }
     void trigger(Body& b, Thing const& t) override {
-        if (once(t) && used(b, t)) return;
         auto* o = static_cast<GameObject*>(t.object); auto* p = player(b);
-        place(b);
         if (float const speed = speedOf(t.id); speed > 0) {
-            now.pending = speed; // from the next step on
+            if (o->hasBeenActivatedByPlayer(layer->m_player1) || o->hasBeenActivatedByPlayer(layer->m_player2)) return;
+            now.pending = speed; // once for both icons, from the next step on
             o->playShineEffect();
-            mark(b, t);
+            o->activatedByPlayer(p);
             return;
         }
+        if (once(t) && used(b, t)) return;
+        place(b);
         switch (t.type) {
             case 36: ring(p, o); break;
             case 20: layer->playerTouchedTrigger(p, static_cast<EffectGameObject*>(o)); break;
@@ -398,9 +399,10 @@ public:
             Body &one = now.body[0], &two = now.body[1];
             if (one.dead || (now.both && two.dead)) return;
             if (now.steps % 4 == 0) {
-                legacy::frame(one); legacy::frame(two); speedUp();
+                legacy::frame(one); legacy::frame(two);
                 now.lines.begin(frame());
                 beginFrame(one, frame()); beginFrame(two, frame());
+                speedUp();
             }
             look();
             bool const pair = now.both;
