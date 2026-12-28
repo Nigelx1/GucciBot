@@ -204,7 +204,13 @@ namespace gucci::ui::share {
             using Key = std::tuple<uint32_t, int, bool, bool, double>;
             std::vector<Key> file, mem;
             auto const sub = [](double v) { return v > 0.0 && v < 1.0 ? v : 0.0; };
+            // (addAction drops an event that's in the file twice, and some
+            // macros from other bots have such: "Quanteuse processing" has
+            // five releases twice, so it always looked changed.)
+            gb::ActionAtom loaded;
             for (auto const& a : f->inputs())
+                loaded.addAction(a.m_frame, a.m_type, a.m_holding, a.m_player2, a.m_subtick);
+            for (auto const& a : loaded.m_actions)
                 file.emplace_back(a.m_frame, (int)a.m_type, a.m_holding, a.m_player2, sub(a.m_subtick));
             for (auto const& t : f->tpsChanges)
                 if (t.frame > 0)
