@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-27-a (A macro says the tick rate it starts at, the Pathfinder lets the end of a level play out, a restart during the end animation starts clean, and safe mode covers more)"
+    "2026-12-27-b (Small changes to the menu, hotkeys and the Autoclicker, and clicks on one tick keep the order they were played in)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
