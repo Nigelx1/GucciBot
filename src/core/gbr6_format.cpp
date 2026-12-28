@@ -443,7 +443,7 @@ namespace gucci {
         // byte what the format wrote before.
         bool const hasVersion = !header.gdVersion.empty() || !header.gbVersion.empty();
         bool const hasStart = header.startKind != startkind::Unknown || header.startRules != 0;
-        if (hasVersion || hasStart || !boxes.empty())
+        if (hasVersion || hasStart || header.physics != 0 || !boxes.empty())
             buf.insert(buf.end(), GBR6_EXT_MAGIC, GBR6_EXT_MAGIC + 4);
         if (hasVersion) {
             std::vector<uint8_t> chunk;
@@ -458,6 +458,11 @@ namespace gucci {
             writeLE<uint32_t>(buf, 2u);
             buf.push_back(header.startKind);
             buf.push_back(header.startRules);
+        }
+        if (header.physics != 0) {
+            buf.insert(buf.end(), GBR6_CHUNK_PHYSICS, GBR6_CHUNK_PHYSICS + 4);
+            writeLE<uint32_t>(buf, 1u);
+            buf.push_back(header.physics);
         }
         if (!boxes.empty()) {
             buf.insert(buf.end(), GBR6_CHUNK_BOXES, GBR6_CHUNK_BOXES + 4);
@@ -574,6 +579,8 @@ namespace gucci {
                             f.header.startKind = startkind::kindFromByte(data[p]);
                             // Rules from a later GucciBot: the ones this one has.
                             f.header.startRules = std::min(data[p + 1], startkind::kRules);
+                        } else if (std::memcmp(tag, GBR6_CHUNK_PHYSICS, 4) == 0 && len >= 1) {
+                            f.header.physics = data[p];
                         } else if (std::memcmp(tag, GBR6_CHUNK_BOXES, 4) == 0) {
                             size_t q = p;
                             uint32_t const count = readLE<uint32_t>(data, q, end);

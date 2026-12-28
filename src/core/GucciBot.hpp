@@ -375,6 +375,9 @@ namespace gucci {
         // (hook_playlayer.cpp, resetLevel).
         startkind::Kind m_startKind = startkind::Unknown;
         uint8_t m_startRules = 0;
+        // The physics it was made with (GBR6Header::physics): a playback uses
+        // the same (legacy::forMacro).
+        uint8_t m_physics = 0;
         void stampStart();
         // Clears what the attempt before left that GD's reset doesn't, so a
         // run starts as it does on a level that just opened. For a run under

@@ -1607,6 +1607,7 @@ namespace gucci {
         hdr.gbVersion = m_madeWithGb;
         hdr.startKind = m_startKind;
         hdr.startRules = m_startRules;
+        hdr.physics = m_physics;
         if (m_recordedFromStartPos)
             hdr.flags |= GBR6_FROM_START_POS;
         hdr.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
@@ -1705,6 +1706,7 @@ namespace gucci {
         auto* pl = PlayLayer::get();
         m_startKind = !pl ? startkind::Unknown : pl->m_unk322a ? startkind::Held : startkind::Free;
         m_startRules = startkind::kRules;
+        m_physics = legacy::on() ? legacy::kPhysics : 0;
         m_startLearned = {};
         m_runStart = startkind::Unknown;
     }
@@ -1940,6 +1942,7 @@ namespace gucci {
             m_madeWithGb = f.header.gbVersion;
             m_startKind = f.header.startKind;
             m_startRules = f.header.startRules;
+            m_physics = f.header.physics;
             m_seedsNotMacros = true;  // an attempt already running drew its own
             if (auto const warn = gdVersionWarning(); !warn.empty()) {
                 // Never a reason not to play it: a note on the Macro card
@@ -2054,6 +2057,7 @@ namespace gucci {
                 playerbox::recordingGoesOn(now, start);
             } else {
                 playerbox::recordingStarts(prev == Mode::Idle || !PlayLayer::get() || replay.m_actionAtom.empty());
+                legacy::forMacro(false);
             }
         }
         if (m == Mode::Playing) {
@@ -2063,6 +2067,7 @@ namespace gucci {
             gb::PlayerBox boxes[2];
             boxesAt(replay.m_actionAtom, updater.getFrame(), boxes);
             playerbox::playingStarts(boxes);
+            legacy::forMacro(replay.m_physics == legacy::kPhysics);
             if (replay.m_seedsNotMacros && !fwAnalyzing)
                 replay.seedRunningAttempt();
             // Diagnostic for the "calculated correctly, failed on playback" bug
@@ -2077,6 +2082,8 @@ namespace gucci {
                       acts.size(),
                       first5);
         } else {
+            if (m == Mode::Idle)
+                legacy::forMacro(false);
             if (prev == Mode::Playing && userTpsSaved > 0.0) {
                 updater.setTps(userTpsSaved);
                 userTpsSaved = 0.0;

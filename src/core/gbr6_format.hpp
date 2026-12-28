@@ -29,6 +29,8 @@
 // u32 count, then for each: u32 frame, a byte (1: player 2's, 2: held at a
 // height), and three floats: the width, the height, the height it's held at.
 #define GBR6_CHUNK_BOXES "PBOX"
+// Chunk "PHYS": a byte, the physics it was made with (21: legacy/game.hpp's).
+#define GBR6_CHUNK_PHYSICS "PHYS"
 
 namespace gucci {
 
@@ -128,6 +130,8 @@ namespace gucci {
         // extension tail too, only when it is known.
         startkind::Kind startKind = startkind::Unknown;
         uint8_t startRules = 0;
+        // 0: this game's own. In the extension tail too, only when it isn't.
+        uint8_t physics = 0;
 
         bool twoPlayer() const {
             return flags & GBR6_TWO_PLAYER;
