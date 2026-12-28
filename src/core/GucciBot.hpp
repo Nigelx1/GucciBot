@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-27-d (GD no longer crashes at launch on 32-bit Android)"
+    "2026-12-28-a (Small fixes to the start message and Share my windows, and work on Calculate that's off by default)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
