@@ -1,6 +1,7 @@
 #include "ai/start.hpp"
 
 #include "core/GucciBot.hpp"
+#include "visual/meter.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PauseLayer.hpp>
@@ -19,6 +20,7 @@ namespace gucci::ai {
     }  // namespace
 
     void LevelStart::request(double tps) {
+        visual::Meter::get().makeWay();
         auto& upd = GucciEngine::get()->updater;
         *this = LevelStart{};
         m_requested = true;

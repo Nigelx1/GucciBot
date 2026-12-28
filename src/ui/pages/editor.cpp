@@ -32,6 +32,7 @@
 #include "core/GucciBot.hpp"
 #include "tools/edit_core.hpp"
 #include "tools/macro_check.hpp"
+#include "visual/meter.hpp"
 
 #include <Geode/Geode.hpp>
 #include <imgui.h>
@@ -1293,6 +1294,8 @@ namespace gucci::ui::pages {
         if (absense::isRunning() || absense::startPending() || Pathfinder::get()->active ||
             gucci::ai::job::holdsGame())
             return "The Pathfinder is running. Load once it has stopped.";
+        if (visual::Meter::get().playing())
+            return "A level is being measured. Load once that has finished.";
         return nullptr;
     }
 

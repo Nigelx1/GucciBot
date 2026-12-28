@@ -86,6 +86,11 @@ namespace gucci::ui::pages {
                                   .c_str());
                 wholeLevel(meter.curve());
                 kit::Gap(0.25f);
+                // (the copy's name: saveMiddlePath in ui/shell.cpp)
+                if (GucciEngine::get()->replayName.find(" (middle)") == std::string::npos)
+                    kit::Hint("It goes by this macro, so a click it makes near the edge of its window makes the level "
+                              "look harder. Middle path, further up, makes a copy without that: measure the copy for a "
+                              "fairer number.");
             }
             std::string const no = meter.missing();
             ImGui::BeginDisabled(!no.empty());

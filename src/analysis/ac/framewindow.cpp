@@ -400,8 +400,12 @@ bool FrameWindowAnalyzer::unshiftedTiming(std::vector<slc::Action>& actions) con
     if (!m_running || actions.size() != m_originalFrames.size() ||
         actions.size() != m_originalOffsets.size())
         return false;
+    // (While the middle path is looked for, m_originalFrames holds the path so
+    // far.)
+    auto const& frames = m_mid.on ? m_mid.original : m_originalFrames;
+    if (frames.size() != actions.size()) return false;
     for (size_t k = 0; k < actions.size(); k++) {
-        actions[k].m_frame = m_originalFrames[k];
+        actions[k].m_frame = frames[k];
         scbf::setOffset(actions[k], m_originalOffsets[k]);
     }
     return true;
@@ -1680,6 +1684,8 @@ FrameWindowAnalyzer::Report FrameWindowAnalyzer::startRun(PlayLayer* pl,
                                      m_trip.frame);
         return report;
     }
+    // (before anything here looks at the player's mode and settings)
+    gucci::visual::Meter::get().makeWay();
     if (!pl) {
         report.message = "Enter a level first.";
         return report;
@@ -5239,7 +5245,7 @@ void FrameWindowAnalyzer::mergeKept() {
 // run, saved mid-run and the PC shut off: the windows file then held only what
 // it had counted, or, from -s on, nothing new at all).
 uint32_t FrameWindowAnalyzer::stopFrame() const {
-    if (!m_running || m_stageId == Stage::Capture) return 0;
+    if (!m_running || m_stageId == Stage::Capture || m_mid.on) return 0;
     if (m_stageId == Stage::Dependent || m_stageId == Stage::Suggest ||
         m_index >= m_samples.size())
         return UINT32_MAX;
@@ -5342,6 +5348,17 @@ void FrameWindowAnalyzer::nextClick() {
 void FrameWindowAnalyzer::finish(std::string message, bool ok) {
     // GucciBot (2026-10-23): the Leg Trail is only for while a run counts.
     this->dropLegTrail();
+    // GucciBot (2026-12-27): the middle path, however it ended: the macro gets
+    // its own timing back, and its windows stay as they were (a whole run
+    // stopped before it counted anything).
+    if (m_mid.on) {
+        if (m_mid.original.size() == m_originalFrames.size()) m_originalFrames = m_mid.original;
+        m_captureNoclip = false;
+        m_stoppedShort = true;
+        m_stopAt = 0;
+        m_midEnded = true;
+        m_mid = {};
+    }
     // GucciBot (2026-11-10): Ship Steering's totals, and nothing left armed.
     if (m_steerOn)
         FWLOG("[fw][steer][total] armed={} short={} early={} nomodel={} skipped={} legs={} saved={} lost={} "
@@ -5681,6 +5698,12 @@ void FrameWindowAnalyzer::tick(PlayLayer* pl) {
     if (int const cap = SLSettings::get()->frameWindow.timeCapMinutes;
         cap > 0 && now - m_runStart > std::chrono::minutes(cap)) {
         this->stopShort();
+        if (m_mid.on) {  // GucciBot (2026-12-27): the middle path
+            this->finish(fmt::format("Stopped at the {}-minute time cap, so there's no middle path. Raise the cap "
+                                     "(Calculate page: Advanced, Show advanced settings, Speed).", cap),
+                         false);
+            return;
+        }
         // GucciBot (2026-11-15): out of this run's inputs (a range or a
         // Continue measures only some), and Continue picks up from here.
         this->finish(fmt::format("Stopped at the {}-minute time cap with {} of {} inputs measured. Raise the "
@@ -5802,6 +5825,10 @@ void FrameWindowAnalyzer::tick(PlayLayer* pl) {
                     bot->replaySystem().onReset(0);
                     // Back at frame 0 without hardResetToStart: forget the trace too.
                     g_traceLastFrame = UINT32_MAX;
+                    if (m_mid.on) {  // GucciBot (2026-12-27): the middle path
+                        this->beginMiddle();
+                        continue;
+                    }
 
                     while (m_index < m_samples.size() &&
                            !this->inProbeRange(m_index))
@@ -6039,6 +6066,11 @@ void FrameWindowAnalyzer::tick(PlayLayer* pl) {
 
             case Stage::Suggest: {
                 if (!this->stepSuggest(pl)) return;
+                continue;
+            }
+
+            case Stage::Middle: {
+                if (!this->stepMiddle(pl)) return;
                 continue;
             }
 
@@ -7846,6 +7878,659 @@ void FrameWindowAnalyzer::finishSuggestClick() {
     m_sugBaseReady = false;
     m_sugLegActive = false;
     m_sugWidths.clear();
+}
+
+// ---- The middle path ---------------------------------------------------------
+//
+// GucciBot (2026-12-27): Juice's idea (2026-11-22), and DenisGMD's (12-11). The
+// macro is gone through front to back. Every input goes to the middle of its
+// window and the next one is measured from there, so in the copy each input has
+// as much room as there is on both sides, and none counts as tight only
+// because the one before it was early or late.
+//
+// An input's window is Calculate's own count of it: the same test runs, with
+// everything after it moved along (Retime), or with it alone when that dies
+// (Buffer), up to the next input. In a window with gaps it's the run the
+// macro's own timing is in (Juice).
+//
+// The plain middle can leave the next input a tighter window than the macro
+// has (Sonic Wave: 6 windows of 5 frames or fewer became 11), so an input goes
+// where it and the one after it are both hit most often, by someone whose
+// clicks are off by 10 ms (middle::Choice): its middle whenever the next one
+// has room from there. When there's no way on from any of its timings, the
+// input before it tries the rest of its own, and after a while the inputs
+// before it go back to the macro's own timing, two, four, eight and so on:
+// from where the path is the macro's own again, the macro's own clicks get
+// through.
+//
+// One input ahead isn't always enough: Bloodbath's path came out harder than
+// the macro at a few spots. So where a window is tighter than the macro has it
+// (by the macro's own count, which goes first), the macro's own timing over the
+// last 2, 4, 8 and 16 inputs is tried, and the better stretch stays
+// (middleOwn).
+//
+// Whole ticks only, an input inside a tick keeps its place in it. What isn't
+// measured on its own (a release that can't matter, the rest of a tick's
+// presses, a dual's other half) goes with its input. The inputs keep their
+// order: one that goes past the next one's timing pushes that one ahead of it
+// (it's placed from there in its turn), and none goes past a TPS change.
+
+// How many other places are tried to get past one spot before the inputs
+// before it go back to their own timing, and over how many inputs.
+static constexpr int kMiddleSteps = 24;
+static constexpr size_t kMiddleDeep = 6;
+// How far off the clicks of the player it's for are, in milliseconds: about
+// what the total difficulty's player has after ten hours on a level.
+static constexpr double kMiddleSpread = 10.0;
+// How many inputs of the macro's own are tried where the path is worse.
+static constexpr size_t kMiddleOwn = 16;
+
+struct FrameWindowAnalyzer::MiddleSpot {
+    size_t at = 0;
+    geode::Ref<CheckpointObject> object;
+    SavedCheckpoint saved;
+};
+
+FrameWindowAnalyzer::Report FrameWindowAnalyzer::startMiddle(PlayLayer* pl) {
+    std::vector<FrameWindowMark> marks;
+    if (std::abs(this->resultsTps() - Bot::get()->updater().m_tps) < 1e-6) marks = m_results;
+    // Everything a whole run checks and sets up.
+    auto report = this->startRun(pl, 0, UINT32_MAX, false);
+    if (!report.ok) return report;
+    m_mid = {};
+    m_mid.on = true;
+    m_mid.marks = std::move(marks);
+    m_mid.original = m_originalFrames;
+    m_midLine.clear();
+    m_midEnded = false;
+    report.message = "Looking for the middle path.";
+    return report;
+}
+
+// The capture pass is through (tick).
+void FrameWindowAnalyzer::beginMiddle() {
+    size_t const n = m_samples.size();
+    m_mid.counted.assign(m_originalFrames.size(), 0);
+    for (auto const& s : m_samples) m_mid.counted[s.actionIndex] = 1;
+    m_mid.spread = std::max(kMiddleSpread * m_baseTps / 1000.0, 0.3);
+    m_mid.place.assign(n, 0);
+    m_mid.held.assign(n, 0);
+    m_mid.tries.assign(n, {});
+    m_mid.tryAt.assign(n, 0);
+    m_mid.run.assign(n, {0, 0});
+    m_mid.chance.assign(n, 1.0);
+    m_mid.ownBest.assign(n, -1.0);
+    m_mid.ownAt.assign(n, -1.0);
+    std::map<std::tuple<uint32_t, bool, bool>, FrameWindowMark const*> counted;
+    for (auto const& mark : m_mid.marks)
+        if (!mark.desynced && !mark.manual && mark.holes == 0 && mark.low <= 0 && mark.high >= 0)
+            counted[{mark.frame, mark.player2, mark.release}] = &mark;
+    for (size_t i = 0; i < n; i++)
+        if (auto const it = counted.find({m_samples[i].frame, m_samples[i].player2, m_samples[i].release});
+            it != counted.end()) {
+            auto const& mark = *it->second;
+            int64_t low = mark.low, high = mark.high;
+            if (mark.cbf && mark.subframe > 0.f) {
+                // Counted inside the ticks, so its edges are too: the whole
+                // ticks in it, as the path's own windows are.
+                double const inTick = static_cast<double>(high - low + 1) / static_cast<double>(mark.subframe);
+                low = static_cast<int64_t>(std::ceil(static_cast<double>(low) / inTick - 1e-6));
+                high = static_cast<int64_t>(std::floor(static_cast<double>(high) / inTick + 1e-6));
+            }
+            m_mid.ownBest[i] = gucci::middle::lands(m_mid.spread, low, high, static_cast<double>(low + high) / 2.0);
+            m_mid.ownAt[i] = gucci::middle::lands(m_mid.spread, low, high, 0.0);
+        }
+    m_mid.marks.clear();
+    // Where the macro itself dies (a wall after the gameplay, a macro that
+    // doesn't reach the end) no timing gets through: the inputs whose tests
+    // run into it stay.
+    m_mid.end = n;
+    if (m_captureDeathFrame != UINT32_MAX)
+        for (; m_mid.end > 0; m_mid.end--) {
+            size_t const ai = m_samples[m_mid.end - 1].actionIndex;
+            int64_t const at = m_originalFrames[ai];
+            if (at + this->legReach(ai, at, this->pairedReleaseFor(ai)) < static_cast<int64_t>(m_captureDeathFrame)) break;
+        }
+    // Nothing left from a run that stopped in the middle of an input, and no
+    // run of these is meant to retrace the recorded path.
+    this->clearSteer();
+    this->clearSubtickSeed();
+    m_testActive = false;
+    m_recoveryActive = false;
+    m_entryActive = false;
+    m_entryDone = false;
+    m_entryOffset = 0;
+    m_fine = 1;
+    cbf::Engine::get()->reset();
+    m_phase = Phase::Later;
+    m_shift = 1;
+    m_stage = "middle";
+    m_status = "Looking for the middle path";
+    m_stageId = Stage::Middle;
+}
+
+// The release that goes with a press: its own, unless that one is measured
+// itself or is on the press's tick with others (followPartner moves those).
+size_t FrameWindowAnalyzer::middleRelease(size_t sample) const {
+    size_t const ai = m_samples[sample].actionIndex;
+    size_t const rel = this->pairedReleaseFor(ai);
+    if (rel == NO_INDEX || m_mid.counted[rel] || this->inClickTick(rel, ai)) return NO_INDEX;
+    return rel;
+}
+
+// Input `sample` this many ticks from its own timing, with what goes with it.
+void FrameWindowAnalyzer::placeMiddle(size_t sample, int64_t shift) {
+    if (shift == 0) return;  // (the actions stand on the line, this one on its own timing)
+    auto& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    auto const own = [this](size_t k) { return static_cast<int64_t>(m_mid.original[k]); };
+    size_t const ai = m_samples[sample].actionIndex;
+    int64_t const press = std::max<int64_t>(own(ai) + shift, 0);
+    actions[ai].m_frame = static_cast<uint64_t>(press);
+    this->followPartner(ai);
+
+    size_t const rel = this->middleRelease(sample);
+    if (rel == NO_INDEX) return;
+    // The click keeps its length as far as what's around the release lets it.
+    int64_t at = own(rel) + shift;
+    for (size_t k = rel + 1; k < actions.size(); k++) {
+        if (k == this->partnerOf(rel)) continue;
+        bool const apart = isMeasurableInput(actions[k]) && actions[k].m_player2 == actions[rel].m_player2 &&
+                           own(k) != own(rel);
+        at = std::min(at, static_cast<int64_t>(actions[k].m_frame) - (apart ? 1 : 0));
+        break;
+    }
+    at = std::max(at, press + (own(rel) > own(ai) ? 1 : 0));
+    if (rel > 0) at = std::max(at, static_cast<int64_t>(actions[rel - 1].m_frame));
+    actions[rel].m_frame = static_cast<uint64_t>(at);
+    this->followPartner(rel);
+}
+
+// Whether actions j and k, one after the other in the macro, need a tick
+// between them: the same player's, and the macro doesn't have them on one tick.
+bool FrameWindowAnalyzer::middleApart(size_t j, size_t k) const {
+    auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    return isMeasurableInput(actions[j]) && isMeasurableInput(actions[k]) &&
+           actions[j].m_player2 == actions[k].m_player2 && m_mid.original[j] != m_mid.original[k];
+}
+
+// How far input `sample` can go each way with the actions before it as they
+// stand. The ones after it make way.
+void FrameWindowAnalyzer::middleBounds(size_t sample, int64_t& from, int64_t& to) const {
+    auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    auto const own = [this](size_t k) { return static_cast<int64_t>(m_mid.original[k]); };
+    size_t const ai = m_samples[sample].actionIndex;
+    from = -static_cast<int64_t>(m_sweep);
+    to = m_sweep;
+    for (size_t k = ai; k-- > 0;) {
+        if (k == this->partnerOf(ai)) continue;
+        from = std::max(from, static_cast<int64_t>(actions[k].m_frame) + (this->middleApart(k, ai) ? 1 : 0) - own(ai));
+        // (as far back as the same player's last one: the other player's may
+        // be on its tick)
+        if (actions[k].m_player2 == actions[ai].m_player2 && isMeasurableInput(actions[k])) break;
+    }
+    // (beginClick's startRoom: an input on frame 1 has nothing before it to start from.)
+    from = std::max<int64_t>(from, (this->dispatchesByFrame() ? 1 : 0) - own(ai));
+    for (size_t k = ai + 1; k < actions.size(); k++)
+        if (!isMeasurableInput(actions[k])) {
+            to = std::min(to, own(k) - own(ai) - static_cast<int64_t>(k - ai - 1));
+            break;
+        }
+}
+
+// The input being tested can be there without the ones after it moving along:
+// it doesn't go past the next one.
+bool FrameWindowAnalyzer::middleAlone() {
+    this->resetActions();
+    size_t sample = m_mid.at;
+    if (m_mid.step == Middle::Step::Next) this->placeMiddle(sample++, m_mid.from);
+    this->placeMiddle(sample, m_mid.shift);
+    auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    bool ok = true;
+    size_t last[2] = {NO_INDEX, NO_INDEX};
+    for (size_t k = 0; k < actions.size() && ok; k++) {
+        ok = k == 0 || actions[k].m_frame >= actions[k - 1].m_frame;
+        if (!isMeasurableInput(actions[k])) continue;
+        size_t& before = last[actions[k].m_player2 ? 1 : 0];
+        if (before != NO_INDEX && this->middleApart(before, k) && actions[k].m_frame <= actions[before].m_frame)
+            ok = false;
+        before = k;
+    }
+    this->resetActions();
+    return ok;
+}
+
+// The macro with every input so far at its place, as the frames every test
+// starts from and is put back to.
+void FrameWindowAnalyzer::middleLine() {
+    m_originalFrames = m_mid.original;
+    this->resetActions();
+    for (size_t i = 0; i < m_mid.at && i < m_mid.place.size(); i++) this->placeMiddle(i, m_mid.place[i]);
+    auto& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    size_t last[2] = {NO_INDEX, NO_INDEX};
+    for (size_t k = 0; k < actions.size(); k++) {
+        // What an input went past makes way.
+        if (isMeasurableInput(actions[k])) {
+            uint64_t at = actions[k].m_frame;
+            if (k > 0) at = std::max<uint64_t>(at, actions[k - 1].m_frame);
+            size_t& before = last[actions[k].m_player2 ? 1 : 0];
+            if (before != NO_INDEX)
+                at = std::max<uint64_t>(at, actions[before].m_frame + (this->middleApart(before, k) ? 1 : 0));
+            actions[k].m_frame = at;
+            before = k;
+        }
+        m_originalFrames[k] = static_cast<uint32_t>(actions[k].m_frame);
+    }
+    this->resetActions();
+}
+
+// One test: this input m_mid.shift ticks from its own timing (Own), or the one
+// after it there while this one is where it's looked at from (Next).
+void FrameWindowAnalyzer::middleLeg() {
+    cbf::Engine::get()->reset();
+    this->resetActions();
+    if (!this->restoreToBranch()) return;
+    this->openTrailLeg();
+
+    auto& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
+    size_t sample = m_mid.at;
+    if (m_mid.step == Middle::Step::Next) this->placeMiddle(sample++, m_mid.from);
+    if (m_mid.alone) {
+        this->placeMiddle(sample, m_mid.shift);
+    } else {
+        for (size_t k = 0; k < actions.size(); k++)
+            if (this->inRetimeTail(k, m_samples[sample].actionIndex, m_samples[sample].player2))
+                actions[k].m_frame = static_cast<uint64_t>(
+                    std::max<int64_t>(static_cast<int64_t>(m_mid.original[k]) + m_mid.shift, 0));
+    }
+    this->syncDispatch(true);
+
+    size_t const ai = m_samples[sample].actionIndex;
+    int64_t const at = static_cast<int64_t>(actions[ai].m_frame);
+    m_mid.target =
+        static_cast<uint32_t>(std::max<int64_t>(at + this->legReach(ai, at, this->pairedReleaseFor(ai)), 0));
+    m_mid.leg = true;
+    m_legCounter++;
+}
+
+// This input `place` ticks from its own timing: how much room does the one
+// after it have from there?
+void FrameWindowAnalyzer::middleAfter(int64_t place) {
+    size_t const i = m_mid.at;
+    m_mid.from = place;
+    m_mid.alone = false;
+    m_mid.step = Middle::Step::Next;
+    int64_t const at = static_cast<int64_t>(m_samples[i].frame) + place;
+    if (i + 1 >= m_mid.end || static_cast<int64_t>(m_samples[i + 1].frame) - at > m_horizon) {
+        this->middleStay(place);  // nothing after it, or too far on for this one's tests
+        return;
+    }
+    this->resetActions();
+    this->placeMiddle(i, place);
+    int64_t from = 0, to = 0;
+    this->middleBounds(i + 1, from, to);
+    this->resetActions();
+    m_mid.after.begin(from, to, gucci::middle::sureWidth(m_mid.spread));
+}
+
+// This input has its place. On to the next one.
+void FrameWindowAnalyzer::middleStay(int64_t shift) {
+    FWLOG("[fw][middle] input {}/{} frame={}: {:+d}{}", m_mid.at + 1, m_mid.end, m_samples[m_mid.at].frame, shift,
+          m_mid.held[m_mid.at]
+              ? " (kept)"
+              : fmt::format(" in {:+d}..{:+d}, next {}, try {}", m_mid.own.low(), m_mid.own.high(),
+                            m_mid.knownFor == m_mid.at + 1 ? m_mid.known.high() - m_mid.known.low() + 1 : 0,
+                            m_mid.tryAt[m_mid.at] + 1));
+    m_mid.place[m_mid.at] = shift;
+    auto const& run = m_mid.run[m_mid.at];
+    m_mid.chance[m_mid.at] = m_mid.held[m_mid.at]
+                                 ? std::max(m_mid.ownAt[m_mid.at], 0.0)
+                                 : gucci::middle::lands(m_mid.spread, run.first, run.second, static_cast<double>(shift));
+    if (m_mid.knownFor != m_mid.at + 1) m_mid.knownFor = NO_INDEX;
+    m_mid.again = false;  // (only this input was gone back to)
+    m_mid.at++;
+    m_index = std::min(m_mid.at, m_samples.size() - 1);
+    m_mid.step = Middle::Step::Go;
+    if (m_mid.at > m_mid.stuck) {
+        m_mid.steps = 0;
+        m_mid.back = 0;
+    }
+    this->middleLine();
+}
+
+// No way on from this input with the ones before it where they are.
+void FrameWindowAnalyzer::middleBack(bool otherPlaces) {
+    size_t const i = m_mid.at;
+    m_mid.stuck = std::max(m_mid.stuck, i);
+    m_mid.again = false;
+    m_mid.knownFor = NO_INDEX;
+    size_t to = NO_INDEX;
+    if (otherPlaces && m_mid.steps < kMiddleSteps)
+        for (size_t j = i; j-- > 0 && i - j <= kMiddleDeep && !m_mid.held[j];)
+            if (m_mid.tryAt[j] + 1 < m_mid.tries[j].size()) {
+                to = j;
+                break;
+            }
+    if (to != NO_INDEX) {
+        m_mid.steps++;
+        m_mid.tryAt[to]++;
+        m_mid.again = true;
+    } else {
+        m_mid.back = m_mid.back == 0 ? 2 : m_mid.back * 2;
+        to = i > m_mid.back ? i - m_mid.back : 0;
+        if (to == 0 && std::all_of(m_mid.held.begin(), m_mid.held.begin() + i, [](char h) { return h != 0; })) {
+            // The macro's own clicks, from the start, and still no way on.
+            FWLOG("[fw][middle] input {} frame={}: the macro itself dies here", i + 1,
+                  m_samples[std::min(i, m_samples.size() - 1)].frame);
+            m_mid.end = i;
+            m_mid.step = Middle::Step::Go;
+            this->middleLine();
+            this->releaseCheckpoint();
+            return;
+        }
+        for (size_t k = to; k < i; k++) m_mid.held[k] = 1;
+    }
+    FWLOG("[fw][middle] no way on at input {} frame={}: back to input {}{}", i + 1,
+          m_samples[std::min(i, m_samples.size() - 1)].frame, to + 1,
+          m_mid.again ? ", its next place" : ", the macro's own timing from there");
+    for (size_t k = m_mid.again ? to + 1 : to; k < m_mid.place.size(); k++) {
+        m_mid.place[k] = 0;
+        m_mid.tries[k].clear();
+        m_mid.tryAt[k] = 0;
+    }
+    this->middleRewind(to);
+}
+
+// On from input `to` again, from the game as it was before it if that's kept
+// (else from before an earlier one, or from the start). What was kept for the
+// ones after it is the old path's.
+void FrameWindowAnalyzer::middleRewind(size_t to) {
+    while (!m_mid.spots.empty() && m_mid.spots.back()->at > to) m_mid.spots.pop_back();
+    this->releaseCheckpoint();
+    if (!m_mid.spots.empty()) {
+        m_cpObject = m_mid.spots.back()->object.data();
+        m_cpObject->retain();
+        m_saved = m_mid.spots.back()->saved;
+        m_haveCheckpoint = true;
+    }
+    m_mid.at = to;
+    m_index = std::min(to, m_samples.size() - 1);
+    m_mid.step = Middle::Step::Go;
+    m_mid.going = false;
+    m_mid.knownFor = NO_INDEX;
+    this->middleLine();
+}
+
+// The window the path leads to is known (`found`: there is one). Where it's
+// tighter than the macro has it: do the macro's own clicks over the last few
+// inputs get a better one? What counts is how often the stretch is hit as a
+// whole. True while one is being tried; false when this input can be placed,
+// on the path that stays.
+bool FrameWindowAnalyzer::middleOwn(bool found) {
+    auto& t = m_mid.trial;
+    size_t const i = t.on ? t.at : m_mid.at;
+    double const here = found ? gucci::middle::lands(m_mid.spread, m_mid.own.low(), m_mid.own.high(),
+                                                     static_cast<double>(m_mid.own.low() + m_mid.own.high()) / 2.0)
+                              : 0.0;
+    auto const worth = [&] {
+        double sum = std::log(std::max(here, 1e-9));
+        for (size_t k = i > kMiddleOwn ? i - kMiddleOwn : 0; k < i; k++)
+            sum += std::log(std::max(m_mid.chance[k], 1e-9));
+        return sum;
+    };
+    bool const good = here >= m_mid.ownBest[i] - 0.02;
+    MiddleWay& way = m_mid;
+    if (!t.on) {
+        if (good || m_mid.ownBest[i] < 0.0 || m_mid.tried == i || i == 0) return false;
+        t.on = true;
+        t.good = false;
+        t.at = i;
+        t.back = 0;
+        t.first = t.best = way;
+        t.worth = worth();
+    } else if (double const now = worth(); found && now > t.worth + 0.01) {
+        t.best = way;
+        t.worth = now;
+        t.good = good;
+    }
+    size_t room = 0;
+    while (room < kMiddleOwn && room < i && m_mid.ownAt[i - room - 1] >= 0.0) room++;
+    if (!t.good && t.back < room) {
+        t.back = std::min(room, t.back == 0 ? size_t{2} : t.back * 2);
+        way = t.first;
+        for (size_t k = i - t.back; k < i; k++) {
+            m_mid.held[k] = 1;
+            m_mid.place[k] = 0;
+            m_mid.tries[k].clear();
+            m_mid.tryAt[k] = 0;
+        }
+        this->middleRewind(i - t.back);
+        return true;
+    }
+    way = t.best;
+    FWLOG("[fw][middle] input {} frame={}: tighter than the macro's own, {}", i + 1, m_samples[i].frame,
+          m_mid.held[i - 1] ? "its own clicks before it are better" : "and its own clicks before it aren't better");
+    t = {};
+    m_mid.tried = i;
+    this->middleRewind(i);
+    m_mid.step = Middle::Step::Own;  // (its timings are known: on to where it goes)
+    m_mid.again = m_mid.alone = false;
+    return false;
+}
+
+bool FrameWindowAnalyzer::stepMiddle(PlayLayer* pl) {
+    using Step = Middle::Step;
+    auto bot = Bot::get();
+    auto& updater = bot->updater();
+
+    if (m_mid.leg) {
+        auto const r = this->stepToward(pl, m_mid.target);
+        if (r == StepResult::OutOfBudget) return false;
+        bool const works = r != StepResult::Died;
+        m_mid.leg = false;
+        this->checkLegDispatch();
+        this->closeTrailLeg(works);
+        if (!works && !m_mid.alone && m_mid.shift != 0 && this->middleAlone()) {
+            m_mid.alone = true;
+            this->middleLeg();
+        } else {
+            m_mid.alone = false;
+            (m_mid.step == Step::Next ? m_mid.after : m_mid.own).result(works);
+        }
+        return true;
+    }
+
+    if (m_mid.step != Step::Check && m_mid.at >= m_mid.end) {
+        m_mid.step = Step::Check;
+        m_mid.going = false;
+    }
+    size_t const i = m_mid.at;
+    switch (m_mid.step) {
+        case Step::Go: {
+            int64_t from = 0, to = 0;
+            if (!m_mid.going) this->resetActions();
+            this->middleBounds(i, from, to);
+            if (from > to || (m_mid.held[i] && from > 0)) {
+                // The one before it is in its way.
+                if (m_mid.trial.on)
+                    this->middleOwn(false);
+                else
+                    this->middleBack();
+                return true;
+            }
+            uint32_t const base =
+                static_cast<uint32_t>(std::max<int64_t>(static_cast<int64_t>(m_samples[i].frame) + from - 1, 0));
+            if (!m_mid.going) {
+                cbf::Engine::get()->reset();
+                this->resetActions();
+                if (m_haveCheckpoint && m_saved.m_frameOffset <= base) {
+                    if (!this->restoreToBranch()) return true;
+                } else {
+                    this->hardResetToStart();
+                }
+                m_noclipNextAdvance = false;  // it dies here as anywhere else
+                m_mid.going = true;
+            }
+            auto const r = this->stepToward(pl, base);
+            if (r == StepResult::OutOfBudget) return false;
+            m_mid.going = false;
+            if (r == StepResult::Died) {
+                if (m_mid.trial.on)
+                    this->middleOwn(false);
+                else
+                    this->middleBack();
+                return true;
+            }
+            this->releaseCheckpoint();
+            m_cpObject = pl->createCheckpoint();
+            if (!m_cpObject) {
+                this->finish("Could not create a checkpoint.", false);
+                return true;
+            }
+            m_cpObject->retain();
+            m_saved = bot->practiceFix().createCheckpoint(m_cpObject, updater.getFrame());
+            m_haveCheckpoint = true;
+            while (!m_mid.spots.empty() && m_mid.spots.back()->at >= i) m_mid.spots.pop_back();
+            m_mid.spots.push_back(std::make_shared<MiddleSpot>(MiddleSpot{i, m_cpObject, m_saved}));
+            if (m_mid.spots.size() > kMiddleOwn + 1) m_mid.spots.erase(m_mid.spots.begin());
+            this->setCameraTarget(m_samples[i].position);
+            if (m_mid.held[i]) {
+                this->middleStay(0);
+            } else if (m_mid.again) {
+                this->middleAfter(m_mid.tries[i][m_mid.tryAt[i]]);
+            } else {
+                // What the look from the input before it found stays known.
+                if (m_mid.knownFor == i && m_mid.known.from() == from && m_mid.known.to() == to) {
+                    m_mid.own = m_mid.known;
+                    m_mid.own.whole();
+                } else {
+                    m_mid.own.begin(from, to);
+                }
+                m_mid.alone = false;
+                m_mid.step = Step::Own;
+            }
+            return true;
+        }
+        case Step::Own:
+            if (m_mid.own.next(m_mid.shift)) {
+                this->middleLeg();
+            } else if (this->middleOwn(m_mid.own.found())) {
+                // (the macro's own clicks before it are being tried)
+            } else if (m_mid.own.found()) {
+                m_mid.run[i] = {m_mid.own.low(), m_mid.own.high()};
+                m_mid.tries[i] = gucci::middle::places(m_mid.own.low(), m_mid.own.high());
+                m_mid.tryAt[i] = 0;
+                m_mid.knownFor = NO_INDEX;
+                m_mid.pick.begin(m_mid.own.low(), m_mid.own.high(), m_mid.spread);
+                int64_t place = 0;
+                m_mid.pick.next(place);  // its middle
+                this->middleAfter(place);
+            } else {
+                this->middleBack();
+            }
+            return true;
+        case Step::Next:
+            if (m_mid.after.next(m_mid.shift)) {
+                this->middleLeg();
+            } else if (m_mid.again) {
+                // Back here because there was no way on later: the next one of
+                // its timings from which there is.
+                if (m_mid.after.found()) {
+                    m_mid.again = false;
+                    this->middleStay(m_mid.from);
+                } else if (++m_mid.tryAt[i] < m_mid.tries[i].size()) {
+                    this->middleAfter(m_mid.tries[i][m_mid.tryAt[i]]);
+                } else {
+                    this->middleBack();
+                }
+            } else {
+                m_mid.pick.result(m_mid.after.found(), m_mid.after.low(), m_mid.after.high());
+                if (m_mid.pick.led()) {
+                    m_mid.known = m_mid.after;
+                    m_mid.knownFor = i + 1;
+                }
+                int64_t place = 0;
+                if (m_mid.pick.next(place)) {
+                    this->middleAfter(place);
+                } else if (m_mid.pick.found()) {
+                    m_mid.tries[i] = m_mid.pick.order();
+                    this->middleStay(m_mid.pick.best());
+                } else {
+                    this->middleBack();
+                }
+            }
+            return true;
+        case Step::Check: {
+            // As a playback plays it: from the start, to where the capture
+            // pass went, or to where the macro itself dies.
+            uint32_t last = m_mid.end < m_samples.size() ? std::max<uint32_t>(m_samples[m_mid.end].frame, 1) - 1
+                            : m_capturePath.empty()      ? 0u
+                                                         : static_cast<uint32_t>(m_capturePath.size() - 1);
+            bool const dies = m_captureDeathFrame != UINT32_MAX;
+            if (dies) last = std::min(last, std::max<uint32_t>(m_captureDeathFrame, 1) - 1);
+            if (!m_mid.going) {
+                cbf::Engine::get()->reset();
+                this->resetActions();
+                this->hardResetToStart();
+                m_noclipNextAdvance = false;
+                m_mid.going = true;
+            }
+            auto const r = this->stepToward(pl, last);
+            if (r == StepResult::OutOfBudget) return false;
+            m_mid.going = false;
+            if (r != StepResult::Died) {
+                this->finishMiddle(true);
+                return true;
+            }
+            uint32_t const at = updater.getFrame();
+            if (dies && m_mid.end > 0) {
+                // Past everything that was tested, on the way to where the
+                // macro dies too.
+                size_t const ai = m_samples[m_mid.end - 1].actionIndex;
+                int64_t const from = m_originalFrames[ai];
+                if (static_cast<int64_t>(at) > from + this->legReach(ai, from, this->pairedReleaseFor(ai))) {
+                    this->finishMiddle(true);
+                    return true;
+                }
+            }
+            FWWARN("[fw][middle] played from the start, it dies at frame {} (time {})", at, m_mid.checks + 1);
+            if (++m_mid.checks > 4) {
+                this->finishMiddle(false);
+                return true;
+            }
+            m_mid.at = 0;
+            while (m_mid.at < m_mid.end && m_originalFrames[m_samples[m_mid.at].actionIndex] <= at) m_mid.at++;
+            m_mid.spots.clear();  // the way there from what was kept was fine, so not from there
+            this->middleBack(false);
+            return true;
+        }
+    }
+    return true;
+}
+
+void FrameWindowAnalyzer::finishMiddle(bool plays) {
+    size_t moved = 0, kept = 0;
+    for (size_t i = 0; i < m_mid.end; i++) {
+        if (m_mid.place[i] != 0) moved++;
+        if (m_mid.held[i]) kept++;
+    }
+    std::string text;
+    if (!plays) {
+        text = "The middle path died when it was played from the start, so there's no copy of it.";
+    } else if (moved == 0) {
+        text = m_mid.end == 0 ? "The macro dies before its first click, so there's no middle path."
+                              : "Every click has the most room it can get already.";
+    } else {
+        m_midLine = m_originalFrames;
+        text = fmt::format("{} of {} clicks and releases moved to where they have more room.", moved,
+                           m_samples.size());
+        if (kept > 0) text += fmt::format(" {} kept their own timing, as nothing else gets through there.", kept);
+        if (m_mid.end < m_samples.size())
+            text += fmt::format(" The macro itself dies at frame {}, so the rest stayed as it was.",
+                                m_captureDeaths.empty() ? m_samples[m_mid.end].frame : m_captureDeaths.front());
+    }
+    log::info("[fw][middle] {} legs, {} moved, {} kept, {} of {} placed", m_legCounter, moved, kept, m_mid.end,
+              m_samples.size());
+    this->finish(std::move(text), !m_midLine.empty());
 }
 
 std::string FrameWindowAnalyzer::formatWindow(int window) {
@@ -9898,6 +10583,7 @@ static char const* stageName(int stage) {
         case 7: return "rewind";
         case 8: return "dependent";
         case 9: return "suggest";
+        case 10: return "middle";
         default: return "finish";
     }
 }
@@ -10879,6 +11565,7 @@ float FrameWindowAnalyzer::returnProgress() const {
 }
 
 void FrameWindowAnalyzer::beginTrip() {
+    gucci::visual::Meter::get().makeWay();
     auto* bot = Bot::get();
     auto& updater = bot->updater();
 

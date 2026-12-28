@@ -49,6 +49,9 @@ namespace gucci::visual {
         // A look has been scored (counter.cpp).
         void feed(Scores const& s);
         void leave();
+        // Something else is about to use the level: a run ends here, with the
+        // player's own mode back before the other one looks at it.
+        void makeWay();
         // The total, whenever what it's made of has changed (frame() and the
         // card call it; it does nothing otherwise).
         void add();
@@ -87,7 +90,9 @@ namespace gucci::visual {
         void judge(bool rest);
         void finish(PlayLayer* pl);
         void putBack();
+        void hideOurs(PlayLayer* pl);
 
+        std::vector<geode::Ref<cocos2d::CCNode>> m_hidden;  // hideOurs
         bool m_playing = false, m_waiting = false, m_adding = false, m_fits = false;
         int m_waited = 0;
         uint32_t m_lastLook = UINT32_MAX, m_lastAt = UINT32_MAX;  // the tick of the last look, and of the last drawn frame

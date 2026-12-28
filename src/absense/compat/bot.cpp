@@ -18,6 +18,7 @@
 #include "absense/world/offsets.hpp"
 #include "absense/world/rotate.hpp"
 #include "absense/world/world.hpp"
+#include "visual/meter.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/loader/Mod.hpp>
@@ -53,6 +54,7 @@ void absense::selectClassic(bool classic) {
 }
 
 bool absense::startPathfinder() {
+    gucci::visual::Meter::get().makeWay();
     auto* bot = Bot::get();
     // Absense makes its simulation of the level (the copies of the player
     // and the World) on every level load. Here it is made the first time the

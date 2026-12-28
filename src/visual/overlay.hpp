@@ -22,6 +22,9 @@ namespace gucci::visual {
         // How much of the screen's height the panel takes up right now, from
         // the bottom: Calculate's readout in that corner goes on top of it.
         float panelShare() const;
+        // Its shader. A new one is made when it's needed: full screen switched
+        // on or off, or a phone's screen gone, takes the old one with it.
+        void release();
     };
 
 } // namespace gucci::visual

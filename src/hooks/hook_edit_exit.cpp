@@ -34,6 +34,8 @@
 #include "trainers/calibration.hpp"
 #include "trainers/jupiterghost.hpp"
 #include "trainers/trainerghost.hpp"
+#include "visual/counter.hpp"
+#include "visual/meter.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EndLevelLayer.hpp>
@@ -56,6 +58,8 @@ namespace {
         gbju::leaveLevel();
         gbtr::leaveLevel();
         gbpr::detachPracticeRange();
+        visual::Meter::get().leave();
+        visual::Counter::get().leave();
         HitboxOverlay::get()->destroy();
         HitborderOverlay::get()->destroy();
         CalibrationService::get().cancel();

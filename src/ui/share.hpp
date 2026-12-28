@@ -40,6 +40,11 @@ namespace gucci::ui::share {
     // Starts a picture, as the button does. "" when it started, else why not.
     std::string start();
 
+    // The macro in memory is what its file holds: no frame editor change and no
+    // new recording waits for a Save. Reads the file, so it's for a press, not
+    // for every frame.
+    bool macroAsSaved();
+
     // The last picture: for the menu's note and Assistant Access (gucci_share).
     struct Status {
         bool busy = false;   // one is being made

@@ -1392,6 +1392,12 @@ namespace gucci {
         // resume: Continue from where it stopped (FrameWindowAnalyzer::startResume),
         // every input without a window, keeping the windows already there.
         void analyzeFrameWindows(bool resume = false);
+        // GucciBot (2026-12-27): the middle path (FrameWindowAnalyzer::startMiddle).
+        // The menu saves the copy and counts it once it's found (ui/shell.cpp).
+        // The macro is counted first if it isn't yet, and the path goes on from
+        // there (middleNext, ui/shell.cpp).
+        void findMiddlePath(bool counted = false);
+        bool middleNext = false;
 
         // Calculate's last message for its page, shown under its buttons
         // while it isn't running: from a run starting, stopping or finishing,

@@ -59,6 +59,11 @@ void main() {
             GLint scale = -1;
             bool failed = false;
 
+            void release() {
+                CC_SAFE_RELEASE_NULL(program);
+                failed = false;
+            }
+
             bool ready() {
                 if (program || failed)
                     return program != nullptr;
@@ -368,15 +373,20 @@ void main() {
     }
 
     // Only the card calls it, and its switch can't be moved while Legit only
-    // holds it off, so what's saved is always the player's own choice.
+    // holds it off. While a level is measured it's on for that, whatever the
+    // player had. So what's saved is always the player's own choice.
     void Overlay::save() const {
         auto* mod = Mod::get();
         mod->setSavedValue<bool>("visual_outlines", outlines);
         mod->setSavedValue<bool>("visual_numbers", numbers);
         mod->setSavedValue<bool>("visual_panel", panel);
         mod->setSavedValue<bool>("visual_bar", bar);
-        if (!legit::on())
+        if (!legit::on() && !Meter::get().playing())
             mod->setSavedValue<bool>("visual_difficulty", Counter::get().on());
+    }
+
+    void Overlay::release() {
+        painter().release();
     }
 
     float Overlay::panelShare() const {

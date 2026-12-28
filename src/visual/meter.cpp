@@ -60,10 +60,15 @@ namespace gucci::visual {
             return out;
         }
 
-        // The loaded macro, by its clicks.
+        // The loaded macro, by its clicks, wherever a Calculate run has them for
+        // a test.
         uint64_t macroKey(GucciEngine* gb) {
             uint64_t key = 1469598103934665603ull;
-            for (auto const& a : gb->replay.m_actionAtom.m_actions)
+            auto const& live = gb->replay.m_actionAtom.m_actions;
+            std::vector<slc::Action> own;
+            auto const& fw = ::Bot::get()->frameWindow();
+            bool const moved = fw.running() && (own = live, fw.unshiftedTiming(own));
+            for (auto const& a : moved ? own : live)
                 if (isClick(a))
                     key = mix(key, a.m_frame << 4 | static_cast<uint64_t>(a.m_type) << 2 & 12u | (a.m_holding ? 2u : 0u) |
                                        (a.m_player2 ? 1u : 0u));
@@ -137,6 +142,10 @@ namespace gucci::visual {
             return "Stop recording first.";
         if (pl->m_isPracticeMode)
             return "Leave practice mode first.";
+        if (pl->m_isPlatformer)
+            return "Platformer levels can't be measured yet.";
+        if (gb->layoutLevel)
+            return "This level was opened in Layout mode, without its decoration. Open it again without that.";
         if (levelInUse())
             return "Something else is using the level.";
         return "";
@@ -194,15 +203,41 @@ namespace gucci::visual {
         if (!m_saveTo.empty())
             m_file = std::make_unique<std::ofstream>(gucci::pathFromUtf8(m_saveTo));
         m_playing = true;
+        this->hideOurs(pl);
         if (auto* menu = pauseMenu())
             menu->onRestartFull(nullptr);
         else
             pl->fullReset();
     }
 
+    // What GucciBot itself draws in the level (the macro path, the trainers'
+    // ghosts, the level map and the planned route) would be in the pictures.
+    // Everything of ours there has an ID of ours.
+    void Meter::hideOurs(PlayLayer* pl) {
+        constexpr std::string_view kOurs = "nigelx1.guccibot/";
+        for (CCNode* layer : {static_cast<CCNode*>(pl->m_objectLayer), static_cast<CCNode*>(pl->m_inShaderObjectLayer),
+                              static_cast<CCNode*>(pl->m_aboveShaderObjectLayer)}) {
+            if (!layer)
+                continue;
+            for (auto* node : CCArrayExt<CCNode*>(layer->getChildren()))
+                if (node && node->isVisible() && std::string_view(node->getID()).starts_with(kOurs)) {
+                    node->setVisible(false);
+                    m_hidden.emplace_back(node);
+                }
+        }
+    }
+
+    void Meter::makeWay() {
+        if (m_playing)
+            this->stop("Stopped, because something else needed the level.", false);
+    }
+
     void Meter::putBack() {
         auto* gb = GucciEngine::get();
         auto& counter = Counter::get();
+        for (auto& node : m_hidden)
+            node->setVisible(true);
+        m_hidden.clear();
         m_playing = false;
         counter.setWait(false);
         counter.setOn(m_before.counter);
@@ -244,7 +279,7 @@ namespace gucci::visual {
 
     void Meter::restore(Kept k) {
         if (m_playing)
-            return;
+            this->stop("Another macro was loaded.");
         m_kept = std::move(k);
         m_level = {};
         m_fits = false;
@@ -322,6 +357,7 @@ namespace gucci::visual {
             this->add();
             return;
         }
+        this->hideOurs(pl);  // (made anew on the way)
         uint32_t const at = GucciEngine::get()->updater.getFrame();
         if (m_restarted || (m_lastLook != UINT32_MAX && at < m_lastLook)) {
             // Restarted: the looks from here on would be mixed with the ones
@@ -351,6 +387,11 @@ namespace gucci::visual {
     void Meter::finish(PlayLayer* pl) {
         Counter::get().drain();  // the last looks come in here (feed)
         this->judge(true);
+        if (m_kept.clicks.empty()) {
+            this->stop("The level's picture can't be read here, so it isn't measured.");
+            m_news = "Total difficulty: " + m_says;
+            return;
+        }
         std::sort(m_kept.clicks.begin(), m_kept.clicks.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
         m_looks.clear();
         m_last = {};
@@ -359,7 +400,8 @@ namespace gucci::visual {
         m_says = fmt::format("{} clicks looked at.", m_kept.clicks.size());
         geode::log::info("[difficulty] {}", m_says);
         this->putBack();
-        if (!::Bot::get()->frameWindow().results().empty())
+        // (Not into another macro's file, if the clicks were changed meanwhile.)
+        if (!::Bot::get()->frameWindow().results().empty() && this->fits())
             GucciEngine::get()->saveAcFrameWindowResults();
         restartSoon(pl);
     }

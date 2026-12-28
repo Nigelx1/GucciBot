@@ -3880,6 +3880,9 @@ namespace gucci {
             s_stamp = acfw.runStamp();
             g_fwRunMacro = fwWindowsForgotten ? fs::path{} : replay.getCurrentPath();
         }
+        // The middle path counts nothing new for its macro.
+        if (acfw.middleRunning())
+            return;
         if (!closing && now < s_next)
             return;
         s_next = now + kEvery;
@@ -4107,7 +4110,8 @@ namespace gucci {
         return fwAcConflicts;
     }
 
-    void GucciEngine::analyzeFrameWindows(bool resume) {
+    template <class Start>
+    static void runCalculate(Start&& start) {
         // Off Windows Calculate runs too (multiplatform, untested on a device):
         // its batched steps go through getModifiedDelta instead of the
         // step-count midhooks (hook_gjbasegamelayer.cpp), the checkpoint
@@ -4130,16 +4134,36 @@ namespace gucci {
         }
         pl->m_isPaused = false;
 
-        auto& acfw = ::Bot::get()->frameWindow();
-        auto const r = resume ? acfw.startResume(pl) : acfw.start(pl);
-        fwAcConflictsChecked = false;  // checked again for every run
-        if (auto const& conflicts = this->analyzerConflicts(); !conflicts.empty()) {
+        auto* gb = GucciEngine::get();
+        FrameWindowAnalyzer::Report const r = start(::Bot::get()->frameWindow(), pl);
+        gb->fwAcConflictsChecked = false;  // checked again for every run
+        if (auto const& conflicts = gb->analyzerConflicts(); !conflicts.empty()) {
             log::warn("[GucciBot] frame windows: {}", conflicts);
             fwEngineLog(fmt::format("[fw][conflict] {}", conflicts));
         }
-        fwAcReport = r.message;
-        fwAcOk = r.ok;
+        gb->fwAcReport = r.message;
+        gb->fwAcOk = r.ok;
         log::info("[GucciBot] frame windows: start ok={} msg={}", r.ok, r.message);
+    }
+
+    void GucciEngine::analyzeFrameWindows(bool resume) {
+        runCalculate([resume](FrameWindowAnalyzer& fw, PlayLayer* pl) {
+            return resume ? fw.startResume(pl) : fw.start(pl);
+        });
+    }
+
+    void GucciEngine::findMiddlePath(bool counted) {
+        middleNext = false;
+        auto& fw = ::Bot::get()->frameWindow();
+        auto* pl = PlayLayer::get();
+        if (bool const rest = pl && fw.resumePoint(pl).valid; pl && !counted && (rest || fw.results().empty())) {
+            this->analyzeFrameWindows(rest && !fw.results().empty());
+            middleNext = fw.running();
+            if (middleNext)
+                fwAcReport = "Counting the macro's own windows first. The middle path comes after that.";
+            return;
+        }
+        runCalculate([](FrameWindowAnalyzer& an, PlayLayer* layer) { return an.startMiddle(layer); });
     }
 
     void GucciEngine::cancelAnalysis() {
@@ -4164,4 +4188,5 @@ namespace gucci {
 // is what the two-minute writes are for.
 $on_game(Exiting) {
     gucci::GucciEngine::get()->keepRunningWindows(true);
+    ::Bot::get()->frameWindow().letGo();
 }

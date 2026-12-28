@@ -6,6 +6,7 @@
 #include "analysis/trajectory.hpp"
 #include "absense/glue.hpp"
 #include "ai/job.hpp"
+#include "visual/meter.hpp"
 
 #include "ui/ui.hpp" // macroExtension, for auto-saving the solved macro
 
@@ -105,6 +106,7 @@ namespace gucci {
             active = false;
             return;
         }
+        visual::Meter::get().makeWay();
         // Fresh search: nothing proven dead yet.
         deadEnds.clear();
         skippedDeadEnds = 0;

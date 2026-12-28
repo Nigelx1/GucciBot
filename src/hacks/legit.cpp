@@ -20,6 +20,7 @@
 #include "trainers/click_indicators.hpp"
 #include "trainers/trainer_core.hpp"
 #include "trainers/videomode.hpp"
+#include "visual/meter.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCDirector.hpp>
@@ -249,6 +250,10 @@ namespace gucci::legit {
     void enforce() {
         if (!st().on || !live())
             return;
+        // Measuring a level has its marks on for that: it ends first, so what's
+        // held here is the player's own choice.
+        if (auto& meter = visual::Meter::get(); meter.playing())
+            meter.stop("Stopped, because Legit only is on.");
         for (auto& r : rows()) {
             bool const applies = !r.when || r.when();
             if (!applies) {

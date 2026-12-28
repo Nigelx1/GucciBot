@@ -153,6 +153,7 @@ class $modify(GBVisualPlayLayerHook, PlayLayer) {
 class $modify(GBVisualAppHook, AppDelegate) {
     void applicationDidEnterBackground() {
         gucci::visual::eyes::release();
+        gucci::visual::Overlay::get().release();
         AppDelegate::applicationDidEnterBackground();
     }
 };

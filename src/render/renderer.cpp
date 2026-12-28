@@ -28,6 +28,7 @@
 #include "colorspace/rgb24.hpp"
 #include "colorspace/yuv420p.hpp"
 #include "colorspace/yuv444p.hpp"
+#include "visual/meter.hpp"
 
 #if defined(GEODE_IS_MACOS)
 #include <OpenGL/OpenGL.h>  // CGLGetCurrentContext
@@ -428,6 +429,7 @@ namespace gucci {
             return geode::Err("Not in a level");
         if (pl == m_quittingLayer)
             return geode::Err("The level is closing");
+        visual::Meter::get().makeWay();
 
         loadSettingsFromGeode();
 

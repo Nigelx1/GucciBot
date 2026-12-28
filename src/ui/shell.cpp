@@ -857,6 +857,48 @@ namespace gucci::ui {
             return savetarget::nextFreeName(name, [gb](std::string const& n) { return !gb->findMacroFile(n).empty(); });
         }
 
+        void showNotice(std::string const& text, NotificationIcon icon, float seconds);
+
+        // GucciBot (2026-12-27): the middle path's run is over. A path it found
+        // is a macro of its own: "<name> (middle)", beside the one it was made
+        // from, which stays as it is. It's loaded and its windows are counted.
+        void saveMiddlePath() {
+            auto* gb = GucciEngine::get();
+            auto& fw = ::Bot::get()->frameWindow();
+            std::string text = fw.status();
+            bool ok = fw.lastRunOk();
+            auto const line = fw.takeMiddle();
+            gb->saveAcResultsAfterRun(false);  // the macro's own windows, back as they were
+            auto& actions = gb->replay.m_actionAtom.m_actions;
+            if (ok && line.size() == actions.size()) {
+                std::string const from = gb->replayName;
+                std::string name = from + " (middle)";
+                if (!gb->findMacroFile(name).empty())
+                    name = nextFreeMacroName(name);
+                auto const own = actions;
+                for (size_t k = 0; k < actions.size(); k++)
+                    actions[k].m_frame = line[k];
+                // What's kept beside a macro is the other path's.
+                gb->replay.m_pathSamples.clear();
+                gb->fwMarks.clear();
+                fw.clear();
+                writeMacroAs(name);
+                if (g_saveNoteOk) {
+                    loadMacroByName(name, macroExtension());
+                    text += fmt::format(" Saved as \"{}\". Counting its windows now.", name);
+                    gb->analyzeFrameWindows();
+                } else {
+                    ok = false;
+                    text = g_saveNote;
+                    actions = own;
+                    loadMacroByName(from);
+                }
+            }
+            gb->fwAcReport = text;
+            gb->fwAcOk = ok;
+            showNotice("Calculate: " + text, ok ? NotificationIcon::Success : NotificationIcon::Warning, 6.f);
+        }
+
         void saveLoadedMacro() {
             auto* gb = GucciEngine::get();
             g_saveNoteOk = false;
@@ -5482,7 +5524,9 @@ namespace gucci::ui {
                     float const p = fw.progress();
                     double left = 0.0;
                     bool capped = false;
-                    if (fw.stage() == "capture") {
+                    if (fw.middleRunning() && fw.stage() != "capture") {
+                        timing += fmt::format(", input {} of {}", fw.progressIndex() + 1, fw.progressTotal());
+                    } else if (fw.stage() == "capture") {
                         float const done = p - fw.progressStart();
                         if (done > 0.05f && p < 1.f)
                             timing += ", capture done in about " + clock(elapsed * (1.0 - p) / done);
@@ -5687,7 +5731,10 @@ namespace gucci::ui {
                 static bool s_wasRunning = false;
                 auto& analyzer = ::Bot::get()->frameWindow();
                 bool const running = analyzer.running();
-                if (s_wasRunning && !running) {
+                if (s_wasRunning && !running && analyzer.middleEnded()) {
+                    saveMiddlePath();
+                    GucciEngine::get()->unmuteAnalysisMusic();
+                } else if (s_wasRunning && !running) {
                     auto* gbe = GucciEngine::get();
                     // GucciBot (2026-10-23): a run that was canceled or failed
                     // no longer deletes or replaces the windows saved before it.
@@ -5737,6 +5784,12 @@ namespace gucci::ui {
                     // other user of this pair, is let go exactly as it was
                     // with the switch at its default (off).
                     gbe->unmuteAnalysisMusic();
+                    // The middle path was asked for, and the macro had to be
+                    // counted first (GucciEngine::findMiddlePath).
+                    // A macro that dies on the way has one up to there.
+                    if (std::exchange(gbe->middleNext, false) && !analyzer.lastRunStopped() &&
+                        !analyzer.results().empty())
+                        gbe->findMiddlePath(true);
                 }
                 s_wasRunning = running;
                 analyzer.tick(PlayLayer::get());

@@ -3,6 +3,7 @@
 #include "core/GucciBot.hpp"
 #include "visual/eyes.hpp"
 #include "visual/meter.hpp"
+#include "visual/overlay.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -114,6 +115,7 @@ namespace gucci::visual {
         m_open = false;
         forget();
         eyes::release();
+        Overlay::get().release();
     }
 
     void Counter::take() {

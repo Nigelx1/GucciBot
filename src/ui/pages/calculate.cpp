@@ -312,6 +312,22 @@ namespace gucci::ui::pages {
                                           .c_str());
                     }
                 }
+                // GucciBot (2026-12-27): the middle path, Juice's idea (FrameWindowAnalyzer::startMiddle).
+                if (canRun && !compact) {
+                    kit::Gap(0.25f);
+                    ImGui::BeginDisabled(legit::on());
+                    if (kit::Button("Middle path", Tone::Plain)) {
+                        // The copy is loaded afterwards, so nothing unsaved may be left behind.
+                        if (share::macroAsSaved())
+                            gb->findMiddlePath();
+                        else
+                            warnNotice("Save the macro first: the middle path is a copy beside it.", 6.f);
+                    }
+                    ImGui::EndDisabled();
+                    kit::Hint("Makes a copy of this macro with every click where it has the most room: the middle of "
+                              "its window, or a bit off it when that makes the next click easier. The copy is saved "
+                              "beside this macro and counted. This macro stays as it is.");
+                }
                 // Mods that step frames themselves throw the numbers off; this
                 // was only written to the log.
                 if (auto const& conflicts = gb->analyzerConflicts(); !conflicts.empty())

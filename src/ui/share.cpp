@@ -485,6 +485,14 @@ namespace gucci::ui::share {
 
     Status const& status() { return g_status; }
 
+    bool macroAsSaved() {
+        auto* gb = GucciEngine::get();
+        std::error_code ec;
+        fs::path const path = gb->replay.getCurrentPath();
+        return !gb->replayName.empty() && !path.empty() && fs::is_regular_file(path, ec) &&
+               !gb->replay.hasUnsavedInputs() && sameAsSaved(readFile(path), gb->replay.m_actionAtom.m_actions);
+    }
+
     std::string whyNot() {
         // The checks collect() starts with, without the copying.
         auto* gb = GucciEngine::get();

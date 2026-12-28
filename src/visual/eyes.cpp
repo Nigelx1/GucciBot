@@ -427,7 +427,9 @@ void main() {
             return p;
         }
 
-        GLuint makeTexture(int w, int h, GLint filter) {
+        // `screen`: for a copy of the screen. OpenGL ES refuses that when the
+        // picture has a channel the screen hasn't (alpha, on some phones).
+        GLuint makeTexture(int w, int h, GLint filter, [[maybe_unused]] bool screen = false) {
             GLuint tex = 0;
             glGenTextures(1, &tex);
             ccGLBindTexture2D(tex);
@@ -435,7 +437,12 @@ void main() {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            GLenum kind = GL_RGBA;
+#if defined(GEODE_IS_MOBILE)
+            if (screen)
+                kind = GL_RGB;
+#endif
+            glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(kind), w, h, 0, kind, GL_UNSIGNED_BYTE, nullptr);
             return tex;
         }
 
@@ -451,7 +458,7 @@ void main() {
             GLuint shapes = 0, shapesFbo = 0;  // the things in their colors, as big as the screen
             int shapesW = 0, shapesH = 0;
             int w = 0, h = 0;
-            bool failed = false;
+            bool failed = false, checked = false;  // checked: the screen can be copied
 
             void release() {
                 CC_SAFE_RELEASE_NULL(shrink);
@@ -487,7 +494,7 @@ void main() {
                 if (viewW != fullW || viewH != fullH) {
                     if (full)
                         ccGLDeleteTexture(full);
-                    full = makeTexture(viewW, viewH, GL_LINEAR);
+                    full = makeTexture(viewW, viewH, GL_LINEAR, true);
                     fullW = viewW;
                     fullH = viewH;
                 }
@@ -582,7 +589,20 @@ void main() {
         glGetFloatv(GL_COLOR_CLEAR_VALUE, clearWas);
 
         ccGLBindTexture2D(g.full);
+        // Whether it works is asked once a level: asking waits for the GPU.
+        if (!g.checked)
+            for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {
+            }
         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+        if (!g.checked) {
+            if (GLenum const error = glGetError(); error != GL_NO_ERROR) {
+                log::warn("[Visual] the screen can't be copied here (GL error {:#x}): no visual difficulty", error);
+                g.release();
+                g.failed = true;
+                return false;
+            }
+            g.checked = true;
+        }
 
         glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
         if (scissor)

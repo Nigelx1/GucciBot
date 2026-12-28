@@ -46,6 +46,7 @@
 #include "trainers/click_indicators.hpp"
 #include "ui/cursor.hpp"
 #include "ui/probe.hpp"
+#include "ui/share.hpp"
 #include "ui/ui.hpp"
 #include "hooks/gd_checkpoints.hpp"
 
@@ -1805,8 +1806,9 @@ namespace gucci::mcp {
             auto props = obj();
             auto action = obj();
             action["type"] = "string";
-            action["enum"] = std::vector<std::string>{"start", "cancel", "results", "progress"};
-            action["description"] = "start a run, cancel one, read the marks, or how a run is going";
+            action["enum"] = std::vector<std::string>{"start", "cancel", "results", "progress", "middle"};
+            action["description"] = "start a run, cancel one, read the marks, how a run is going, or the middle path "
+                                    "(a copy of the macro with every click in the middle of its window, then counted)";
             props["action"] = action;
             for (auto const* k : {"from", "to"}) {
                 auto p = obj();
@@ -1855,6 +1857,17 @@ namespace gucci::mcp {
                             out["from"] = from;
                             out["to"] = to;
                         }
+                        return out;
+                    }
+                    if (what == "middle") {
+                        requireFreeRun();
+                        requireLevel();
+                        auto* gb = GucciEngine::get();
+                        if (!ui::share::macroAsSaved())
+                            throw ToolError("save the macro first");
+                        gb->findMiddlePath();
+                        out["started"] = gb->fwAcOk;
+                        out["message"] = gb->fwAcReport;
                         return out;
                     }
                     if (what == "progress") {

@@ -26,6 +26,12 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
 
 build\run_macrocheck_tests.exe || exit /b 1
 
+REM The middle path's decisions (src/analysis/ac/middle_scan.hpp): which timings of an input work, and which place it gets.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_middle_tests.cpp /Fe:build\run_middle_tests.exe /Fo:build\ || exit /b 1
+
+build\run_middle_tests.exe || exit /b 1
+
 REM Macro Tools: trim, merge, diff and TPS changes (src/tools/macro_ops).
 cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_macroops_tests.cpp src\tools\macro_ops.cpp src\core\gbr6_format.cpp /Fe:build\run_macroops_tests.exe /Fo:build\ || exit /b 1

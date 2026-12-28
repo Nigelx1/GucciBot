@@ -780,6 +780,8 @@ namespace gucci::fwstore {
         // live settings.
         FW fw = SLSettings::get()->frameWindow;
         clampAll(fw);
+        if (g_held)
+            ownAgain(fw);  // not what the total's count has them at
         // Advanced's speed and debug settings (fwio::localOnly) stay on this
         // device: not written.
         auto s = matjson::Value::object();

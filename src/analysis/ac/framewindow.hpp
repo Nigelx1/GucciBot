@@ -11,9 +11,11 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "lstar.hpp"
+#include "middle_scan.hpp"
 #include "shim.hpp"
 #include "sound.hpp"
 #include "steer.hpp"
@@ -157,6 +159,17 @@ class FrameWindowAnalyzer {
     // A run over every input without a window, from that click on, that
     // keeps every window already there (typed ones too).
     Report startResume(PlayLayer* pl);
+    // GucciBot (2026-12-27): the middle path: every input moved to the middle
+    // of its window, front to back. It counts nothing and leaves the macro and
+    // its windows as they are; the moved inputs' frames are there to take
+    // once it's over (takeMiddle; empty when it didn't work out).
+    Report startMiddle(PlayLayer* pl);
+    bool middleRunning() const { return m_running && m_mid.on; }
+    bool middleEnded() const { return m_midEnded; }
+    std::vector<uint32_t> takeMiddle() {
+        m_midEnded = false;
+        return std::exchange(m_midLine, {});
+    }
     // The last run's results hold every window from before it that it didn't
     // count again: a range or a Continue that finished or was stopped, or any
     // run stopped short (Cancel, leaving the level, the time cap, a replay
@@ -454,6 +467,14 @@ class FrameWindowAnalyzer {
     // GucciBot: whether the last run finished cleanly, for the page to show
     // its result as a note or a warning after the run.
     bool lastRunOk() const { return m_lastOk; }
+    // Whether Cancel, or leaving the level, ended it.
+    bool lastRunStopped() const { return m_stoppedByPlayer; }
+    // The game is closing: what the middle path kept of it goes now, while
+    // there is one.
+    void letGo() {
+        m_mid.spots.clear();
+        m_mid.trial = {};
+    }
     std::string const& stage() const { return m_stage; }
 
     void clearDisplay() { this->resetDisplay(); }
@@ -746,6 +767,7 @@ class FrameWindowAnalyzer {
         Rewind,
         Dependent,
         Suggest,
+        Middle,
         Finish,
     };
 
@@ -1436,6 +1458,83 @@ class FrameWindowAnalyzer {
     void launchSuggestLeg();
     void recordSuggestLeg(bool survived);
     void finishSuggestClick();
+
+    // ---- GucciBot (2026-12-27): the middle path (framewindow.cpp, before
+    // startMiddle; what it decides without the game is in middle_scan.hpp).
+    struct MiddleSpot;  // the game just before an input (framewindow.cpp)
+    // The path as far as it's found. All per sample but the last two.
+    struct MiddleWay {
+        std::vector<int64_t> place;               // how far it's moved
+        std::vector<char> held;                   // stays at its own timing
+        std::vector<std::vector<int64_t>> tries;  // its timings that work, best first
+        std::vector<size_t> tryAt;
+        std::vector<std::pair<int64_t, int64_t>> run;  // its window from there
+        std::vector<double> chance;                    // how often it's hit where it is
+        std::vector<std::shared_ptr<MiddleSpot>> spots;  // before the last few inputs
+        gucci::middle::Scan own;  // the timings of the one being placed
+    };
+    struct Middle : MiddleWay {
+        enum class Step {
+            Go,     // to a tick before the earliest the input can go
+            Own,    // which of its timings work
+            Next,   // whether the input after it still works from there
+            Check,  // the whole macro once more, from the start
+        };
+        bool on = false;
+        std::vector<uint32_t> original;  // the macro's own frames
+        std::vector<char> counted;       // per action: an input measured on its own
+        // Per sample, from the macro's own count (-1: not known): how often it's
+        // hit aimed at its window's middle, and where the macro has it.
+        std::vector<double> ownBest, ownAt;
+        std::vector<FrameWindowMark> marks;
+        size_t at = 0;       // the one being placed
+        size_t end = 0;      // the ones from here on stay (the macro itself dies there)
+        size_t stuck = 0;    // the furthest one that had no way on
+        size_t back = 0;     // how many before it went back to their own timing
+        int steps = 0;       // how many other timings were tried to get past it
+        int checks = 0;
+        Step step = Step::Go;
+        bool going = false;
+        bool again = false;  // Go goes back to an input for its next timing
+        bool leg = false;    // a test is running
+        bool alone = false;  // it moves this input only, not the ones after it
+        int64_t shift = 0;   // what it tests
+        uint32_t target = 0;
+        gucci::middle::Scan after;
+        gucci::middle::Choice pick;  // which of its timings that work it gets
+        int64_t from = 0;            // the one the next input is looked at from
+        double spread = 2.4;         // how far off clicks are, in ticks
+        gucci::middle::Scan known;   // what's known about the next input from there
+        size_t knownFor = static_cast<size_t>(-1);
+        // The macro's own clicks over a stretch, where the path is worse
+        // (middleOwn).
+        struct Trial {
+            bool on = false, good = false;
+            size_t at = 0, back = 0;
+            double worth = 0.0;
+            MiddleWay first, best;
+        } trial;
+        size_t tried = static_cast<size_t>(-1);  // the input it was last looked at for
+    };
+    Middle m_mid;
+    std::vector<uint32_t> m_midLine;  // the finished one's frames, for takeMiddle
+    bool m_midEnded = false;
+
+    void beginMiddle();
+    bool stepMiddle(PlayLayer* pl);
+    size_t middleRelease(size_t sample) const;
+    void placeMiddle(size_t sample, int64_t shift);
+    bool middleApart(size_t j, size_t k) const;
+    bool middleAlone();
+    void middleBounds(size_t sample, int64_t& from, int64_t& to) const;
+    void middleLine();
+    void middleLeg();
+    void middleAfter(int64_t place);
+    void middleStay(int64_t shift);
+    void middleBack(bool otherTimings = true);
+    void middleRewind(size_t to);
+    bool middleOwn(bool found);
+    void finishMiddle(bool plays);
 
     static constexpr int TRIP_BUDGET_MS = 100;
     static constexpr uint32_t TRIP_STALL_STEPS = 2000;
