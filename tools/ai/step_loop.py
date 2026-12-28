@@ -15,8 +15,8 @@ episodes over through AI_ROOT\\<name>\\queue. The learner takes them once there
 are --batch decisions, makes one PPO update (steps.Learner), and puts the new
 pilot in AI_ROOT\\<name>\\play. A level where it lives longer gets more playing
 time: there's more to learn than where every try ends within half a second.
-Every --exam-minutes the first game plays a COLD EXAM instead: the best guess,
-one attempt from the start, on the easiest exam levels.
+Every --exam-minutes the first game plays a COLD EXAM instead: how far it gets
+from the start in 30 attempts, no practice, on the easiest exam levels.
 
 AI_ROOT\\<name>\\: levels.json (the pool and how long it lives on each),
 curve.csv (one row an update), exams.csv, and a file named STOP stops all of
@@ -40,6 +40,11 @@ import rl_ppo
 import steps
 
 EXAM_TIERS = (4, 5)
+EXAM_ATTEMPTS = 30  # the best guess, then 29 sampled ones
+# Where an episode starts: the level's start, a point of the human run, or a little before the furthest point
+# reached in this visit.
+START_HUMAN = {"start": 0.25, "human": 0.55, "frontier": 0.2}
+START_ALONE = {"start": 0.4, "human": 0.0, "frontier": 0.6}
 
 
 class Folder:
@@ -74,12 +79,14 @@ class Folder:
         """The training levels with a human run, and extra_levels.json; the exam levels never."""
         have, show = self.levels(), gbai.Showcase()
         pool = dict(rl_ppo.training_levels(self.root))
+        human = set(pool)  # their human runs give starting points all over the level
         extra = os.path.join(self.dir, "extra_levels.json")
         if os.path.exists(extra):
             for lid, name in gbai.read_json(extra):
                 pool.setdefault(int(lid), name)
         pool = {k: v for k, v in pool.items() if not show.reason(k, v)}
-        out = {k: have.get(k) or {"name": v, "alive": 1.0, "episodes": 0} for k, v in pool.items()}
+        out = {k: dict(have.get(k) or {"name": v, "alive": 1.0, "episodes": 0}, human=k in human)
+               for k, v in pool.items()}
         gbai.write_json_atomic(self.levels_file, {str(k): v for k, v in sorted(out.items())})
         self.log(f"{len(out)} training levels")
         return out
@@ -155,7 +162,7 @@ class Player:
         tag = f"{rl_name(a.name)}_g{a.game}_{self.seed}_"
         job = g.call("gucci_ai_rollout", level_id=lid, seconds=a.seconds, max_ticks=a.max_ticks,
                      temperature=1.0, seed=self.seed, max_episode_seconds=a.max_episode_seconds,
-                     start_mix={"start": 0.3, "human": 0.5, "frontier": 0.2}, tag=tag, slice_ms=a.slice_ms)["job"]
+                     start_mix=START_HUMAN if info.get("human") else START_ALONE, tag=tag, slice_ms=a.slice_ms)["job"]
         st = orchestrate.wait_job(g, job, a.seconds + 300, f"level {lid}", lambda *_: None, poll=0.5)
         if st.get("state") != "done":
             raise RuntimeError(f"the rollout on {lid} {st.get('state')}: {st.get('error')}")
@@ -171,7 +178,8 @@ class Player:
                  f"{r['completions']} finished, from the start up to {r['best_percent_from_start']:.1f}%")
 
     def exam(self):
-        """The best guess, one attempt from the start, on the easiest exam levels and the main levels it trains on."""
+        """How far it gets from the start, best of EXAM_ATTEMPTS, on the easiest exam levels (never trained on) and on
+        the main levels it trains on."""
         done = gbai.read_json(self.exam_file()) if os.path.exists(self.exam_file()) else {}
         if time.time() - float(done.get("at") or 0) < self.args.exam_minutes * 60:
             return
@@ -179,7 +187,8 @@ class Player:
         for x in exam_levels(self.f):
             try:
                 orchestrate.open_level(self.game, x[0], settle=0.5)
-                job = self.game.call("gucci_ai_play", max_attempts=1, max_seconds=240, practice=False, judge=False)["job"]
+                job = self.game.call("gucci_ai_play", max_attempts=EXAM_ATTEMPTS, max_seconds=60, practice=False,
+                                     judge=False)["job"]
                 st = orchestrate.wait_job(self.game, job, 400, f"exam {x[1]}", lambda *_: None, poll=0.5)
                 pct = (st.get("result") or {}).get("best_percent")
                 row[x[1]] = None if pct is None else round(float(pct), 1)
@@ -301,16 +310,16 @@ def main(argv=None):
     ap.add_argument("--name", default="steps", help="the run's folder under AI_ROOT")
     ap.add_argument("--end", default="", help='stop at this local time, "2026-12-31 05:00"')
     ap.add_argument("--min-free-gb", type=float, default=8, help="stop when the drive has less room than this")
-    ap.add_argument("--batch", type=int, default=300000, help="decisions an update")
+    ap.add_argument("--batch", type=int, default=750000, help="decisions an update")
     ap.add_argument("--settings", default="", help='learner settings as JSON, e.g. {"lr_actor": 1e-4}')
     ap.add_argument("--game", type=int, default=0, help="play: which game this is (0 also takes the exams)")
     ap.add_argument("--port", type=int, default=8790, help="play: its Assistant Access port")
     ap.add_argument("--seconds", type=float, default=60, help="play: time on a level")
-    ap.add_argument("--max-ticks", type=int, default=4000000)
+    ap.add_argument("--max-ticks", type=int, default=500000, help="play: ticks on a level, then the next one")
     ap.add_argument("--max-episode-seconds", type=float, default=20)
     ap.add_argument("--slice-ms", type=float, default=30, help="play: AI work per game frame")
     ap.add_argument("--max-game-mb", type=float, default=3000)
-    ap.add_argument("--exam-minutes", type=float, default=45)
+    ap.add_argument("--exam-minutes", type=float, default=90)
     background.add_args(ap)
     args = ap.parse_args(argv)
 

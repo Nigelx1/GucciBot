@@ -40,7 +40,7 @@ TICKS = 4
 
 
 def defaults():
-    return dict(gamma=0.997, lam=0.97, clip=0.2, epochs=3, minibatch=4096, lr_actor=1e-4, lr_critic=5e-4,
+    return dict(gamma=0.997, lam=0.97, clip=0.2, epochs=3, minibatch=8192, lr_actor=1e-4, lr_critic=5e-4,
                 lr_min=1e-5, lr_max=4e-4, target_kl=0.01, entropy=0.002, entropy_floor=0.08, imitation=0.1,
                 imitation_decay=0.99, imitation_off=0.004, finish=1.0, grad_clip=0.5, warmup_epochs=4,
                 human_ticks=300000, seed=0)
