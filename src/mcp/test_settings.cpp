@@ -380,6 +380,16 @@ namespace gucci::testset {
                              [](matjson::Value const& val, bool) {
                                  legacy::setOn(wantBool("legacy_on", val));
                              }});
+                v.push_back({"legacy_clock", "number", Store::Memory,
+                             [] { return matjson::Value(0.0); },
+                             [](matjson::Value const& val, bool) {
+                                 legacy::setFirstClock(static_cast<float>(wantNumber("legacy_clock", val, 0.0, 1e6)));
+                             }});
+                v.push_back({"legacy_screen", "number", Store::Memory,
+                             [] { return matjson::Value(0.0); },
+                             [](matjson::Value const& val, bool) {
+                                 legacy::setScreen(static_cast<float>(wantNumber("legacy_screen", val, 0.0, 1000.0)));
+                             }});
                 v.push_back({"legacy_list", "bool", Store::Memory,
                              [] { return matjson::Value(false); },
                              [](matjson::Value const& val, bool) {

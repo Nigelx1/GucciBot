@@ -15,14 +15,24 @@ class PlayLayer;
 
 namespace gucci::legacy {
 
+    // What a macro made with these rules says (GBR6Header::physics).
+    constexpr unsigned char kPhysics = 21;
+    // Whether this game has them at all.
+    bool possible();
+
     bool on();
     void setOn(bool on);
+    // The macro that plays was made with them: on until it's over, unless the
+    // switch is on anyway.
+    void forMacro(bool needed);
 
     // It's on, and `player` is one of the open level's two.
     bool moves(PlayerObject* player);
 
     // What the rules see of the open level, for tests.
     std::string list();
+    void setFirstClock(float clock);
+    void setScreen(float height);
 
     // --- The engine ---
 

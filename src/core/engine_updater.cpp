@@ -28,6 +28,7 @@
 #include "absense/glue.hpp"
 #include "absense/judge.hpp"
 #include "ai/job.hpp"
+#include "legacy/game.hpp"
 #include "tools/queue.hpp"
 
 #include <Geode/Geode.hpp>
@@ -1882,6 +1883,7 @@ class $modify(GBPortableTick, GJBaseGameLayer) {
 // counter already moved in this step, so it reads the same as it does there.
 class $modify(GBTickEnd2091, PlayLayer) {
     void processCheckpoints() {
+        gucci::legacy::show(m_player1); // GD's own rule for two balls comes after the players; the older rules have the last word
         PlayLayer::processCheckpoints();
         if (!GucciEngine::get()->enabled || m_resumeTimer > 0 || m_playerDied || PlayLayer::get() != this)
             return;

@@ -46,16 +46,16 @@ bool Turned::past(Turned const& o) const {
 
 void flipGravity(Body& b, bool down) {
     if (b.down == down) return;
-    b.down = down; b.ground = false; b.flipTime = b.time; b.floorY = b.ceilY = 0;
+    b.down = down; b.ground = false; b.stoodY = b.portalY; b.flipTime = b.time; b.floorY = b.ceilY = 0;
     if (b.wasOnSlope || b.onSlope) b.slopeDown = !b.slopeDown;
     b.floors.clear(); b.ceils.clear(); b.floorId = b.ceilId = 0;
     b.ySpeed *= 0.5;
 }
 
-void hitGround(Body& b, bool) { b.ySpeed = 0; b.sliding = b.ground = true; b.c9c8 = 2; }
+void hitGround(Body& b, bool) { b.ySpeed = 0; b.sliding = b.ground = true; b.c9c8 = 2; b.stoodY = b.at.y; }
 
 void launch(Body& b, float force) {
-    b.sliding = b.ground = false; b.rising = true;
+    b.sliding = b.ground = false; b.rising = true; b.stoodY = b.at.y;
     b.ySpeed = static_cast<double>(force * 16.f * b.sign() * (b.size == 1 ? 1.f : 0.800000012f));
     if (b.ball || b.spider) b.ySpeed *= 0.6000000238418579;
 }
@@ -443,9 +443,54 @@ int typeOf(Mode m) { switch (m) { case Mode::Ship: return 5; case Mode::Bird: re
 void Lines::set(int type, Body const* other) {
     float height = type == 5 || type == 19 || type == 26 ? 320.f : type == 16 ? 260.f : 290.f;
     if (other) { if (height == 260) height = 290; height = std::max(height, other->flying() ? 320.f : other->ball ? 290.f : 260.f); }
-    else if (height == 290 && type != 33) { low = 90; return; }          // back to the plain ground
+    else if (height == 290 && type != 33) {                               // back to the plain ground
+        low = 90; in = held = false; look.on = false; floorSlides = floor != -kGround - 1.f;
+        floorSlide.on = false; if (floorSlides) floorSlide.begin(floor, -kGround - 1.f, 0.400000006f, 1.5f);
+        ceilingSlide.begin(ceiling, kGround + 1.f, 0.400000006f, 1.5f); return;
+    }
     Thing const* t = other && pair ? pair : last; float const y = t ? t->real.y : 0;
     low = std::max(static_cast<float>(std::floor((y - height * 0.5f + 10.f) / 30.f)) * 30.f, 90.f); high = low + height - 20.f;
+    float const half = height * 0.5f, middle = screen * 0.5f, floorAt = middle - half + 10.f - kGround + 1.f, ceilingAt = half + middle - 10.f - (screen - kGround) - 1.f, seconds = other || in ? 0.400000006f : 0.5f;
+    center = half + low - 10.f;
+    if (!in || !floorSlides || floorTo != floorAt) {
+        floorTo = floorAt; if (-kGround - 1.f > floor) floor = -kGround - 1.f;
+        floorSlides = low > 90 || in; floorSlide.on = false; if (floorSlides) floorSlide.begin(floor, floorAt, seconds, 2.f);
+        ceilingSlide.begin(ceiling, ceilingAt, seconds, 2.f); in = true;
+    }
+    if (float const to = center - middle; !held || heldAt != to) { heldAt = to; held = true; look.begin(camera, to, seconds, 1.39999998f); }
+}
+void Slide::step(float& value, float seconds, bool tween) {
+    if (!on) return;
+    if (first) { first = false; elapsed = 0; } else elapsed += seconds;
+    float t = std::max(0.f, std::min(1.f, elapsed / time)) * 2.f; t = t < 1.f ? 0.5f * std::pow(t, rate) : 1.f - 0.5f * std::pow(2.f - t, rate);
+    if (tween) value = to - delta * (1.f - t); else { from = from + (value - last); value = from + delta * t; last = value; }
+    if (elapsed >= time) on = false;
+}
+void Lines::teleported(Body const& b, bool eases) {
+    if (eases) slow = 0.5f;
+    float const away = eases ? 180.f : 60.f; if (b.at.y > screen + camera + away || camera - away > b.at.y) jumps = true;
+}
+void Lines::settle(Body const& b, bool two) {
+    if (held) camera = heldAt;
+    if (in) { if (floorSlides) floor = floorTo; ceiling = ceilingSlide.to; } else ceiling = kGround + 1.f;
+    look.on = floorSlide.on = ceilingSlide.on = false; jumps = !held; end(b, two, 0);
+}
+void Lines::begin(float seconds) {
+    bool const out = ceilingSlide.on && !in;
+    floorSlide.step(floor, seconds, false); ceilingSlide.step(ceiling, seconds, false); look.step(camera, seconds, true);
+    if (out && !ceilingSlide.on) floorSlides = floorSlide.on = false;     // it's out: the ground is the level's again
+}
+void Lines::end(Body const& b, bool two, float seconds) {
+    float target = camera; float const y = b.at.y, middle = screen * 0.5f, dt = seconds * 60.f;
+    if (b.flying() || b.ball || b.spider || two) target = 0 <= center - middle ? center - middle : 0;
+    else { float const over = b.down ? 120.f : 90.f, under = b.down ? 90.f : 120.f; if (y > screen + camera - over) target = y - screen + over; else if (under + camera > y) target = y - under;
+        if (!b.down && b.stoodY == 105 && screen + camera - over >= y) target = 0; }          // it stood on the plain ground: back down
+    float rate = 10; if (slow > 0) { slow -= seconds; rate = 30; }
+    if (!held) camera = std::min(std::max(jumps ? target : (target - camera) / (rate / dt) + camera, 0.f), 2640.f - screen);
+    jumps = false;
+    float const at = 1.f - camera;                                        // the plain ground stays where it is in the level
+    if ((in || floorSlides) && ((at <= floor && floorSlides) || low > 90)) return;
+    floorSlides = floorSlide.on = false; floor = at;
 }
 
 void copy(Body& b, Body const& a) {
@@ -459,7 +504,7 @@ void second(Body& b, Body const& a) {
     // it starts afresh, but for a few things nobody clears
     Body const old = b; b = Body{}; b.second = b.paired = true; b.slopeId = -1; b.last = a.last;
     b.dy = old.dy; b.holding2 = old.holding2; b.justHeld2 = old.justHeld2; b.robotTimer = old.robotTimer; b.ringSince = old.ringSince; b.slopeDrop = old.slopeDrop; b.dashSlope = old.dashSlope; b.snapGap = old.snapGap;
-    copy(b, a); flipGravity(b, !a.down); b.ySpeed = -a.ySpeed; b.ground = b.sliding = false;
+    copy(b, a); flipGravity(b, !a.down); b.ySpeed = -a.ySpeed; b.ground = b.sliding = false; b.stoodY = b.portalY = 0;
 }
 void bounce(Body& a, Body& b) {
     if (!a.ball || !b.ball || a.down != b.down) return;
@@ -470,6 +515,7 @@ void bounce(Body& a, Body& b) {
 
 // --- orbs and pads ---
 void dash(Body& b, Thing const& t) {
+    b.stoodY = 0;
     if (b.dashing) return;
     b.dashing = true; float a = -t.rot; constexpr float kRad = 0.0174532924f; auto const tan_ = [](float v) { return static_cast<float>(std::tan(static_cast<double>(v))); };
     if (t.rot == 0) { b.dashSlope = 0; return; }
@@ -500,8 +546,8 @@ void orb(Body& b, Thing const& t, World& w) {
         if (t.type == 29) w.flip(b, !b.down);
         b.ySpeed = static_cast<double>(b.sign() * v * (full ? 1.f : 0.800000012f));
         if (b.ball || b.spider) { b.holding = false; b.ySpeed *= 0.699999988079071; }
-        if (t.type == 13) w.flip(b, !b.down);
-        if (t.type == 35) b.accelerating = true;
+        b.stoodY = b.at.y; if (t.type == 13) w.flip(b, !b.down);
+        if (t.type == 35) { b.accelerating = true; b.stoodY = 0; }
     }
     w.use(b, t);
 }
@@ -511,39 +557,40 @@ void pad(Body& b, Thing const& t, World& w) {
     bool const full = b.size >= 1; float f = 1;
     if (t.type == 9) f = b.ship ? 0.349999994f : b.bird ? 0.400000006f : b.ball || b.spider ? 0.699999988f : 0.649999976f;
     else if (t.type == 34) f = b.ship ? (full ? 0.629999995f : 0.949999988f) : b.bird ? (full ? 0.600000024f : 0.980000019f) : 1.25f;
-    launch(b, f); b.accelerating = t.type == 34;
+    launch(b, f); b.accelerating = t.type == 34; if (b.accelerating) b.stoodY = 0;
 }
 
 // --- everything else the player can touch ---
 void touch(Body& b, Thing const& t, float dt, World& w) {
     auto const portal = [&](Mode m) {
-        w.lines(b, t);
+        w.lines(b, t); if (m != Mode::Cube) b.portalY = t.at.y;
         // two icons in one mode fall in opposite directions (in a level for two players even one that isn't there counts)
         if (Body* o = w.partner(b); o && m != Mode::Dart && (m == Mode::Cube ? o->cubeLike() : o->mode() == m)) flipGravity(b, !o->down);
         setMode(b, m); w.use(b, t);
     };
     switch (t.type) {
-        case 3: w.flip(b, true); w.use(b, t); break;
-        case 4: w.flip(b, false); w.use(b, t); break;
+        case 3: b.portalY = t.at.y; w.flip(b, true); w.use(b, t); break;
+        case 4: b.portalY = t.at.y; w.flip(b, false); w.use(b, t); break;
         case 5: portal(Mode::Ship); break;
-        case 6: portal(Mode::Cube); break;
+        case 6: portal(Mode::Cube); b.portalY = t.at.y; break;
         case 16: portal(Mode::Ball); break;
         case 19: portal(Mode::Bird); break;
         case 26: portal(Mode::Dart); break;
         case 27: portal(Mode::Robot); break;
         case 33: portal(Mode::Spider); break;
         case 8: case 9: case 34: pad(b, t, w); break;
-        case 10: if (bool const down = !t.facesDown; b.down != down) { w.use(b, t); launch(b, 0.800000012f); w.flip(b, down); b.ringSince = true; } break;
+        case 10: if (bool const down = !t.facesDown; b.down != down) { w.use(b, t); b.portalY = t.at.y; launch(b, 0.800000012f); w.flip(b, down); b.ringSince = true; } break;
         case 11: case 12: case 13: case 29: case 32: case 35: case 36: case 37: case 38:
             if (std::find(b.rings.begin(), b.rings.end(), &t) == b.rings.end()) b.rings.push_back(&t);
             if (!b.flying()) orb(b, t, w);
             break;
-        case 17: case 18: setSize(b, t.type == 18); w.use(b, t); break;
+        case 14: case 15: b.portalY = t.at.y; break;
+        case 17: case 18: b.portalY = t.at.y; setSize(b, t.type == 18); w.use(b, t); break;
         case 20: if (t.touch) w.trigger(b, t); break;
         case 22: case 30: case 31: w.trigger(b, t); break;
-        case 23: case 24: w.dual(b, t, t.type == 23); break;
+        case 23: case 24: if ((t.type == 23) != (w.other(b) != nullptr)) b.portalY = t.at.y; w.dual(b, t, t.type == 23); break;
         case 25: hitSlope(b, t, dt, false, w); break;
-        case 28: b.move(b.at.x, t.real.y + t.lift); b.sliding = false; w.use(b, t); break;
+        case 28: b.stoodY = 0; b.portalY = t.real.y + t.lift; b.move(b.at.x, t.real.y + t.lift); b.sliding = false; w.use(b, t); break;
         case 40: if (t.id == 1755) b.waveSlides = 2; else if (t.id == 1813) b.c9d0 = 2; else if (t.id == 1859) b.headHits = 2; else if (t.id == 1829 && b.dashing) b.dashing = b.holding = false; break;
         default: break;
     }

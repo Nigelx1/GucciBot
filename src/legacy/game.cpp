@@ -24,12 +24,7 @@ namespace gucci::legacy {
 
 namespace {
 
-    // A speed portal works as player 1 passes it, wherever that is.
-    struct Gate {
-        float x = 0, speed = 0;
-        Thing* thing = nullptr;
-    };
-
+    // What a speed portal sets; 0 for anything else.
     float speedOf(int id) {
         switch (id) {
             case 200: return 0.7f;
@@ -38,6 +33,21 @@ namespace {
             case 203: return 1.3f;
             case 1334: return 1.6f;
             default: return 0;
+        }
+    }
+
+    // The round saws GD has made a little smaller since. Everything else has the
+    // box it had.
+    float radiusOf(int id, float now) {
+        switch (id) {
+            case 98: case 1707: return 12.f;
+            case 183: return 15.4800005f;
+            case 185: return 3.f;
+            case 187: case 741: return 21.960001f;
+            case 398: case 1709: return 17.6000004f;
+            case 676: case 1735: return 17.6800003f;
+            case 679: return 18.7200012f;
+            default: return now;
         }
     }
 
@@ -68,7 +78,6 @@ struct State {
     Lines lines;
     float clock = 0, pending = 0;
     uint64_t steps = 0;
-    size_t gate = 0;
     bool both = false, begun = false;
 };
 
@@ -78,17 +87,21 @@ class Game final : public World {
 public:
     PlayLayer* layer = nullptr;
     State now;
+    float firstClock = 0, screenHeight = 0; // for tests: what the clock says after the first frame, and another screen
 
     // --- The level ---
 
     void open(PlayLayer* pl) {
         layer = pl;
-        things.clear(); objects.clear(); gates.clear(); byId.clear(); rows.clear(); rowsNow.clear();
+        things.clear(); objects.clear(); byId.clear(); rows.clear(); rowsNow.clear();
         std::vector<GameObject*> all;
         int most = 0;
         for (auto* o : CCArrayExt<GameObject*>(pl->m_objects)) {
             int const type = static_cast<int>(o->m_objectType);
-            if (type == 7 || (type > 40 && type != 47))          // decoration, and what came later
+            // Decoration, what came later, a teleport's exit, and the spike GD
+            // puts on the start (only its own destroyPlayer knows that one
+            // doesn't kill).
+            if (type == 7 || (type > 40 && type != 47) || o->m_objectID == 749 || o == pl->m_anticheatSpike)
                 continue;
             all.push_back(o);
             most = std::max(most, o->m_uniqueID);
@@ -104,9 +117,8 @@ public:
             if (auto* e = typeinfo_cast<EnhancedGameObject*>(o)) t.many = e->m_isMultiActivate;
             if (auto* e = typeinfo_cast<EffectGameObject*>(o)) t.touch = e->m_isTouchTriggered;
             if (auto* e = typeinfo_cast<TeleportPortalObject*>(o)) t.lift = e->m_teleportYOffset;
-            if (float const speed = speedOf(t.id); speed > 0 && !t.touch) gates.push_back({o->m_startPosition.x, speed, &t});
+            if (speedOf(t.id) > 0) t.touch = true;
         }
-        std::stable_sort(gates.begin(), gates.end(), [](Gate const& a, Gate const& b) { return a.x < b.x; });
     }
 
     // Where an object is now, and whether it's there.
@@ -122,7 +134,19 @@ public:
         }
         auto const& r = o->getObjectRect();
         t.box = {r.origin.x, r.origin.y, r.size.width, r.size.height};
-        t.rot = o->getRotation(); t.radius = o->m_objectRadius; t.scale = o->m_scaleX;
+        if (t.type == 37 || t.type == 38) {
+            // A dash orb's box never turned further than it can send you.
+            float const turn = std::clamp(o->getRotation(), -70.f, 70.f);
+            t.turned = turn != 0;
+            if (t.turned) {
+                float const side = 36.f * o->m_scaleX;
+                t.shape = Turned::of(t.real, side, side, -turn * 0.0174532924f);
+                auto const [x0, x1] = std::minmax({t.shape.corner[0].x, t.shape.corner[1].x, t.shape.corner[2].x, t.shape.corner[3].x});
+                auto const [y0, y1] = std::minmax({t.shape.corner[0].y, t.shape.corner[1].y, t.shape.corner[2].y, t.shape.corner[3].y});
+                t.box = {x0, y0, x1 - x0, y1 - y0};
+            }
+        }
+        t.rot = o->getRotation(); t.radius = radiusOf(t.id, o->m_objectRadius); t.scale = o->m_scaleX;
         t.side = o->m_isRotationAligned;
         t.facesDown = t.type == 10 && o->isFacingDown();
         if (t.type == 25) {
@@ -157,6 +181,9 @@ public:
         }
         return row.things;
     }
+    // From here on the level is read again: things have moved, or been switched
+    // on or off.
+    void look() { stamp++; rowsNow.clear(); }
     // Something was switched on or off in the middle of a tick.
     void readAgain() {
         for (int i : rowsNow) for (Thing const* t : rows[i].things) const_cast<Thing*>(t)->off = gone(static_cast<GameObject*>(t->object));
@@ -218,6 +245,19 @@ public:
                                    t->radius, t->rot, t->scale, int(t->turned), int(t->off), int(t->many), int(t->touch), int(t->facesDown), t->lift);
         return out;
     }
+    // What anything but these rules did to the player since they wrote it:
+    // buttons let go of at a restart, a mod that moves it, a step back.
+    void heed(Body& b) {
+        auto* p = player(b);
+        if (p->m_jumpBuffered != b.holding) { b.holding = p->m_jumpBuffered; if (!b.holding) b.justHeld = false; }
+        if (auto const at = p->getPosition(); at.x != b.at.x || at.y != b.at.y) { note("moved", b); b.move(at.x, at.y); }
+        if (p->m_yVelocity != b.ySpeed) { note("speed", b); b.ySpeed = p->m_yVelocity; }
+        if (p->m_isUpsideDown != b.down) { note("gravity", b); legacy::flipGravity(b, p->m_isUpsideDown); }
+    }
+    void note(char const* what, Body const& b) {
+        if (notes++ < 8) log::info("[GucciBot] 2.1 physics: {} changed from outside at step {} (player {}: y {} speed {} -> y {} speed {})", what, now.steps, b.second ? 2 : 1, b.at.y, b.ySpeed, player(b)->getPosition().y, player(b)->m_yVelocity);
+    }
+    int notes = 0;
     void place(Body const& b) {
         auto* p = player(b);
         if (auto const at = p->getPosition(); at.x != b.at.x || at.y != b.at.y) p->setPosition({b.at.x, b.at.y});
@@ -227,6 +267,8 @@ public:
 
     float lowLine() override { return now.lines.low; }
     float highLine() override { return now.lines.high; }
+    float lowEdge() override { return now.lines.lowEdge(); }
+    float highEdge() override { return now.lines.highEdge(); }
 
     static bool once(Thing const& t) { return !t.many; }
     bool used(Body const& b, Thing const& t) override {
@@ -259,6 +301,7 @@ public:
                 break;
             case 28:
                 layer->teleportPlayer(static_cast<TeleportPortalObject*>(o), p);
+                now.lines.teleported(b, static_cast<TeleportPortalObject*>(o)->m_teleportEase);
                 break;
             default: o->playShineEffect();
         }
@@ -268,6 +311,12 @@ public:
         if (once(t) && used(b, t)) return;
         auto* o = static_cast<GameObject*>(t.object); auto* p = player(b);
         place(b);
+        if (float const speed = speedOf(t.id); speed > 0) {
+            now.pending = speed; // from the next step on
+            o->playShineEffect();
+            mark(b, t);
+            return;
+        }
         switch (t.type) {
             case 36: ring(p, o); break;
             case 20: layer->playerTouchedTrigger(p, static_cast<EffectGameObject*>(o)); break;
@@ -285,6 +334,8 @@ public:
         b.why = why; place(b);
         layer->destroyPlayer(p, nullptr);
         b.dead = p->m_isDead;
+        if (b.dead)
+            log::info("[GucciBot] 2.1 physics: player {} died at step {}, x {:.3f} y {:.3f} (reason {})", b.second ? 2 : 1, now.steps, b.at.x, b.at.y, why);
     }
     void lines(Body& b, Thing const& t) override {
         now.lines.last = &t; now.lines.set(t.type, other(b));
@@ -320,7 +371,11 @@ public:
         if (now.steps % 4) { speedUp(); return; }
         if (now.steps == 0) return;
         if (now.both && !twoPlayers()) bounce(now.body[0], now.body[1]);
-        now.clock += frame();
+        now.lines.end(now.body[0], now.both, frame());
+        // The old game's clock ran on from one attempt to the next, so how long
+        // a level had been open changed the last digits of a slope's launch.
+        // Here every attempt starts at 0 and comes out the same.
+        now.clock = now.steps == 4 && firstClock > 0 ? firstClock : now.clock + frame();
         now.body[0].time = now.body[1].time = now.clock;
     }
     void speedUp() {
@@ -339,18 +394,12 @@ public:
             begin();
             Body &one = now.body[0], &two = now.body[1];
             if (one.dead || (now.both && two.dead)) return;
-            if (now.steps % 4 == 0) { legacy::frame(one); legacy::frame(two); speedUp(); }
-            stamp++; rowsNow.clear();
+            if (now.steps % 4 == 0) { legacy::frame(one); legacy::frame(two); speedUp(); now.lines.begin(frame()); }
+            look();
             bool const pair = now.both;
             one.turn(layer->m_player1->getRotation()); two.turn(layer->m_player2->getRotation());
             if (!one.dead) { step(one, dt, *this); if (!one.dead) collide(one, dt, *this); }
             if (pair && now.both && !one.dead) { step(two, dt, *this); if (!two.dead) collide(two, dt, *this); }
-            while (now.gate < gates.size() && gates[now.gate].x <= one.at.x) {
-                auto const& g = gates[now.gate++];
-                if (gone(static_cast<GameObject*>(g.thing->object))) continue;
-                now.pending = g.speed;
-                static_cast<GameObject*>(g.thing->object)->playShineEffect();
-            }
             now.steps++; now.begun = false;
         }
         show(now.body[0]);
@@ -360,21 +409,30 @@ public:
     void start(PlayLayer* pl) {
         if (pl != layer) open(pl);
         now = State{};
-        stamp++; rowsNow.clear();
+        look();
         take(now.body[0], pl->m_player1, false); take(now.body[1], pl->m_player2, true);
         now.both = pl->m_gameState.m_isDualMode;
         now.body[0].paired = now.body[1].paired = now.both;
-        now.lines.low = pl->getMinPortalY(); now.lines.high = pl->getMaxPortalY();
-        while (now.gate < gates.size() && gates[now.gate].x <= now.body[0].at.x) now.gate++;
+        // The floor and the ceiling of the mode it starts in, already in their place.
+        now.lines.screen = screenHeight > 0 ? screenHeight : CCDirector::get()->getWinSize().height;
+        if (auto* from = pl->m_startPosObject) {
+            startAt.real = startAt.at = {from->getPositionX(), from->getPositionY()};
+            now.lines.last = &startAt;
+        }
+        Body& one = now.body[0];
+        if (now.both || one.flying() || one.ball || one.spider)
+            now.lines.set(typeOf(one.mode()), now.both ? &now.body[1] : nullptr);
+        if (now.both || now.lines.last || now.lines.in) now.lines.settle(one, now.both);
     }
 
 private:
     struct Row { uint64_t stamp = 0; std::vector<Thing const*> things; };
     std::vector<Thing> things; std::vector<GameObject*> objects; std::vector<int> byId;
-    std::vector<Gate> gates; std::vector<Row> rows; std::vector<int> rowsNow; uint64_t stamp = 1;
+    std::vector<Row> rows; std::vector<int> rowsNow; uint64_t stamp = 1;
+    Thing startAt; // the start position, when there is one
 };
 
-    bool s_on = false;
+    bool s_on = false, s_byMacro = false;
     Game s_game;
 
     Body* bodyOf(PlayerObject* p) {
@@ -384,8 +442,15 @@ private:
 
 } // namespace
 
+bool possible() { return true; }
 bool on() { return s_on; }
+void forMacro(bool needed) {
+    if (needed == s_on || (!needed && !s_byMacro)) return;
+    setOn(needed);
+    s_byMacro = needed;
+}
 void setOn(bool on) {
+    s_byMacro = false;
     if (on == s_on) return;
     s_on = on;
     if (auto* pl = PlayLayer::get(); on && pl) startOver(pl);
@@ -393,6 +458,8 @@ void setOn(bool on) {
 }
 bool moves(PlayerObject* player) { return bodyOf(player) != nullptr; }
 std::string list() { return s_game.layer ? s_game.list() : std::string(); }
+void setFirstClock(float clock) { s_game.firstClock = clock; }
+void setScreen(float height) { s_game.screenHeight = height; }
 
 void levelClosed() { s_game.layer = nullptr; }
 void startOver(PlayLayer* layer) {
@@ -401,16 +468,24 @@ void startOver(PlayLayer* layer) {
 }
 
 void update(PlayerObject* player, std::function<void()> const& draw) {
+    Body* b = bodyOf(player);
+    if (b && !b->second) { s_game.heed(*b); if (s_game.now.both) s_game.heed(s_game.now.body[1]); }
     draw();
-    if (Body* b = bodyOf(player)) { if (!b->second) s_game.tick(); else if (s_game.now.both) s_game.show(*b); }
+    if (b = bodyOf(player); b) { if (!b->second) s_game.tick(); else show(player); }
 }
 void click(PlayerObject* player, bool down) {
     Body* b = bodyOf(player);
     if (!b || b->dead) return;
+    s_game.heed(*b);
+    s_game.look();
     s_game.begin();
     if (down) press(*b, s_game); else release(*b);
 }
-void show(PlayerObject* player) { if (Body* b = bodyOf(player)) s_game.show(*b); }
+void show(PlayerObject* player) {
+    if (!bodyOf(player)) return;
+    s_game.show(s_game.now.body[0]); // GD's own click can turn the other icon too
+    if (s_game.now.both) s_game.show(s_game.now.body[1]);
+}
 
 std::shared_ptr<State const> keep() { return s_on && s_game.layer ? std::make_shared<State const>(s_game.now) : nullptr; }
 void goBackTo(std::shared_ptr<State const> const& state) {
@@ -427,10 +502,14 @@ void goBackTo(std::shared_ptr<State const> const& state) {
 
 namespace gucci::legacy {
 struct State {};
+bool possible() { return false; }
 bool on() { return false; }
 void setOn(bool) {}
+void forMacro(bool) {}
 bool moves(PlayerObject*) { return false; }
 std::string list() { return {}; }
+void setFirstClock(float) {}
+void setScreen(float) {}
 void levelClosed() {}
 void startOver(PlayLayer*) {}
 void update(PlayerObject*, std::function<void()> const& draw) { draw(); }

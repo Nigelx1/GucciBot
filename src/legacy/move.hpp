@@ -70,6 +70,7 @@ struct Body {
     // objects: by number, what they are is the caller's business (0 = none)
     Thing const* slopeStood = nullptr; Thing const* slopeNear = nullptr; Thing const* slopeOn = nullptr; Thing const* stood = nullptr; Thing const* stood2 = nullptr; Thing const* snapped = nullptr;
     float push = 0, lastPush = 0; bool pushing = false;
+    float stoodY = 0, portalY = 0;                          // how high it last stood or jumped (or the portal that turned it over): the camera goes by it
     double snapGap = 0, flipTime = 0, spiderTime = 0; float modeTime = 0;
     float ceilY = 0, floorY = 0; int floorId = 0, ceilId = 0; std::vector<int> floors, ceils;
     int c9c8 = 0, c9d0 = 0, waveSlides = 0, headHits = 0;
@@ -140,9 +141,26 @@ void orb(Body& b, Thing const& t, World& w); void pad(Body& b, Thing const& t, W
 void touch(Body& b, Thing const& t, float dt, World& w);                              // everything that isn't a block or a spike
 void collide(Body& b, float dt, World& w);                                           // PlayLayer::checkCollisions, all of it
 // The floor and the ceiling for modes that fly, roll or crawl, and for two icons: which portal they hang on, and how far apart they are.
+// A value easing from one place to another; the game moves it on once a frame.
+struct Slide {
+    bool on = false, first = false; float elapsed = 0, time = 0, rate = 0, from = 0, delta = 0, to = 0, last = 0;
+    void begin(float now, float target, float seconds, float power) { *this = {true, true, 0, seconds, power, now, target - now, target, now}; }
+    void step(float& value, float seconds, bool tween);
+};
 struct Lines {
     float low = 90, high = 0; Thing const *last = nullptr, *pair = nullptr;          // the last portal, and the one that made it two
     void set(int type, Body const* other);                                          // for the mode of that portal's type; other = the other icon while there are two
+    // Where they're drawn. They slide there, and the camera with them; a spider's jump and two icons go by what's drawn.
+    float camera = 0, floor = 1, ceiling = 91, center = 0, heldAt = 0, floorTo = 0; bool in = false, held = false, floorSlides = false; Slide look, floorSlide, ceilingSlide;
+    float lowEdge() const { return kGround + floor + camera - 1.f; }
+    float highEdge() const { return camera + screen - (kGround - ceiling) + 1.f; }
+    void begin(float seconds);                                                      // a frame begins: what slides moves on
+    void end(Body const& first, bool two, float seconds);                           // and ends: the camera follows
+    void settle(Body const& first, bool two);                                       // everything at its place at once: an attempt that begins in the middle
+    void teleported(Body const& b, bool eases);                                     // the camera follows slowly, or jumps when it's far
+    float slow = 0; bool jumps = false;
+    float screen = 320;                                                             // how high the screen is: 320 unless the window is narrower than 3:2
+    static constexpr float kGround = 90;
 };
 int typeOf(Mode m);
 void second(Body& b, Body const& first);                                             // the second icon appears next to the first
