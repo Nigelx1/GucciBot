@@ -259,6 +259,30 @@ int main() {
         CHECK(old.has_value() && old->boxes.empty() && old->p1Inputs.size() == 4 &&
               old->header.gdVersion == f.header.gdVersion);
     }
+    // The physics it was made with: a byte in the same tail, alone, next to
+    // the others, and unknown to a reader from before it.
+    for (int variant = 0; variant < 8; ++variant) {
+        auto f = make(variant & 1, variant & 2);
+        if (variant & 4) {
+            f.header.gdVersion = "2.2091";
+            f.boxes.push_back({12, true, {1.f, 1.f, true, 315.25f}});
+        }
+        auto const without = f.serialize();
+        auto plain = GBR6File::deserialize(without.data(), without.size());
+        CHECK(plain.has_value() && plain->header.physics == 0);
+        f.header.physics = 21;
+        auto bytes = f.serialize();
+        CHECK(bytes.size() == without.size() + (variant & 4 ? 0 : 4) + 8 + 1);
+        auto g = GBR6File::deserialize(bytes.data(), bytes.size());
+        CHECK(g.has_value() && g->header.physics == 21 && g->header.gdVersion == f.header.gdVersion);
+        CHECK(g->boxes.size() == f.boxes.size() && g->p1Inputs.size() == 4 && g->p2Inputs.size() == 2);
+        auto const tag = std::search(bytes.begin(), bytes.end(), GBR6_CHUNK_PHYSICS, GBR6_CHUNK_PHYSICS + 4);
+        CHECK(tag != bytes.end());
+        *tag = 'X';
+        auto old = GBR6File::deserialize(bytes.data(), bytes.size());
+        CHECK(old.has_value() && old->header.physics == 0 && old->p1Inputs.size() == 4 &&
+              old->boxes.size() == f.boxes.size() && old->header.gdVersion == f.header.gdVersion);
+    }
     // a hitbox no player can have is dropped on load
     {
         auto f = make(false, false);
