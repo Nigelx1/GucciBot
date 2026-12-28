@@ -189,8 +189,7 @@ namespace gucci::legacy {
                 }
                 if (newer)
                     Notification::create(
-                        "This level moves the icon in ways 2.1 didn't have: the 2.1 "
-                        "physics leave those out",
+                        "The 2.1 physics skip this level's 2.2-only parts",
                         NotificationIcon::Warning,
                         NOTIFICATION_LONG_TIME)
                         ->show();

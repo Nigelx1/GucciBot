@@ -2074,11 +2074,15 @@ namespace gucci {
             legacy::forMacro(replay.m_physics == legacy::kPhysics);
             // Said, not changed: the switch was on already, and it's the
             // player's; or there are no such rules here (a phone, a Mac).
+            // Short: a notice is one line, and a 4:3 screen shows about 55
+            // letters of it.
             char const* note = nullptr;
-            if (replay.m_physics && !(legacy::on() && replay.m_physics == legacy::kPhysics))
-                note = "This macro needs physics this version of GucciBot doesn't have, so it won't play right";
+            if (replay.m_physics && replay.m_physics != legacy::kPhysics)
+                note = "This macro needs a newer GucciBot";
+            else if (replay.m_physics && !legacy::on())
+                note = "This macro needs the 2.1 physics (Windows only)";
             else if (legacy::on() && !replay.m_physics)
-                note = "The 2.1 physics are on (Hacks page), and this macro wasn't made with them";
+                note = "The 2.1 physics are on, and this macro is for 2.2";
             if (note && prev != m && !fwAnalyzing && !replay.m_actionAtom.empty())
                 Loader::get()->queueInMainThread([note] {
                     Notification::create(note, NotificationIcon::Warning, NOTIFICATION_LONG_TIME)->show();
