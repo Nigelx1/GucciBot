@@ -36,6 +36,8 @@
 #include <string_view>
 #include <vector>
 
+#include "core/action_types.hpp"
+
 namespace gucci::convert {
 
     // One input, in GD's own button numbering.
@@ -58,6 +60,14 @@ namespace gucci::convert {
         double tps = 240.0;
         std::vector<Input> inputs;  // in frame order
         std::vector<TpsChange> tpsChanges;
+        // Changes of a player's hitbox (gb::ActionType::Player): GucciBot's own
+        // files only, no other bot's format has them.
+        struct BoxChange {
+            int64_t frame = 0;
+            bool player2 = false;
+            gb::PlayerBox box;
+        };
+        std::vector<BoxChange> boxes;
         // The RNG seed, only when GucciBot uses it the way the format's bot
         // did (Silicate's family, and GucciBot's own).
         uint64_t seed = 0;

@@ -94,9 +94,13 @@ static void roundTrips() {
     // GucciBot's own, with sub-ticks and a TPS change.
     Macro m = sample(true, true);
     m.inputs[4].subtick = 0.25;
+    m.boxes = {{1, false, {0.5f, 0.25f}}, {900, true, {1.f, 1.f, true, 230.f}}};
     std::string err;
     Macro back;
     CHECK(fromGucciBot(toGucciBot(m), back, err), "GBR6: %s", err.c_str());
+    CHECK(back.boxes.size() == 2 && back.boxes[0].frame == 1 && back.boxes[0].box == m.boxes[0].box &&
+              back.boxes[1].frame == 900 && back.boxes[1].player2 && back.boxes[1].box == m.boxes[1].box,
+          "GBR6: hitbox changes lost");
     CHECK(keyed(back, false) == keyed(m, false), "GBR6: inputs differ");
     CHECK(back.tpsChanges.size() == 1 && back.tpsChanges[0].tps == 360.0, "GBR6: TPS change lost");
     bool sub = false;

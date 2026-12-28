@@ -15,6 +15,7 @@
 #include "core/bot_switch.hpp"
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
+#include "hacks/player_box.hpp"
 #include "visual/counter.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
 #include "trainers/click_indicators.hpp"
@@ -101,6 +102,13 @@ namespace gucci::legit {
                 v.push_back(field<bool>(B(gb->hackForcePlatformer), false));
                 v.push_back(field<bool>(B(Autoclicker::get()->enabled), false));
                 v.push_back(field<bool>(B(Autoclicker::get()->blackOrbDouble), false));
+                v.push_back(toggle(playerbox::sizeOn, playerbox::setSizeOn));
+                // Let go of for good: the height it was held at was that run's.
+                {
+                    Row held = toggle(playerbox::holdOn, playerbox::setHoldOn);
+                    held.give = [] {};
+                    v.push_back(std::move(held));
+                }
                 // Seeing what a player can't: hitboxes and hitborders while
                 // you play (their Show on death switches stay), layout mode
                 // (also for the levels opened after), no mirror effect.

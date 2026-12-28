@@ -13,6 +13,7 @@
 #include "ai/train.hpp"
 #include "core/GucciBot.hpp"
 #include "core/platform.hpp"
+#include "hacks/player_box.hpp"
 #include "tools/macro_convert.hpp"
 #include "ui/ui.hpp"  // the theme's macro extension, for the furthest run's macro
 
@@ -1610,7 +1611,12 @@ namespace gucci::ai::pilot {
                 auto* gb = GucciEngine::get();
                 s.name = base;
                 for (int n = 2; !gb->findMacroFile(s.name).empty(); n++) s.name = fmt::format("{} {}", base, n);
-                convert::Macro const m = lineMacro(d, s.name);
+                convert::Macro m = lineMacro(d, s.name);
+                // It was found with the hitbox size set on the Hacks page, and
+                // a macro that plays goes by its own.
+                for (bool p2 : {false, true})
+                    if (auto const box = playerbox::now(p2); !box.plain())
+                        m.boxes.push_back({1, p2, box});
                 s.inputs = m.inputs.size();
                 auto const bytes = convert::toGucciBot(m);
                 s.path = gb->getReplayDir() / u8path(s.name + gucci::ui::macroExtension());

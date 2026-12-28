@@ -95,6 +95,8 @@ namespace gucci::ui::pages {
                 case gb::ActionType::Restart: return "Restart";
                 case gb::ActionType::RestartFull: return "Full restart";
                 case gb::ActionType::TPS: return "TPS change";
+                case gb::ActionType::Player:
+                    return d.player2 ? "Hitbox change of player 2" : "Hitbox change";
                 default: return "Action";
             }
         }
@@ -107,13 +109,19 @@ namespace gucci::ui::pages {
                     return fmt::format("{}: A on {}, B on {} ({:+d})", what, d.frameA, d.frameB, by);
                 }
                 case mo::DiffKind::OnlyA:
+                    if (d.type == gb::ActionType::Player)
+                        return fmt::format("{} ({}) only in A", what, boxText(d.boxA));
                     return d.type == gb::ActionType::TPS
                                ? fmt::format("{} to {} only in A", what, fmtTps(d.valueA))
                                : fmt::format("{} only in A", what);
                 case mo::DiffKind::OnlyB:
+                    if (d.type == gb::ActionType::Player)
+                        return fmt::format("{} ({}) only in B", what, boxText(d.boxB));
                     return d.type == gb::ActionType::TPS
                                ? fmt::format("{} to {} only in B", what, fmtTps(d.valueB))
                                : fmt::format("{} only in B", what);
+                case mo::DiffKind::BoxDiffers:
+                    return fmt::format("{}: A {}, B {}", what, boxText(d.boxA), boxText(d.boxB));
                 case mo::DiffKind::SubtickDiffers:
                     return fmt::format("{}: A at {:.4f} of the tick, B at {:.4f}", what, d.valueA, d.valueB);
                 case mo::DiffKind::TpsDiffers:
@@ -358,6 +366,10 @@ namespace gucci::ui::pages {
             int addFrame = 1;
             double addTps = 240.0;
             Message tpsMsg;
+            int boxFrame = 1;
+            int boxFor = 0;  // both players, 1 or 2
+            gb::PlayerBox box;
+            Message boxMsg;
         };
         EditState g_edit;
 
@@ -526,6 +538,86 @@ namespace gucci::ui::pages {
             message(s.tpsMsg);
         }
 
+        // The changes of a player's hitbox (hacks/player_box.hpp). Most are
+        // both players' at once, so those are one row.
+        void boxSection(EditState& s) {
+            auto& m = *s.macro;
+            kit::Section("Hitbox changes");
+            kit::Hint(branded("From a change's frame on, the player has that hitbox. A GucciBot from before this "
+                              "plays the macro with the normal one.")
+                          .c_str());
+
+            auto const changes = mo::boxChanges(m);
+            if (changes.empty())
+                kit::Label("None: the player has its normal hitbox throughout.", Tone::Muted);
+            auto const twin = [&](mo::BoxChange const& c) {
+                return std::any_of(changes.begin(), changes.end(), [&](mo::BoxChange const& o) {
+                    return o.frame == c.frame && o.player2 != c.player2 && o.box == c.box;
+                });
+            };
+            std::optional<mo::BoxChange> remove;
+            for (auto const& c : changes) {
+                bool const both = twin(c);
+                if (both && c.player2)
+                    continue;
+                ImGui::PushID(static_cast<int>(c.frame * 2 + c.player2));
+                kit::RowBegin(fmt::format("Frame {}{}", c.frame, both ? "" : c.player2 ? ", player 2" : ", player 1")
+                                  .c_str(),
+                              nullptr);
+                if (kit::Button("Remove", Tone::Bad))
+                    remove = c;
+                ImGui::SameLine();
+                kit::Label(boxText(c.box).c_str());
+                kit::RowEnd();
+                ImGui::PopID();
+            }
+            if (remove) {
+                bool const both = twin(*remove);
+                mo::removeBox(m, remove->frame, remove->player2);
+                if (both)
+                    mo::removeBox(m, remove->frame, !remove->player2);
+                s.dirty = true;
+                s.boxMsg = {};
+            }
+
+            kit::RowBegin("Add at frame", "On a frame that already has one, this replaces it");
+            if (kit::InputInt("addBoxFrame", &s.boxFrame, 1))
+                s.boxFrame = std::max(1, s.boxFrame);
+            kit::RowEnd();
+            const char* players[] = {"Both players", "Player 1", "Player 2"};
+            kit::ChoiceRow("For", nullptr, &s.boxFor, players, 3);
+            kit::RowBegin("New width", "1 is the normal size. 0.01 to 5");
+            kit::InputFloat("addBoxWidth", &s.box.x, 0.f, "%g");
+            kit::RowEnd();
+            kit::RowBegin("New height", nullptr);
+            kit::InputFloat("addBoxHeight", &s.box.y, 0.f, "%g");
+            kit::RowEnd();
+            kit::SwitchRow("Hold it at one height", nullptr, &s.box.held);
+            if (s.box.held) {
+                kit::RowBegin("Held at", "30 is one block");
+                kit::InputFloat("addBoxHeld", &s.box.height, 0.f, "%g");
+                kit::RowEnd();
+            }
+            if (kit::Button("Add hitbox change")) {
+                std::string err;
+                auto const frame = static_cast<uint32_t>(std::max(0, s.boxFrame));
+                bool ok = true;
+                for (bool p2 : {false, true})
+                    if (s.boxFor == 0 || s.boxFor == (p2 ? 2 : 1))
+                        ok = ok && mo::setBox(m, frame, p2, s.box, &err);
+                if (ok) {
+                    s.dirty = true;
+                    s.boxMsg = {};
+                    if (frame > s.stats.lastFrame)
+                        s.boxMsg = {"That's after the macro's last action, so it changes nothing while it plays.",
+                                    Tone::Warn};
+                } else {
+                    s.boxMsg = {err, Tone::Bad};
+                }
+            }
+            message(s.boxMsg);
+        }
+
         void editCard() {
             auto* gb = GucciEngine::get();
             auto& s = g_edit;
@@ -551,6 +643,7 @@ namespace gucci::ui::pages {
             kit::Label(fmt::format("Editing '{}'", macroFileLabel(s.name, s.ext)).c_str(), Tone::Accent);
             metadataSection(s);
             tpsSection(s);
+            boxSection(s);
 
             kit::Divider();
             ImGui::BeginDisabled(!s.dirty);

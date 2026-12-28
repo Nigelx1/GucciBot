@@ -138,6 +138,8 @@ namespace gucci::visual {
         // Calculate counts windows in ticks of one length.
         if (std::any_of(all.begin(), all.end(), [](auto const& a) { return a.m_type == slc::ActionType::TPS; }))
             return "This macro changes its tick rate on the way. That can't be measured yet.";
+        if (std::any_of(all.begin(), all.end(), [](auto const& a) { return a.m_type == slc::ActionType::Player; }))
+            return "This macro changes the player's hitbox, so its number wouldn't be the level's.";
         if (gb->isRecording())
             return "Stop recording first.";
         if (pl->m_isPracticeMode)

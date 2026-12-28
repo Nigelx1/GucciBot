@@ -1177,7 +1177,8 @@ int64_t FrameWindowAnalyzer::legReach(size_t afterAi, int64_t from,
 // cursor before the leg has moved anything - and after every put-back. Without
 // the 2-player fixes in a 2-player level it does nothing, and the replay hands
 // actions out in the macro's own order, as before.
-// GucciBot (2026-12-22): and for a macro with TPS changes (dispatchesByFrame).
+// GucciBot (2026-12-22): and for a macro with TPS changes (2026-12-28: or
+// changes of a player's hitbox; dispatchesByFrame).
 void FrameWindowAnalyzer::syncDispatch(bool legStarts) {
     if (!this->dispatchesByFrame()) return;
     auto& rs = Bot::get()->replaySystem();
@@ -1820,8 +1821,10 @@ FrameWindowAnalyzer::Report FrameWindowAnalyzer::startRun(PlayLayer* pl,
     // flipping the switch mid-run changes nothing until the next one.
     m_twoPlayer = m_twoPlayerFixes->inner();
     m_twoPlayerLevel = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
-    m_tpsChanges = std::any_of(rs.m_actionAtom.m_actions.begin(), rs.m_actionAtom.m_actions.end(),
-                               [](slc::Action const& a) { return a.m_type == slc::ActionType::TPS; });
+    m_fixedEvents = std::any_of(rs.m_actionAtom.m_actions.begin(), rs.m_actionAtom.m_actions.end(),
+                                [](slc::Action const& a) {
+                                    return a.m_type == slc::ActionType::TPS || a.m_type == slc::ActionType::Player;
+                                });
     // GucciBot (2026-12-22): a level with Time Warp triggers is counted one
     // tick an update, as the capture pass runs it and as a macro plays back.
     // In a batch the ticks after the trigger went wrong on both games. GD

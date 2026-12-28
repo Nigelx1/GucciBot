@@ -28,6 +28,7 @@
 #include "hacks/hitboxes.hpp"
 #include "hacks/hitborders.hpp"
 #include "hacks/noclip_accuracy.hpp"
+#include "hacks/player_box.hpp"
 #include "hacks/safemode.hpp"
 #include "trainers/jupiterghost.hpp"
 #include "trainers/trainerghost.hpp"
@@ -248,6 +249,7 @@ namespace gucci::levelexit {
 #endif
         gb->replay.onExit();
         Autoclicker::get()->reset();
+        playerbox::levelClosed();
     }
 
 } // namespace gucci::levelexit

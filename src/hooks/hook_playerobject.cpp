@@ -2,6 +2,7 @@
 #include "analysis/ac/cbf.hpp"
 #include "analysis/ac/framewindow.hpp"
 #include "analysis/trajectory.hpp"
+#include "hacks/player_box.hpp"
 #include "hooks/gd_checkpoints.hpp"
 #include "hooks/pause_hold.hpp"
 #include "hooks/util_midhook.hpp"
@@ -276,6 +277,7 @@ class $modify(GB7PlayerObject, PlayerObject) {
         eng->m_rotationDelta = lead;
         if (eng->m_p1Split) {
             PlayerObject::update(lead);
+            playerbox::hold(this);
             settle(this, p1OnGround);
         }
         if (eng->m_p2Split) {
@@ -287,6 +289,7 @@ class $modify(GB7PlayerObject, PlayerObject) {
 
         eng->m_rotationDelta = rest;
         PlayerObject::update(eng->m_p1Split ? rest : stepDelta);
+        playerbox::hold(this);
         if (p2)
             p2->update(eng->m_p2Split ? rest : stepDelta);
 
@@ -342,6 +345,7 @@ class $modify(GB7PlayerObject, PlayerObject) {
         }
 
         PlayerObject::update(dt);
+        playerbox::hold(this);
 
         if (real)
             gucci::runaway::afterMove(this);
@@ -418,6 +422,27 @@ class $modify(GB7PlayerObject, PlayerObject) {
                 m_yVelocity, (double)m_slopeVelocity, m_currentSlope ? 1 : 0));
         }
     }
+
+    // GD gives the player its plain width and height again as it turns into a
+    // wave or a spider, or back. A portal does that in the middle of a
+    // collision pass, and the rest of the pass counts on them. (An iPhone's GD
+    // 2.2091 has no known address for these: there it's the next pass.)
+#if !(defined(GEODE_IS_IOS) && GB_GEODE6)
+    void toggleDartMode(bool enable, bool noEffects) {
+        PlayerObject::toggleDartMode(enable, noEffects);
+        playerbox::fit(this);
+    }
+
+    void toggleSpiderMode(bool enable, bool noEffects) {
+        PlayerObject::toggleSpiderMode(enable, noEffects);
+        playerbox::fit(this);
+    }
+
+    void resetPlayerIcon() {
+        PlayerObject::resetPlayerIcon();
+        playerbox::fit(this);
+    }
+#endif
 
     void playDeathEffect() {
         auto& upd = GucciEngine::get()->updater;

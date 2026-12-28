@@ -201,6 +201,8 @@ namespace gucci::ui::search {
                 {"Game speed", "speedhack speed hack"},
                 {"Frame stepper", "frame advance frame step"},
                 {"Noclip", "no clip"},
+                {"Change the hitbox size", "hitbox scale multiplier x y"},
+                {"Hold the icon at one height", "lock y position height"},
                 {"Show hitboxes", "hitbox"},
                 {"Hitborders", "hitbox borders"},
                 {"Possible positions", "possible positions projections nan gd margin of error"},

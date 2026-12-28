@@ -5,6 +5,7 @@
 #include "absense/compat/bot.hpp"
 #include "absense/trajectory/trajectory.hpp"
 #include "core/GucciBot.hpp"
+#include "hacks/player_box.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -109,6 +110,9 @@ namespace absense::judge {
 
         // Nothing the run does is recorded or played (idle), and nothing is
         // stored for stepping back through (the store holds the real path).
+        // The players' hitboxes stay what they are here (GucciBot, 2026-12-28):
+        // Off has the page's, not a playing macro's.
+        gucci::playerbox::Pinned const boxes;
         if (savedMode != gucci::GucciEngine::Mode::Idle)
             gb->setMode(gucci::GucciEngine::Mode::Idle);
         upd.m_backwardsStepping = false;

@@ -1508,6 +1508,9 @@ namespace gucci {
 
         std::string loadedMacroLevelName;
         void recordTpsChange(double tps);
+        // A run is going: not with no level open or no playtest on, the level
+        // beaten, or the player dead with no checkpoint to go back to.
+        bool runGoing() const;
         uint32_t rngSeedVal = 0;
         bool fastPlayback = false;
 

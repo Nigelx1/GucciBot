@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/action_types.hpp"
+
 #include <cstdint>
 #include <string>
 
@@ -111,6 +113,9 @@ namespace gucci::ui::pages {
     void predictionCard();   // pages/prediction_card.cpp (Hacks page)
     void hudCard();          // pages/hud_card.cpp (Hacks page)
     void noclipAccuracyCard();  // pages/noclip_card.cpp (Hacks page)
+    void playerBoxCard();       // pages/player_box_card.cpp (Hacks page)
+    // "0.5 x 0.1, held at 315", or "normal size".
+    std::string boxText(gb::PlayerBox const& box);
     void videoModeCard();       // pages/videomode_card.cpp (JMF Trainer page)
     void trainerVideoModeCard();  // pages/videomode_card.cpp (Trainer page)
     void videoModeSettings(bool jmf);  // pages/videomode_card.cpp: the card's settings, over the video while it plays

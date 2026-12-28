@@ -2689,6 +2689,9 @@ namespace gucci::convert {
                 f.tpsChanges.push_back({u32Frame(t.frame), t.tps});
         if (!f.tpsChanges.empty())
             f.header.flags |= GBR6_HAS_TPS;
+        for (auto const& b : m.boxes)
+            if (b.frame > 0 && b.box.valid())
+                f.boxes.push_back({u32Frame(b.frame), b.player2, b.box});
         return f.serialize();
     }
 
@@ -2716,6 +2719,11 @@ namespace gucci::convert {
             else
                 out.tpsChanges.push_back({(int64_t)t.frame, t.tps});
         }
+        for (auto const& b : f->boxes)
+            out.boxes.push_back({(int64_t)b.frame, b.player2, b.box});
+        if (!f->boxes.empty())
+            out.notes.push_back("It changes the player's hitbox on the way, which other bots' formats have no place for: "
+                                "the copy won't play the same.");
         sortInputs(out);
         if (hasMoves(out))
             out.platformer = true;

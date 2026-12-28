@@ -170,6 +170,7 @@ namespace gucci::mcp {
                 case gb::ActionType::Restart: return "restart";
                 case gb::ActionType::RestartFull: return "restart_full";
                 case gb::ActionType::TPS: return "tps";
+                case gb::ActionType::Player: return "hitbox";
             }
             return "?";
         }
@@ -183,6 +184,12 @@ namespace gucci::mcp {
                 e["player2"] = true;
             if (a.m_type == gb::ActionType::TPS)
                 e["tps"] = a.m_tps;
+            if (a.m_type == gb::ActionType::Player) {
+                e["width"] = (double)a.m_box.x;
+                e["height"] = (double)a.m_box.y;
+                if (a.m_box.held)
+                    e["held_at"] = (double)a.m_box.height;
+            }
             if (a.isInput() && a.m_subtick > 0.0)
                 e["subtick"] = a.m_subtick;  // SCBF: where in the tick it lands
             return e;
@@ -370,6 +377,13 @@ namespace gucci::mcp {
             j["rotation"] = (double)p->getRotation();
             j["gamemode"] = gamemodeName(p);
             j["mini"] = p->m_vehicleSize < 1.f;
+            // GD's width and height for it (hacks/player_box.hpp), and its
+            // hitbox worked out from them.
+            j["width"] = (double)p->m_width;
+            j["height"] = (double)p->m_height;
+            auto const& hitbox = p->getObjectRect();
+            j["hitbox_width"] = (double)hitbox.size.width;
+            j["hitbox_height"] = (double)hitbox.size.height;
             j["speed"] = (double)p->m_playerSpeed;
             j["gravity_mod"] = (double)p->m_gravityMod;
             j["upside_down"] = p->m_isUpsideDown;

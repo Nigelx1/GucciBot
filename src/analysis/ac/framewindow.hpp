@@ -260,12 +260,13 @@ class FrameWindowAnalyzer {
     }
     // GucciBot (2026-12-22): the replay hands out actions in frame order, not
     // in the macro's own (GucciReplaySystem::m_dispatchOrder, kept by
-    // syncDispatch): for a macro with TPS changes too, in any level. A test
-    // moves clicks and never a TPS change, so one that moved a click past a
-    // change left the change behind it in the macro: its tick was gone when
-    // its turn came, and neither it nor any later click was played.
+    // syncDispatch): for a macro with TPS changes too, in any level, or with
+    // changes of a player's hitbox (2026-12-28). A test moves clicks and never
+    // those, so one that moved a click past a change left the change behind it
+    // in the macro: its tick was gone when its turn came, and neither it nor
+    // any later click was played.
     bool dispatchesByFrame() const {
-        return this->countsByPlayer() || (m_running && m_tpsChanges);
+        return this->countsByPlayer() || (m_running && m_fixedEvents);
     }
     // ...and the macro has no sub-tick offsets of its own, so a CBF split is
     // armed for the measured player alone (cbf::Engine::arm's `player`).
@@ -951,9 +952,10 @@ class FrameWindowAnalyzer {
     // level is a 2-player one; both taken when it starts.
     bool m_twoPlayer = false;
     bool m_twoPlayerLevel = false;
-    // GucciBot (2026-12-22): the macro has TPS changes (dispatchesByFrame).
-    // Taken when the run starts.
-    bool m_tpsChanges = false;
+    // GucciBot (2026-12-22): the macro has events a test never moves, TPS
+    // changes or changes of a player's hitbox (dispatchesByFrame). Taken when
+    // the run starts.
+    bool m_fixedEvents = false;
     // GucciBot (2026-12-22): this run's level has Time Warp triggers, so its
     // legs run one tick an update whatever the Tick batch setting says (why:
     // startRun). Taken when the run starts.

@@ -1763,6 +1763,8 @@ namespace gucci::ui {
             if (!writeAll(path, out.bytes))
                 return {false, fmt::format("Couldn't save {}.", fileNameOf(path))};
             std::string msg = fmt::format("Saved exports/{} ({}).", fileNameOf(path), f.name);
+            for (auto const& n : m.notes)
+                msg += "\n" + n;
             for (auto const& n : out.notes)
                 msg += "\n" + n;
             return {true, msg};
@@ -2616,6 +2618,7 @@ namespace gucci::ui {
             kit::EndCard();
 
             pages::noclipAccuracyCard();
+            pages::playerBoxCard();
 
             kit::BeginCard("Visual", nullptr);
             // It takes the levels opened with it on (GucciBot.hpp,

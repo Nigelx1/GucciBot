@@ -193,7 +193,7 @@ namespace gucci::ui::share {
         // macro's file; either way the windows on the picture were measured
         // on clicks that file doesn't have. Compares what the loader would
         // make of the file (GucciReplaySystem::load: inputs, sub-ticks, TPS
-        // changes) with the inputs and TPS changes in memory.
+        // changes, the players' hitboxes) with what's in memory.
         bool sameAsSaved(std::vector<uint8_t> const& bytes, std::vector<gb::Action> const& actions) {
             if (bytes.size() < 4 || std::memcmp(bytes.data(), "GBR6", 4) != 0)
                 return false;
@@ -221,6 +221,20 @@ namespace gucci::ui::share {
                 else if (a.m_type == gb::ActionType::TPS && a.m_frame > 0)
                     mem.emplace_back(a.m_frame, (int)gb::ActionType::TPS, false, false, a.m_tps);
             }
+            using Box = std::tuple<uint32_t, bool, float, float, bool, float>;
+            std::vector<Box> fileBoxes, memBoxes;
+            auto const box = [](uint32_t frame, bool p2, gb::PlayerBox const& b) {
+                return Box{std::max<uint32_t>(frame, 1), p2, b.x, b.y, b.held, b.held ? b.height : 0.f};
+            };
+            for (auto const& b : f->boxes)
+                fileBoxes.push_back(box(b.frame, b.player2, b.box));
+            for (auto const& a : actions)
+                if (a.m_type == gb::ActionType::Player)
+                    memBoxes.push_back(box(a.m_frame, a.m_player2, a.m_box));
+            std::sort(fileBoxes.begin(), fileBoxes.end());
+            std::sort(memBoxes.begin(), memBoxes.end());
+            if (fileBoxes != memBoxes)
+                return false;
             if (file.size() != mem.size())
                 return false;
             std::sort(file.begin(), file.end());

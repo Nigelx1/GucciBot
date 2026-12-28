@@ -6,6 +6,7 @@
 #include "hacks/autoclicker.hpp"
 #include "hacks/cps.hpp"
 #include "hacks/indicator.hpp"
+#include "hacks/player_box.hpp"
 #include "hooks/util_midhook.hpp"
 #include "trainers/jupiterghost.hpp"
 #include "trainers/trainerghost.hpp"
@@ -532,6 +533,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
     // well as where it moved. Real players only -- never a trajectory fork.
     int checkCollisions(PlayerObject* player, float dt, bool ignoreDamage) {
         bool const real = player && (player == m_player1 || player == m_player2);
+        playerbox::fit(player);
         if (real)
             ::Bot::get()->trailBuffer().saveCollision(this, player);
 
@@ -553,6 +555,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         bool const watchSpike = real && absPf.isRunning();
         if (watchSpike) absPf.clearSpikeInPass();
         int const result = GJBaseGameLayer::checkCollisions(player, dt, ignoreDamage);
+        playerbox::hold(player);
         if (watchSpike && result == 1 && absPf.spikeInPass())
             absPf.noteSpikePass(player == m_player2, GucciEngine::get()->updater.getFrame());
 
@@ -709,6 +712,10 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
             // their time. Here it only counts at a reset, which hands over the
             // first tick's actions before any update.
             upd.setTps(action.m_tps);
+            return;
+        }
+        if (action.m_type == gb::ActionType::Player) {
+            playerbox::play(this, action.m_player2, action.m_box);
             return;
         }
 
@@ -1347,6 +1354,7 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
         if (!gb->enabled)
             return GJBaseGameLayer::processQueuedButtons(dt, clearInputQueue);
 
+        playerbox::startTick(this);
         gb->practiceFix.updatePlatformerInputs(m_queuedButtons);
         // Absense's pathfinder in realtime: this tick's planned input. A no-op
         // unless it is driving the game.

@@ -17,6 +17,7 @@
 #include "core/setup_check.hpp"
 #include "core/standdown.hpp"
 #include "hacks/hud.hpp"
+#include "hacks/player_box.hpp"
 #include "mcp/test_settings.hpp"
 #include "tools/edit_core.hpp"
 #include "tools/macro_convert.hpp"
@@ -684,6 +685,29 @@ namespace gucci {
         }
     }
 
+    // The players' hitboxes (hacks/player_box.hpp), the same way: what the
+    // actions handed over say. A recording has just handed over all it kept.
+    static void applyBoxesAtIndex(GucciReplaySystem& rs, uint32_t frame) {
+        gb::PlayerBox at[2];
+        auto& acts = rs.m_actionAtom.m_actions;
+        bool const byOrder = rs.dispatchByOrder();
+        size_t const handed = std::min(acts.size(), byOrder ? rs.m_dispatchCursor : rs.m_inputIndex);
+        for (size_t i = 0; i < handed; ++i)
+            if (auto const& a = acts[byOrder ? rs.m_dispatchOrder[i] : i]; a.m_type == gb::ActionType::Player)
+                at[a.m_player2] = a.m_box;
+        playerbox::afterReset(frame, at);
+    }
+
+    // What each player has once the macro has played up to `frame`.
+    static void boxesAt(gb::ActionAtom const& atom, uint32_t frame, gb::PlayerBox (&at)[2]) {
+        for (auto const& a : atom.m_actions) {
+            if (a.m_frame > frame)
+                break;
+            if (a.m_type == gb::ActionType::Player)
+                at[a.m_player2] = a.m_box;
+        }
+    }
+
     void GucciReplaySystem::onReset(uint32_t respawnFrame, uint32_t deathFrame) {
         auto* gb = GucciEngine::get();
         bool const hadTpsChanges =
@@ -779,6 +803,7 @@ namespace gucci {
         } else {
             if (m_actionAtom.empty()) {
                 m_inputIndex = 0;
+                applyBoxesAtIndex(*this, respawnFrame);
                 return;
             }
             // getNextInput matches the frame EXACTLY, and playback looks a
@@ -824,6 +849,7 @@ namespace gucci {
             }
         }
         applyTpsAtIndex(*this, hadTpsChanges);
+        applyBoxesAtIndex(*this, respawnFrame);
     }
 
     fs::path GucciReplaySystem::getCurrentPath() const {
@@ -1621,6 +1647,10 @@ namespace gucci {
         if (!f.tpsChanges.empty())
             f.header.flags |= GBR6_HAS_TPS;
 
+        for (auto const& a : actions)
+            if (a.m_type == gb::ActionType::Player && a.m_frame > 0 && a.m_box.valid())
+                f.boxes.push_back({a.m_frame, a.m_player2, a.m_box});
+
         bool const written = f.saveToPath(path);
         if (!written) {
             log::error("[GucciBot] Failed to save to {}", pathToString(path));
@@ -1938,6 +1968,11 @@ namespace gucci {
             if (!f.tpsChanges.empty())
                 log::info("[GucciBot] Loaded {} TPS change(s), starting at {} TPS", f.tpsChanges.size(),
                           f.header.tps);
+            // One on frame 0 starts with the first tick, like the others there.
+            for (auto const& b : f.boxes)
+                m_actionAtom.addBox(std::max<uint32_t>(b.frame, 1), b.player2, b.box);
+            if (!f.boxes.empty())
+                log::info("[GucciBot] Loaded {} change(s) of a player's hitbox", f.boxes.size());
             std::stable_sort(m_actionAtom.m_actions.begin(), m_actionAtom.m_actions.end());
             m_startLearned = {};
             m_runStart = startkind::Unknown;
@@ -2005,11 +2040,26 @@ namespace gucci {
             // Play, in the level.)
             if (prev == Mode::Idle || !PlayLayer::get())
                 replay.m_nextRunTakesRate = true;
+            // Carried on from a macro that plays (the menu's Record, a search
+            // started there): the players keep the hitbox it left them with.
+            auto const& acfw = ::Bot::get()->frameWindow();
+            bool const trip = fwAnalyzing || acfw.running() || acfw.returning();
+            if (prev == Mode::Playing && !trip && PlayLayer::get() && !replay.m_actionAtom.empty()) {
+                gb::PlayerBox now[2], start[2];
+                boxesAt(replay.m_actionAtom, updater.getFrame(), now);
+                boxesAt(replay.m_actionAtom, 1, start);
+                playerbox::recordingGoesOn(now, start);
+            } else {
+                playerbox::recordingStarts(prev == Mode::Idle || !PlayLayer::get() || replay.m_actionAtom.empty());
+            }
         }
         if (m == Mode::Playing) {
             if (prev != Mode::Playing)
                 userTpsSaved = updater.m_tps;
             replay.m_inputIndex = 0;
+            gb::PlayerBox boxes[2];
+            boxesAt(replay.m_actionAtom, updater.getFrame(), boxes);
+            playerbox::playingStarts(boxes);
             if (replay.m_seedsNotMacros && !fwAnalyzing)
                 replay.seedRunningAttempt();
             // Diagnostic for the "calculated correctly, failed on playback" bug
@@ -2096,6 +2146,10 @@ namespace gucci {
         // changed one.
         userTpsSaved = 0.0;
         setMode(Mode::Recording);
+        // The players keep the hitbox that part left them with (setMode saw to
+        // it), GD's own if the macro hadn't begun.
+        if (atom.empty())
+            playerbox::recordingGoesOn({}, {});
 
         // GucciBot (2026-12-22): and it says how this run started. That's the
         // macro's own way when the attempt was a playback of it, but one
@@ -2169,6 +2223,7 @@ namespace gucci {
         // This run has its rate (takeRunningAttempt); starting over goes back
         // to it, whatever is typed in between.
         rs.m_nextRunTakesRate = false;
+        playerbox::runBeginsHere();
 
         bool const twoPlayer = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
         for (int lane = 0; lane < (twoPlayer ? 2 : 1); ++lane) {
@@ -2579,22 +2634,22 @@ namespace gucci {
         return r;
     }
 
+    bool GucciEngine::runGoing() const {
+        auto* pl = PlayLayer::get();
+        auto* editor = LevelEditorLayer::get();
+        return pl ? !pl->m_hasCompletedLevel && (!pl->m_playerDied || pl->m_isPracticeMode || pl->m_isPlatformer)
+                  : editor && editor->m_playbackMode == PlaybackMode::Playing;
+    }
+
     void GucciEngine::recordTpsChange(double tps) {
         if (!isRecording()) {
             log::warn("[GucciBot] recordTpsChange: not recording, ignored");
             return;
         }
-        // GucciBot (2026-12-27): typed while nothing of a run is going (no
-        // level open or no playtest on, the level beaten, or the player dead
-        // with no checkpoint to go back to), it's the next run's. As a change
-        // at the end of the old one it was cleared with it, and the game went
-        // back to the rate before.
-        auto* pl = PlayLayer::get();
-        auto* editor = LevelEditorLayer::get();
-        bool const running = pl ? !pl->m_hasCompletedLevel &&
-                                      (!pl->m_playerDied || pl->m_isPracticeMode || pl->m_isPlatformer)
-                                : editor && editor->m_playbackMode == PlaybackMode::Playing;
-        if (!running) {
+        // GucciBot (2026-12-27): typed while nothing of a run is going, it's
+        // the next run's. As a change at the end of the old one it was cleared
+        // with it, and the game went back to the rate before.
+        if (!runGoing()) {
             replay.m_nextRunTakesRate = true;
             log::info("[GucciBot] TPS set to {} with no run going: the next recording starts at it", tps);
             return;

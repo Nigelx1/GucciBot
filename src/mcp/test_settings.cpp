@@ -19,6 +19,7 @@
 #include "visual/meter.hpp"
 #include "visual/node.hpp"
 #include "hacks/legit.hpp"
+#include "hacks/player_box.hpp"
 #include "hacks/positions.hpp"
 #include "hacks/safemode.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
@@ -370,6 +371,45 @@ namespace gucci::testset {
                                  Mod::get()->setSavedValue<double>("eng_tick_rate", tps);
                                  if (g->isRecording())
                                      g->recordTpsChange(static_cast<float>(tps));
+                             }});
+                // The Player's hitbox card (hacks/player_box.hpp). Only the
+                // numbers are saved.
+                v.push_back({"hitbox_size_on", "bool", Store::Memory,
+                             [] { return matjson::Value(playerbox::sizeOn()); },
+                             [](matjson::Value const& val, bool) {
+                                 playerbox::setSizeOn(wantBool("hitbox_size_on", val));
+                             }});
+                v.push_back({"hitbox_width", "number", Store::Field,
+                             [] { return matjson::Value(static_cast<double>(playerbox::width())); },
+                             [](matjson::Value const& val, bool) {
+                                 playerbox::setSize(static_cast<float>(wantNumber("hitbox_width", val, 0.01, 5.0)),
+                                                    playerbox::height());
+                             }});
+                v.push_back({"hitbox_height", "number", Store::Field,
+                             [] { return matjson::Value(static_cast<double>(playerbox::height())); },
+                             [](matjson::Value const& val, bool) {
+                                 playerbox::setSize(playerbox::width(),
+                                                    static_cast<float>(wantNumber("hitbox_height", val, 0.01, 5.0)));
+                             }});
+                v.push_back({"hitbox_hold", "bool", Store::Memory,
+                             [] { return matjson::Value(playerbox::holdOn()); },
+                             [](matjson::Value const& val, bool) {
+                                 bool const on = wantBool("hitbox_hold", val);
+                                 playerbox::setHoldOn(on);
+                                 if (on && !playerbox::holdOn())
+                                     throw ToolError("hitbox_hold: open a level first");
+                             }});
+                v.push_back({"hitbox_hold_at", "number", Store::Memory,
+                             [] { return matjson::Value(static_cast<double>(playerbox::heldAt())); },
+                             [](matjson::Value const& val, bool) {
+                                 playerbox::setHeldAt(
+                                     static_cast<float>(wantNumber("hitbox_hold_at", val, -1.0e6, 1.0e6)));
+                             }});
+                v.push_back({"hitbox_keep", "bool", Store::Memory,
+                             [] { return matjson::Value(playerbox::keepsNow()); },
+                             [](matjson::Value const& val, bool) {
+                                 if (wantBool("hitbox_keep", val))
+                                     playerbox::keepNow();
                              }});
                 v.push_back({"eng_speed", "number", Store::Field,
                              [] { return matjson::Value(static_cast<double>(gb()->updater.m_speedhack)); },

@@ -13,6 +13,7 @@
 #include "core/GucciBot.hpp"
 #include "core/mcp_only.hpp"
 #include "core/platform.hpp"
+#include "hacks/player_box.hpp"
 #include "hooks/util_midhook.hpp"
 #include "mcp/mcp_server.hpp"
 #include "render/renderer.hpp"
@@ -207,6 +208,7 @@ namespace gucci::botswitch {
 
         void takeOut() {
             auto* gb = GucciEngine::get();
+            playerbox::letGo();
             gb->enabled = false;
             // Hands Click Between Frames and Superb Input Precision back
             // whatever GucciBot paused (enabled is false now, so it wants
