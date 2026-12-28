@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <system_error>
+#include <tuple>
 
 namespace gucci::macroops {
 
@@ -74,6 +75,19 @@ namespace gucci::macroops {
             x.m_type = gb::ActionType::TPS;
             x.m_tps = tps;
             return x;
+        }
+
+        gb::Action boxAction(uint32_t frame, bool player2, gb::PlayerBox const& box) {
+            gb::Action x;
+            x.m_frame = frame;
+            x.m_type = gb::ActionType::Player;
+            x.m_player2 = player2;
+            x.m_box = box;
+            return x;
+        }
+
+        bool isBox(gb::Action const& a, uint32_t frame, bool player2) {
+            return a.m_type == gb::ActionType::Player && a.m_frame == frame && a.m_player2 == player2;
         }
 
         // Refuses a result with more problems than its sources had.
@@ -151,6 +165,8 @@ namespace gucci::macroops {
             else
                 atom.m_actions.push_back(tpsAction(t.frame, t.tps));
         }
+        for (auto const& b : f.boxes)
+            atom.m_actions.push_back(boxAction(std::max(b.frame, kFirstFrame), b.player2, b.box));
         m.actions = std::move(atom.m_actions);
         sortByFrame(m.actions);
         return m;
@@ -182,6 +198,8 @@ namespace gucci::macroops {
                 f.deaths.push_back({a.m_frame, static_cast<uint8_t>(a.m_type)});
             else if (a.m_type == gb::ActionType::TPS && a.m_frame > 0 && validTps(a.m_tps))
                 f.tpsChanges.push_back({a.m_frame, a.m_tps});
+            else if (a.m_type == gb::ActionType::Player && a.m_box.valid())
+                f.boxes.push_back({a.m_frame, a.m_player2, a.m_box});
             else if (a.isInput() && a.m_subtick > 0.0 && a.m_subtick < 1.0)
                 f.subticks.push_back(
                     {a.m_frame, static_cast<uint8_t>(a.m_type), a.m_holding, a.m_player2, a.m_subtick});
@@ -251,6 +269,8 @@ namespace gucci::macroops {
                 s.resets++;
             } else if (a.m_type == gb::ActionType::TPS) {
                 s.tpsChanges++;
+            } else if (a.m_type == gb::ActionType::Player) {
+                s.boxes++;
             }
             s.lastFrame = std::max(s.lastFrame, a.m_frame);
         }
@@ -312,6 +332,55 @@ namespace gucci::macroops {
         return true;
     }
 
+    gb::PlayerBox boxBefore(Macro const& m, uint32_t frame, bool player2) {
+        gb::PlayerBox box;
+        for (auto const& a : m.actions) {
+            if (a.m_frame >= frame)
+                break;
+            if (a.m_type == gb::ActionType::Player && a.m_player2 == player2)
+                box = a.m_box;
+        }
+        return box;
+    }
+
+    std::vector<BoxChange> boxChanges(Macro const& m) {
+        std::vector<BoxChange> out;
+        for (auto const& a : m.actions)
+            if (a.m_type == gb::ActionType::Player)
+                out.push_back({a.m_frame, a.m_player2, a.m_box});
+        return out;
+    }
+
+    bool setBox(Macro& m, uint32_t frame, bool player2, gb::PlayerBox const& box, std::string* error) {
+        if (frame < kFirstFrame || !box.valid()) {
+            if (error)
+                *error = frame < kFirstFrame
+                             ? "The first frame a macro can change something on is frame 1."
+                             : "The width and the height have to be between " + num(gb::PlayerBox::kMin) + " and " +
+                                   num(gb::PlayerBox::kMax) + ".";
+            return false;
+        }
+        for (auto& a : m.actions) {
+            if (isBox(a, frame, player2)) {
+                a.m_box = box;
+                return true;
+            }
+        }
+        auto at = std::upper_bound(m.actions.begin(), m.actions.end(), frame,
+                                   [](uint32_t f, gb::Action const& a) { return f < a.m_frame; });
+        m.actions.insert(at, boxAction(frame, player2, box));
+        return true;
+    }
+
+    bool removeBox(Macro& m, uint32_t frame, bool player2) {
+        auto it = std::find_if(m.actions.begin(), m.actions.end(),
+                               [&](gb::Action const& a) { return isBox(a, frame, player2); });
+        if (it == m.actions.end())
+            return false;
+        m.actions.erase(it);
+        return true;
+    }
+
     // ------------------------------------------------------------------ trim
 
     Outcome trim(Macro const& src, uint32_t start, uint32_t end, bool rebase) {
@@ -349,6 +418,16 @@ namespace gucci::macroops {
         for (int lane = 0; lane < 6; ++lane)
             if (inherited[lane])
                 out.push_back(input(start, lane, true));
+        // So is a box changed before it.
+        bool boxed = false;
+        for (bool p2 : {false, true}) {
+            auto const box = boxBefore(src, start, p2);
+            if (box.plain() ||
+                std::any_of(a.begin() + i0, a.begin() + i1, [&](gb::Action const& x) { return isBox(x, start, p2); }))
+                continue;
+            out.push_back(boxAction(start, p2, box));
+            boxed = true;
+        }
 
         // The recorder writes a release after a respawn let go of a button
         // (Check Macro's ReleaseAfterReset). Cut away from the death before
@@ -405,6 +484,8 @@ namespace gucci::macroops {
         std::string notes;
         if (anyInherited)
             notes += "A button held into the range is pressed again on its first frame. ";
+        if (boxed)
+            notes += "The player's hitbox is what it was there. ";
         if (dropped)
             notes += std::to_string(dropped) + " release(s) that only followed a death before the range were left out. ";
         if (rebase && start > kFirstFrame)
@@ -458,6 +539,16 @@ namespace gucci::macroops {
         bool const tpsJoin = std::fabs(endA - startB) > 1e-9;
         if (tpsJoin)
             out.push_back(tpsAction(base + kFirstFrame, startB));
+        // B started with the player as GD has it.
+        bool boxJoin = false;
+        for (bool p2 : {false, true}) {
+            if (boxBefore(a, 0xFFFFFFFFu, p2).plain() ||
+                std::any_of(b.actions.begin(), b.actions.end(),
+                            [&](gb::Action const& x) { return isBox(x, kFirstFrame, p2); }))
+                continue;
+            out.push_back(boxAction(base + kFirstFrame, p2, {}));
+            boxJoin = true;
+        }
 
         for (auto x : b.actions) {
             x.m_frame += base;
@@ -479,6 +570,8 @@ namespace gucci::macroops {
             notes += "A ended holding a button; it's let go of before B starts. ";
         if (tpsJoin)
             notes += "TPS changes from " + num(endA) + " to " + num(startB) + " where B starts. ";
+        if (boxJoin)
+            notes += "The player's hitbox is back to normal where B starts. ";
         notes += headerNotes(a, b);
         if (o.carriedProblems)
             notes += std::to_string(o.carriedProblems) + " problem(s) came from the sources. ";
@@ -573,6 +666,24 @@ namespace gucci::macroops {
         });
         if (tpsJoin && !bSetsTps)
             out.push_back(tpsAction(at, rateB));
+        // A player's box: how B has it there. (A change on `at` that says what
+        // A has already is the one Trim puts at a stretch's start.)
+        bool boxJoin = false;
+        for (bool p2 : {false, true}) {
+            auto const boxA = boxBefore(a, at, p2);
+            auto const own = std::find_if(b.actions.begin() + startB, b.actions.end(),
+                                          [&](gb::Action const& x) { return isBox(x, at, p2); });
+            if (own != b.actions.end()) {
+                if (startB == 0 && own->m_box == boxA)
+                    skip[static_cast<size_t>(own - b.actions.begin())] = true;
+                continue;
+            }
+            auto const boxB = boxBefore(b, at, p2);
+            if (boxA == boxB)
+                continue;
+            out.push_back(boxAction(at, p2, boxB));
+            boxJoin = true;
+        }
 
         std::vector<size_t> fromB;  // where in B each action from outB on came from
         size_t const outB = out.size();
@@ -624,6 +735,8 @@ namespace gucci::macroops {
             notes += "TPS changes from " + num(rateA) + " to " + num(rateB) +
                      " there; if B ran at that rate from the start of the level, the frame isn't the same moment "
                      "in both. ";
+        if (boxJoin)
+            notes += "The player's hitbox goes from A's to B's there. ";
         if (dropped)
             notes += std::to_string(dropped) + " release(s) that only followed a death in B before it were left out. ";
         notes += headerNotes(a, b);
@@ -721,16 +834,15 @@ namespace gucci::macroops {
             }
         }
 
-        // Deaths, restarts and TPS changes: the same type on the same frame
-        // is the same event.
-        auto events = [](Actions const& src) {
+        // Deaths, restarts, TPS changes and the players' boxes: the same type
+        // on the same frame (and for the same player) is the same event.
+        auto const order = [](gb::Action const* x) { return std::tuple(x->m_frame, x->m_type, x->m_player2); };
+        auto events = [&order](Actions const& src) {
             std::vector<gb::Action const*> v;
             for (auto const& x : src)
                 if (!x.isInput())
                     v.push_back(&x);
-            std::stable_sort(v.begin(), v.end(), [](auto* x, auto* y) {
-                return x->m_frame != y->m_frame ? x->m_frame < y->m_frame : x->m_type < y->m_type;
-            });
+            std::stable_sort(v.begin(), v.end(), [&](auto* x, auto* y) { return order(x) < order(y); });
             return v;
         };
         auto const EA = events(a.actions);
@@ -741,6 +853,8 @@ namespace gucci::macroops {
             it.type = x->m_type;
             (inA ? it.frameA : it.frameB) = x->m_frame;
             (inA ? it.valueA : it.valueB) = x->m_tps;
+            it.player2 = x->m_player2;
+            (inA ? it.boxA : it.boxB) = x->m_box;
             d.items.push_back(it);
             (inA ? d.onlyA : d.onlyB)++;
         };
@@ -748,7 +862,17 @@ namespace gucci::macroops {
         while (i < EA.size() && j < EB.size()) {
             auto const* x = EA[i];
             auto const* y = EB[j];
-            if (x->m_frame == y->m_frame && x->m_type == y->m_type) {
+            if (order(x) == order(y)) {
+                if (x->m_type == gb::ActionType::Player && !(x->m_box == y->m_box)) {
+                    DiffItem it;
+                    it.kind = DiffKind::BoxDiffers;
+                    it.type = x->m_type;
+                    it.frameA = it.frameB = x->m_frame;
+                    it.player2 = x->m_player2;
+                    it.boxA = x->m_box;
+                    it.boxB = y->m_box;
+                    d.items.push_back(it);
+                }
                 if (x->m_type == gb::ActionType::TPS && x->m_tps != y->m_tps) {
                     DiffItem it;
                     it.kind = DiffKind::TpsDiffers;
@@ -760,7 +884,7 @@ namespace gucci::macroops {
                     d.tps++;
                 }
                 ++i, ++j;
-            } else if (x->m_frame < y->m_frame || (x->m_frame == y->m_frame && x->m_type < y->m_type)) {
+            } else if (order(x) < order(y)) {
                 onlyEvent(EA[i++], true);
             } else {
                 onlyEvent(EB[j++], false);

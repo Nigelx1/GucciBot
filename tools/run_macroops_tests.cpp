@@ -6,6 +6,8 @@
 #include "tools/macro_ops.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <random>
 
@@ -39,6 +41,15 @@ static gb::Action ev(uint32_t f, T t, double tps = 0.0) {
     return a;
 }
 
+static gb::Action box(uint32_t f, float x, float y, bool p2 = false, bool held = false, float height = 0.f) {
+    gb::Action a;
+    a.m_frame = f;
+    a.m_type = T::Player;
+    a.m_player2 = p2;
+    a.m_box = {x, y, held, height};
+    return a;
+}
+
 static Macro mk(Actions a, float tps = 240.f) {
     Macro m;
     m.header.tps = tps;
@@ -60,7 +71,8 @@ static bool same(Actions const& x, Actions const& y) {
         return false;
     for (size_t i = 0; i < x.size(); ++i)
         if (x[i].m_frame != y[i].m_frame || x[i].m_type != y[i].m_type || x[i].m_holding != y[i].m_holding ||
-            x[i].m_player2 != y[i].m_player2 || x[i].m_tps != y[i].m_tps || x[i].m_subtick != y[i].m_subtick)
+            x[i].m_player2 != y[i].m_player2 || x[i].m_tps != y[i].m_tps || x[i].m_subtick != y[i].m_subtick ||
+            !(x[i].m_box == y[i].m_box))
             return false;
     return true;
 }
@@ -290,6 +302,102 @@ int main() {
         CHECK(badJoin == 0);
     }
 
+    // every tick with the hitbox it had: the same, for a player's box
+    {
+        using Both = std::array<gb::PlayerBox, 2>;
+        auto const played = [](Macro const& m, uint32_t last) {
+            std::vector<Both> out(1);
+            Both now{};
+            size_t index = 0;
+            for (uint32_t f = 1; f <= last; ++f) {
+                for (; index < m.actions.size() && m.actions[index].m_frame == f; ++index)
+                    if (auto const& x = m.actions[index]; x.m_type == T::Player)
+                        now[x.m_player2] = x.m_box;
+                out.push_back(now);
+            }
+            return out;
+        };
+        std::mt19937 rng(20261228);
+        float const sizes[] = {0.1f, 0.5f, 1.f, 1.f, 2.f};
+        auto const randomMacro = [&] {
+            Actions a;
+            bool down = false;
+            for (uint32_t f = 1; f <= 120; ++f) {
+                if (rng() % 5 == 0 || f == 120)
+                    a.push_back(in(f, f == 120 ? false : (down = !down)));
+                for (bool p2 : {false, true})
+                    if (rng() % 12 == 0)
+                        a.push_back(box(f, sizes[rng() % 5], sizes[rng() % 5], p2, rng() % 4 == 0, float(rng() % 300)));
+            }
+            if (!down)
+                std::erase_if(a, [](gb::Action const& x) { return x.m_frame == 120 && x.m_type == T::Jump; });
+            return mk(a);
+        };
+        int trims = 0, merges = 0, joins = 0, badFile = 0, badTrim = 0, badMerge = 0, badJoin = 0;
+        for (int it = 0; it < 500; ++it) {
+            auto const a = randomMacro(), b = randomMacro();
+            auto const ra = played(a, 120), rb = played(b, 120);
+            badFile += !(played(roundTrip(a), 120) == ra);
+            uint32_t const s = 1 + rng() % 100, e = s + rng() % 60;
+            bool const rebase = it % 2 == 0;
+            if (auto const o = trim(a, s, e, rebase); o.ok) {
+                trims++;
+                auto const r = played(o.macro, 200);
+                for (uint32_t f = s; f <= std::min<uint32_t>(e, 120); ++f)
+                    badTrim += !(r[rebase ? f - s + 1 : f] == ra[f]);
+            }
+            uint32_t const gap = rng() % 5;
+            if (auto const o = merge(a, b, gap); o.ok) {
+                merges++;
+                uint32_t const base = a.actions.back().m_frame + gap;
+                auto const r = played(o.macro, base + 120);
+                for (uint32_t f = 1; f <= base; ++f)
+                    badMerge += !(r[f] == ra[std::min<uint32_t>(f, 120)]);
+                for (uint32_t f = 1; f <= 120; ++f)
+                    badMerge += !(r[base + f] == rb[f]);
+            }
+            uint32_t const at = 2 + rng() % 100;
+            if (auto const o = join(a, b, at); o.ok) {
+                joins++;
+                auto const r = played(o.macro, 120);
+                for (uint32_t f = 1; f <= 120; ++f)
+                    badJoin += !(r[f] == (f < at ? ra[f] : rb[f]));
+            }
+        }
+        CHECK(trims > 300 && merges > 300 && joins > 200);
+        CHECK(badFile == 0);
+        CHECK(badTrim == 0);
+        CHECK(badMerge == 0);
+        CHECK(badJoin == 0);
+    }
+
+    // a player's box: added, changed, taken out, asked for, compared
+    {
+        auto m = mk({in(10, true), in(20, false), in(30, true), in(40, false)});
+        std::string err;
+        CHECK(!setBox(m, 0, false, {0.5f, 0.5f}, &err) && !err.empty());
+        CHECK(!setBox(m, 5, false, {0.f, 1.f}, &err) && !setBox(m, 5, false, {1.f, 9.f}, &err));
+        CHECK(!setBox(m, 5, false, {1.f, std::nanf("")}, &err));
+        CHECK(setBox(m, 20, false, {0.5f, 0.25f}, &err) && setBox(m, 20, true, {1.f, 1.f, true, 315.f}, &err));
+        CHECK(m.actions.size() == 6 && m.actions[1].m_type == T::Jump && m.actions[2].m_box.y == 0.25f);
+        CHECK(setBox(m, 20, false, {0.5f, 0.75f}, &err) && m.actions.size() == 6);
+        CHECK(boxBefore(m, 20, false).plain() && boxBefore(m, 21, false).y == 0.75f && boxBefore(m, 21, true).held);
+        CHECK(stats(m).boxes == 2 && stats(m).inputs == 4 && stats(m).problems == 0);
+        auto const changes = boxChanges(m);
+        CHECK(changes.size() == 2 && !changes[0].player2 && changes[1].player2 && changes[1].box.height == 315.f);
+        CHECK(same(roundTrip(m).actions, m.actions));
+
+        auto n = m;
+        CHECK(diff(m, n, 5).identical());
+        n.actions[2].m_box.x = 0.6f;
+        auto const d = diff(m, n, 5);
+        CHECK(d.items.size() == 1 && d.items[0].kind == DiffKind::BoxDiffers && !d.items[0].player2 &&
+              d.items[0].boxA.x == 0.5f && d.items[0].boxB.x == 0.6f);
+        CHECK(removeBox(n, 20, false) && !removeBox(n, 20, false) && n.actions.size() == 5);
+        auto const e = diff(m, n, 5);
+        CHECK(e.onlyA == 1 && e.onlyB == 0 && e.items.size() == 1 && e.items[0].boxA.y == 0.75f);
+    }
+
     // diff
     {
         auto a = mk({in(10, true), in(20, false), in(30, true), in(40, false), ev(50, T::TPS, 480.0)});
@@ -327,6 +435,10 @@ int main() {
                 }
                 if (rng() % 30 == 0) {
                     a.push_back(ev(f, T::TPS, 120.0 + (rng() % 4) * 120.0));
+                    continue;
+                }
+                if (rng() % 30 == 0) {
+                    a.push_back(box(f, 0.01f * float(1 + a.size()), 1.f));  // never what it was already
                     continue;
                 }
                 int lane = (int)(rng() % 6);

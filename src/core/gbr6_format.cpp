@@ -11,6 +11,9 @@
 
 namespace gucci {
 
+    // One of the PBOX chunk's changes.
+    static constexpr size_t kBoxBytes = 4 + 1 + 3 * 4;
+
     template <typename T> static void writeLE(std::vector<uint8_t>& buf, T v) {
         size_t pos = buf.size();
         buf.resize(pos + sizeof(T));
@@ -440,7 +443,7 @@ namespace gucci {
         // byte what the format wrote before.
         bool const hasVersion = !header.gdVersion.empty() || !header.gbVersion.empty();
         bool const hasStart = header.startKind != startkind::Unknown || header.startRules != 0;
-        if (hasVersion || hasStart)
+        if (hasVersion || hasStart || !boxes.empty())
             buf.insert(buf.end(), GBR6_EXT_MAGIC, GBR6_EXT_MAGIC + 4);
         if (hasVersion) {
             std::vector<uint8_t> chunk;
@@ -455,6 +458,18 @@ namespace gucci {
             writeLE<uint32_t>(buf, 2u);
             buf.push_back(header.startKind);
             buf.push_back(header.startRules);
+        }
+        if (!boxes.empty()) {
+            buf.insert(buf.end(), GBR6_CHUNK_BOXES, GBR6_CHUNK_BOXES + 4);
+            writeLE<uint32_t>(buf, static_cast<uint32_t>(4 + boxes.size() * kBoxBytes));
+            writeLE<uint32_t>(buf, static_cast<uint32_t>(boxes.size()));
+            for (auto const& b : boxes) {
+                writeLE<uint32_t>(buf, b.frame);
+                buf.push_back(static_cast<uint8_t>((b.player2 ? 1 : 0) | (b.box.held ? 2 : 0)));
+                writeLE<float>(buf, b.box.x);
+                writeLE<float>(buf, b.box.y);
+                writeLE<float>(buf, b.box.held ? b.box.height : 0.f);
+            }
         }
 
         return buf;
@@ -559,6 +574,23 @@ namespace gucci {
                             f.header.startKind = startkind::kindFromByte(data[p]);
                             // Rules from a later GucciBot: the ones this one has.
                             f.header.startRules = std::min(data[p + 1], startkind::kRules);
+                        } else if (std::memcmp(tag, GBR6_CHUNK_BOXES, 4) == 0) {
+                            size_t q = p;
+                            uint32_t const count = readLE<uint32_t>(data, q, end);
+                            for (uint32_t i = 0; i < count && end - q >= kBoxBytes; ++i) {
+                                GBR6Box b;
+                                b.frame = readLE<uint32_t>(data, q, end);
+                                uint8_t const bits = readLE<uint8_t>(data, q, end);
+                                b.player2 = bits & 1;
+                                b.box.held = bits & 2;
+                                b.box.x = readLE<float>(data, q, end);
+                                b.box.y = readLE<float>(data, q, end);
+                                b.box.height = readLE<float>(data, q, end);
+                                // As with a rate: one that can't be is never
+                                // handed to the engine.
+                                if (b.box.valid())
+                                    f.boxes.push_back(b);
+                            }
                         }
                         p = end;
                     }

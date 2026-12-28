@@ -877,7 +877,7 @@ namespace gucci::edit {
     bool same(gb::Action const& x, gb::Action const& y) {
         return x.m_frame == y.m_frame && x.m_type == y.m_type && x.m_holding == y.m_holding &&
                x.m_player2 == y.m_player2 && std::bit_cast<uint64_t>(x.m_tps) == std::bit_cast<uint64_t>(y.m_tps) &&
-               std::bit_cast<uint64_t>(x.m_subtick) == std::bit_cast<uint64_t>(y.m_subtick);
+               std::bit_cast<uint64_t>(x.m_subtick) == std::bit_cast<uint64_t>(y.m_subtick) && x.m_box == y.m_box;
     }
 
     uint64_t fingerprint(Actions const& a) {
@@ -892,6 +892,11 @@ namespace gucci::edit {
                 (uint64_t(x.m_holding) << 40) | (uint64_t(x.m_player2) << 41));
             mix(std::bit_cast<uint64_t>(x.m_tps));
             mix(std::bit_cast<uint64_t>(x.m_subtick));
+            if (x.m_type == gb::ActionType::Player) {
+                auto const& b = x.m_box;
+                mix(uint64_t(std::bit_cast<uint32_t>(b.x)) << 32 | std::bit_cast<uint32_t>(b.y));
+                mix(uint64_t(b.held) << 32 | std::bit_cast<uint32_t>(b.held ? b.height : 0.f));
+            }
         }
         mix(a.size());
         return h;

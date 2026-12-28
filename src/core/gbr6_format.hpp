@@ -25,6 +25,10 @@
 // Chunk "STRT" (2026-12-22): two bytes, how the run started (startkind::Kind)
 // and the start rules it was recorded under (startkind::kRules).
 #define GBR6_CHUNK_START "STRT"
+// Chunk "PBOX": the changes of the players' boxes (gb::ActionType::Player). A
+// u32 count, then for each: u32 frame, a byte (1: player 2's, 2: held at a
+// height), and three floats: the width, the height, the height it's held at.
+#define GBR6_CHUNK_BOXES "PBOX"
 
 namespace gucci {
 
@@ -70,6 +74,13 @@ namespace gucci {
     struct GBR6TpsChange {
         uint32_t frame = 0;
         double tps = 240.0;
+    };
+
+    // From this frame on a player's box is this one.
+    struct GBR6Box {
+        uint32_t frame = 0;
+        bool player2 = false;
+        gb::PlayerBox box;
     };
 
     struct GBR6Input {
@@ -164,6 +175,7 @@ namespace gucci {
         std::vector<GBR6Death> deaths;
         std::vector<GBR6Subtick> subticks;
         std::vector<GBR6TpsChange> tpsChanges;
+        std::vector<GBR6Box> boxes;
 
         void decode();
 

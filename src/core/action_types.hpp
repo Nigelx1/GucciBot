@@ -1,7 +1,8 @@
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
-#include <algorithm>
 
 namespace gucci {
 
@@ -15,6 +16,28 @@ namespace gucci {
             Restart = 11,
             RestartFull = 12,
             TPS = 20,
+            Player = 30,
+        };
+
+        // The size of a player's hitbox and a height it is held at
+        // (hacks/player_box.hpp). As GD has the player: 1, 1, not held.
+        struct PlayerBox {
+            static constexpr float kMin = 0.01f, kMax = 5.f;
+
+            float x = 1.f;       // the hitbox's width, times GD's own
+            float y = 1.f;       // its height, the same way
+            bool held = false;   // kept at `height`, whatever would move it
+            float height = 0.f;  // of the player's middle, in GD's units
+
+            bool sized() const { return x != 1.f || y != 1.f; }
+            bool plain() const { return !sized() && !held; }
+            bool valid() const {
+                return x >= kMin && x <= kMax && y >= kMin && y <= kMax &&
+                       (!held || std::abs(height) <= 1.0e6f);  // false for a NaN too
+            }
+            bool operator==(PlayerBox const& o) const {
+                return x == o.x && y == o.y && held == o.held && (!held || height == o.height);
+            }
         };
 
         struct Action {
@@ -31,6 +54,8 @@ namespace gucci {
             // the physics step instead of at its start. Last so every brace
             // initialiser in the codebase still means what it meant.
             double m_subtick = 0.0;
+            // ActionType::Player: what m_player2's player has from this tick on.
+            PlayerBox m_box{};
 
             bool operator<(const Action& o) const {
                 return m_frame < o.m_frame;
@@ -100,6 +125,17 @@ namespace gucci {
             }
             void addTpsChange(uint32_t frame, double tps) {
                 m_actions.push_back({frame, ActionType::TPS, false, false, tps});
+            }
+            // Changed twice before one tick, only the last one ever counts.
+            void addBox(uint32_t frame, bool player2, PlayerBox const& box) {
+                for (auto it = m_actions.rbegin(); it != m_actions.rend() && it->m_frame == frame; ++it)
+                    if (it->m_type == ActionType::Player && it->m_player2 == player2) {
+                        it->m_box = box;
+                        return;
+                    }
+                Action a{frame, ActionType::Player, false, player2};
+                a.m_box = box;
+                m_actions.push_back(a);
             }
             void clipFrom(uint32_t frame) {
                 m_actions.erase(std::remove_if(m_actions.begin(),

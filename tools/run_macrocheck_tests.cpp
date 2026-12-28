@@ -2,6 +2,7 @@
 // run_tests.bat.
 #include "tools/macro_check.hpp"
 
+#include <cmath>
 #include <cstdio>
 
 using namespace gucci;
@@ -98,6 +99,17 @@ int main() {
         cases++;
         auto r = check({ev(0, T::TPS, 240.0), ev(5, T::TPS, 0.0), ev(6, T::TPS, -1.0)});
         CHECK(r.findings.size() == 2 && r.findings[0].problem == Problem::BadValue);
+    }
+    // a player's box: the ones a player can have are fine, and it's no input
+    {
+        cases++;
+        auto a = ev(5, T::Player), b = ev(6, T::Player), c = ev(7, T::Player);
+        a.m_box = {0.5f, 2.f, true, 300.f};
+        b.m_box = {0.f, 1.f};
+        c.m_box = {1.f, 1.f, true, std::nanf("")};
+        CHECK(check({in(1, true), a, in(9, false)}).ok());
+        auto r = check({a, b, c});
+        CHECK(r.findings.size() == 2 && r.findings[0].problem == Problem::BadValue && r.findings[0].index == 1);
     }
     // an unknown type
     {

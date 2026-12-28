@@ -67,6 +67,7 @@ namespace gucci::macroops {
         uint32_t resets = 0;     // deaths and restarts in the macro
         uint32_t subticks = 0;   // inputs with a sub-tick offset
         uint32_t tpsChanges = 0;
+        uint32_t boxes = 0;      // changes of a player's hitbox or its held height
         uint32_t lastFrame = 0;  // frame of the last action
         uint32_t problems = 0;   // Check Macro findings
         bool player2 = false;    // any P2 input
@@ -92,6 +93,21 @@ namespace gucci::macroops {
     bool setTpsChange(Macro& m, uint32_t frame, double tps, std::string* error);
     bool removeTpsChange(Macro& m, uint32_t frame);
 
+    // What a player has once every action before `frame` has been handed over.
+    gb::PlayerBox boxBefore(Macro const& m, uint32_t frame, bool player2);
+
+    struct BoxChange {
+        uint32_t frame = 0;
+        bool player2 = false;
+        gb::PlayerBox box;
+    };
+    std::vector<BoxChange> boxChanges(Macro const& m);
+
+    // The same for a player's box: added at `frame`, or the one already there
+    // changed. False (and why) for frame 0 or a size no player can have.
+    bool setBox(Macro& m, uint32_t frame, bool player2, gb::PlayerBox const& box, std::string* error);
+    bool removeBox(Macro& m, uint32_t frame, bool player2);
+
     // ---- building new macros
 
     struct Outcome {
@@ -106,14 +122,15 @@ namespace gucci::macroops {
     // into the range is pressed again on `start`; one held past `end` that the
     // source lets go of later is released on end + 1, so every press in the
     // result has its release. The header's TPS becomes the rate in effect at
-    // `start`. With rebase, everything moves so `start` lands on frame 1, the
-    // first frame playback hands over.
+    // `start`, and a hitbox changed before it is changed on `start`. With
+    // rebase, everything moves so `start` lands on frame 1, the first frame
+    // playback hands over.
     Outcome trim(Macro const& src, uint32_t start, uint32_t end, bool rebase);
 
     // B after A: B's frame f becomes (A's last frame + gap) + f. A button A
     // still holds at its end is let go of before B starts, and if B starts at
     // a different TPS than A ends at, a TPS change is put on B's first frame.
-    // The header (level, seed) is A's.
+    // The same for a player's box. The header (level, seed) is A's.
     Outcome merge(Macro const& a, Macro const& b, uint32_t gap);
 
     // Two attempts at one level made into one: A up to frame `at`, B from it
@@ -121,7 +138,7 @@ namespace gucci::macroops {
     // after A instead). Both can be whole macros: what A does from `at` on and
     // what B did before it are left out, and each button goes from how A holds
     // it there to how B does, with one press or release on `at` if they
-    // differ. A button A holds and a cut B (nothing before `at`) presses right
+    // differ, and a player's box the same way. A button A holds and a cut B (nothing before `at`) presses right
     // on `at` stays held: that press is the one Trim puts at the start of a
     // hold. So a macro trimmed in two and joined is the macro again.
     // `at` 0 is B's first action, if A does nothing more after it (both cut
@@ -138,6 +155,7 @@ namespace gucci::macroops {
         OnlyB,          // an action only B has
         SubtickDiffers, // the same input on the same frame, at a different point in it
         TpsDiffers,     // a TPS change on the same frame, to a different rate
+        BoxDiffers,     // a player's box changed on the same frame, to another one
     };
 
     struct DiffItem {
@@ -149,6 +167,8 @@ namespace gucci::macroops {
         uint32_t frameB = 0;   // OnlyA: unused
         double valueA = 0.0;   // sub-tick offset or TPS
         double valueB = 0.0;
+        bool player2 = false;  // a box's player
+        gb::PlayerBox boxA, boxB;
         uint32_t frame() const { return kind == DiffKind::OnlyB ? frameB : frameA; }
     };
 

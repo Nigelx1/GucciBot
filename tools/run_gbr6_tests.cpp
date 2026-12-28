@@ -7,9 +7,11 @@
 #include "core/gbr6_format.hpp"
 #include "core/running_tick.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 using namespace gucci;
 
@@ -222,6 +224,52 @@ int main() {
         auto old = GBR6File::deserialize(bytes.data(), bytes.size());
         CHECK(old.has_value() && old->tpsChanges.empty() && old->p1Inputs.size() == 4);
         CHECK(old->subticks.size() == (variant & 2 ? 3u : 0u));
+    }
+    // The players' boxes, in the extension tail: alone, with the others, and
+    // for a reader that doesn't know them.
+    for (int variant = 0; variant < 8; ++variant) {
+        auto f = make(variant & 1, variant & 2);
+        if (variant & 4) {
+            f.header.gdVersion = "2.2091";
+            f.header.startKind = startkind::Free;
+        }
+        auto const without = f.serialize();
+        f.boxes.push_back({1, false, {0.5f, 0.1f}});
+        f.boxes.push_back({12, true, {1.f, 1.f, true, 315.25f}});
+        f.boxes.push_back({28, false, {}});
+        auto bytes = f.serialize();
+        CHECK(bytes.size() == without.size() + (variant & 4 ? 0 : 4) + 8 + 4 + 3 * 17);
+        auto g = GBR6File::deserialize(bytes.data(), bytes.size());
+        CHECK(g.has_value() && g->boxes.size() == 3);
+        CHECK(g->boxes[0].frame == 1 && !g->boxes[0].player2 && g->boxes[0].box == (gb::PlayerBox{0.5f, 0.1f}));
+        CHECK(g->boxes[1].player2 && g->boxes[1].box == (gb::PlayerBox{1.f, 1.f, true, 315.25f}));
+        CHECK(g->boxes[2].box.plain());
+        CHECK(g->header.gdVersion == f.header.gdVersion && g->header.startKind == f.header.startKind);
+        CHECK(g->p1Inputs.size() == 4 && g->p2Inputs.size() == 2);
+        // cut off in the middle of a change: the whole ones before it stay
+        for (size_t cut = 1; cut < 3 * 17; ++cut) {
+            auto h = GBR6File::deserialize(bytes.data(), bytes.size() - cut);
+            CHECK(h.has_value() && h->p1Inputs.size() == 4);
+        }
+        // another tag, as a reader from before them sees it
+        auto const tag = std::search(bytes.begin(), bytes.end(), GBR6_CHUNK_BOXES, GBR6_CHUNK_BOXES + 4);
+        CHECK(tag != bytes.end());
+        *tag = 'X';
+        auto old = GBR6File::deserialize(bytes.data(), bytes.size());
+        CHECK(old.has_value() && old->boxes.empty() && old->p1Inputs.size() == 4 &&
+              old->header.gdVersion == f.header.gdVersion);
+    }
+    // a hitbox no player can have is dropped on load
+    {
+        auto f = make(false, false);
+        f.boxes.push_back({5, false, {0.f, 1.f}});
+        f.boxes.push_back({6, false, {1.f, std::numeric_limits<float>::quiet_NaN()}});
+        f.boxes.push_back({7, false, {1.f, 1.f, true, std::numeric_limits<float>::infinity()}});
+        f.boxes.push_back({8, false, {100.f, 1.f}});
+        f.boxes.push_back({9, false, {0.3f, 1.f}});
+        auto bytes = f.serialize();
+        auto g = GBR6File::deserialize(bytes.data(), bytes.size());
+        CHECK(g.has_value() && g->boxes.size() == 1 && g->boxes[0].frame == 9);
     }
     // a rate that is not a positive number is dropped on load
     {

@@ -11,8 +11,8 @@
 //     restart cut that lane's hold, when it is only noted (Absense's
 //     ReleaseAfterReset: the recorder writes those),
 //   - an action at a lower frame than the one before is Unsorted,
-//   - an unknown type, or a TPS change that is not a positive finite
-//     number, is a BadValue.
+//   - an unknown type, a TPS change that is not a positive finite number, or
+//     a hitbox no player can have, is a BadValue.
 // Holds still open at the end, and holds a death or restart cut, are counted
 // as information, not problems.
 //
@@ -37,7 +37,7 @@ namespace gucci::macrocheck {
             case Problem::DoublePress: return "pressed again before a release";
             case Problem::OrphanRelease: return "release with no press before it";
             case Problem::Unsorted: return "earlier frame than the action before it";
-            case Problem::BadValue: return "invalid type or TPS value";
+            case Problem::BadValue: return "invalid type, TPS or hitbox size";
         }
         return "?";
     }
@@ -81,6 +81,8 @@ namespace gucci::macrocheck {
                 return true;
             case gb::ActionType::TPS:
                 return std::isfinite(a.m_tps) && a.m_tps > 0.0;
+            case gb::ActionType::Player:
+                return a.m_box.valid();
         }
         return false;
     }
@@ -115,7 +117,7 @@ namespace gucci::macrocheck {
 
             int const lane = laneOf(a);
             if (lane < 0)
-                continue;  // TPS
+                continue;  // TPS, a player's box
 
             if (a.m_holding) {
                 if (held[lane])
