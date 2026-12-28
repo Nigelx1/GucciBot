@@ -943,10 +943,12 @@ void AbsensePathfinder::saveFurthest() {
     // version; the loaded macro keeps its own.
     auto const madeOn = rs.m_madeOnGd;
     auto const madeWith = rs.m_madeWithGb;
+    auto const physics = rs.m_physics;
     rs.stampMadeHere();
     rs.save(path);
     rs.m_madeOnGd = madeOn;
     rs.m_madeWithGb = madeWith;
+    rs.m_physics = physics;
     rs.m_actionAtom.m_actions = std::move(live);
     m_stats.message += " - furthest path saved as " + name;
     log("furthest path (tick %llu) saved as %s", (unsigned long long)m_stats.bestTick, name.c_str());

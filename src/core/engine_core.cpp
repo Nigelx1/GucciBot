@@ -1697,6 +1697,7 @@ namespace gucci {
             m_madeOnGd = currentGdVersion();
         if (m_madeWithGb != MOD_VERSION)
             m_madeWithGb = MOD_VERSION;
+        m_physics = legacy::on() ? legacy::kPhysics : 0;
     }
 
     // GucciBot (2026-12-22): GD copies m_freezeStartCamera into m_unk322a in
@@ -2057,7 +2058,10 @@ namespace gucci {
                 playerbox::recordingGoesOn(now, start);
             } else {
                 playerbox::recordingStarts(prev == Mode::Idle || !PlayLayer::get() || replay.m_actionAtom.empty());
-                legacy::forMacro(false);
+                // An attempt that goes on (back from Calculate's trip, or taken
+                // over before the first input) keeps the rules it runs by.
+                if (prev != Mode::Playing || !PlayLayer::get())
+                    legacy::forMacro(false);
             }
         }
         if (m == Mode::Playing) {
@@ -2167,6 +2171,8 @@ namespace gucci {
         // The players keep the hitbox that part left them with (setMode saw to
         // it), GD's own if the macro hadn't begun.
         if (atom.empty())
+        // By the rules it runs by, whatever the file said.
+        replay.m_physics = legacy::on() ? legacy::kPhysics : 0;
             playerbox::recordingGoesOn({}, {});
 
         // GucciBot (2026-12-22): and it says how this run started. That's the
