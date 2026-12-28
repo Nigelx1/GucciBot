@@ -323,6 +323,12 @@ class $modify(GB7GJBaseGameLayer, GJBaseGameLayer) {
 #endif
                 if (auto* pl = PlayLayer::get(); pl && pl->m_playerDied)
                     break;
+                // GucciBot (2026-12-28): an editor playtest ends inside the
+                // tick the icon dies in. GD's own loop stops there; one more
+                // update went on with player blocks that were gone, and the
+                // game closed (a crash log from Android).
+                if (lel && lel->m_playbackMode != PlaybackMode::Playing)
+                    break;
             }
             return;
         }
