@@ -166,9 +166,15 @@ namespace gucci::legacy {
                 std::vector<GameObject*> all;
                 int most = 0;
                 bool newer = false;
+                entries.clear();
                 for (auto* o : CCArrayExt<GameObject*>(pl->m_objects)) {
                     int const type = static_cast<int>(o->m_objectType);
                     newer |= fromLater(o->m_objectID);
+                    // The triggers that say how things slide in and out.
+                    if (int const way = entryOf(o->m_objectID))
+                        if (auto* e = typeinfo_cast<EffectGameObject*>(o);
+                            e && !e->m_isTouchTriggered && !e->m_isSpawnTriggered)
+                            entries.push_back({o->getPositionX(), way});
                     // Decoration, what came later, a teleport's exit, and the spike GD
                     // puts on the start (only its own destroyPlayer knows that one
                     // doesn't kill).
@@ -185,6 +191,9 @@ namespace gucci::legacy {
                         NotificationIcon::Warning,
                         NOTIFICATION_LONG_TIME)
                         ->show();
+                std::stable_sort(entries.begin(), entries.end(), [](Entry const& a, Entry const& b) {
+                    return a.x < b.x;
+                });
                 things.resize(all.size());
                 objects = std::move(all);
                 byId.assign(static_cast<size_t>(most) + 1, -1);
@@ -207,6 +216,7 @@ namespace gucci::legacy {
                         t.lift = e->m_teleportYOffset;
                     if (speedOf(t.id) > 0)
                         t.touch = true;
+                    t.stays = o->m_isDontEnter;
                 }
             }
 
@@ -607,11 +617,17 @@ namespace gucci::legacy {
                               b.at.y,
                               why);
             }
-            void lines(Body& b, Thing const& t) override {
-                now.lines.last = &t;
-                now.lines.set(t.type, other(b));
+            Thing const* lines(Body& b, Thing const& t) override {
+                Thing const* counts = now.lines.touch(t, other(b));
                 place(b);
                 layer->playerWillSwitchMode(player(b), static_cast<GameObject*>(t.object));
+                return counts;
+            }
+            Point drawn(Thing const& t) override {
+                return drawnAt(t, now.lines, entries);
+            }
+            void mirror(bool on) override {
+                now.lines.mirror(on);
             }
             void dual(Body& b, Thing const& t, bool on) override {
                 if (on == now.both)
@@ -727,8 +743,9 @@ namespace gucci::legacy {
                 now.both = pl->m_gameState.m_isDualMode;
                 now.body[0].paired = now.body[1].paired = now.both;
                 // The floor and the ceiling of the mode it starts in, already in their place.
-                now.lines.screen =
-                    screenHeight > 0 ? screenHeight : CCDirector::get()->getWinSize().height;
+                auto const window = CCDirector::get()->getWinSize();
+                now.lines.screen = screenHeight > 0 ? screenHeight : window.height;
+                now.lines.wide = screenHeight > 0 ? screenHeight * 4.f / 3.f : window.width;
                 if (auto* from = pl->m_startPosObject) {
                     startAt.real = startAt.at = {from->getPositionX(), from->getPositionY()};
                     now.lines.last = &startAt;
@@ -749,6 +766,7 @@ namespace gucci::legacy {
             };
             std::vector<Thing> things;
             std::vector<GameObject*> objects;
+            std::vector<Entry> entries;
             std::vector<int> byId;
             std::vector<Row> rows;
             std::vector<int> rowsNow;

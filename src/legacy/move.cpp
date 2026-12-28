@@ -1,4 +1,5 @@
 #include "move.hpp"
+#include <map>
 
 namespace gucci::legacy {
     namespace {
@@ -621,9 +622,10 @@ namespace gucci::legacy {
 
     // Close to a block of the same kind it last stood on, the player lands on the same spot of it
     // again.
-    void snap(Body& b, Thing const* t) {
+    void snap(Body& b, Thing const* t, World& w) {
         if (!t)
             return;
+        Point const to = w.drawn(*t);
         if (b.snapped && b.snapped->uid != t->uid && b.snapped->type == 0) {
             float wide = 150, one = 90, up = 120, slack = 1;
             float const s = b.speed;
@@ -644,7 +646,7 @@ namespace gucci::legacy {
             }
             if (b.size != 1 && s != 0.699999988f)
                 up = s == 1.29999995f || s == 1.10000002f || s == 0.899999976f ? 90 : up;
-            Point const from = b.snapped->at, to = t->at;
+            Point const from = w.drawn(*b.snapped);
             float const sign = b.sign();
             auto const near_ = [&](float dx, float dy) {
                 return slack >= std::fabs(to.x - (from.x + dx)) && slack >= std::fabs(to.y - dy);
@@ -658,7 +660,7 @@ namespace gucci::legacy {
             }
         }
         b.snapped = t;
-        b.snapGap = static_cast<double>(b.at.x - t->at.x);
+        b.snapGap = static_cast<double>(b.at.x - to.x);
     }
 
     bool hitBlock(Body& b, Thing const* t, Rect const& part, float dt, World& w) {
@@ -744,7 +746,7 @@ namespace gucci::legacy {
                     open = false;
                 } else if (0 >= b.ySpeed || b.wasOnSlope || fast ? !covered : beside && !covered) {
                     moveTo(static_cast<double>(half) + top);
-                    snap(b, block);
+                    snap(b, block, w);
                     if (b.headHits > 0 && plain)
                         b.ySpeed = 0;
                     else
@@ -810,7 +812,7 @@ namespace gucci::legacy {
             return false;
         }
         moveTo(bottom - static_cast<double>(half));
-        snap(b, block);
+        snap(b, block, w);
         if (b.headHits > 0 && upright)
             b.ySpeed = 0;
         else
@@ -1061,15 +1063,19 @@ namespace gucci::legacy {
             bool const beyond = b.down ? b.floorY > b.at.y && b.floorY > b.last.y
                                        : b.at.y > b.ceilY && b.last.y > b.ceilY;
             if (d != 0 && !beyond && b.box().h * 0.800000012f > d) {
-                b.move(b.last.x, b.last.y);
                 w.die(b, 3);
-            }
+                if (b.dead)
+                    b.move(b.last.x, b.last.y);
+            } // with noclip it isn't put back: it would stay there for good
         }
         for (int const id : b.ceils)
             if (std::find(b.floors.begin(), b.floors.end(), id) != b.floors.end()) {
-                b.move(b.last.x, b.last.y);
                 w.die(b, 4);
-                return;
+                if (b.dead) {
+                    b.move(b.last.x, b.last.y);
+                    return;
+                }
+                break;
             }
         auto const sank = [&](Thing const* t) {
             return t && t->moved() && (b.down ? t->real.y > t->last.y : t->last.y > t->real.y);
@@ -1335,8 +1341,91 @@ namespace gucci::legacy {
         floorSlide.step(floor, seconds, false);
         ceilingSlide.step(ceiling, seconds, false);
         look.step(camera, seconds, true);
+        turning.step(turn, seconds, true);
         if (out && !ceilingSlide.on)
             floorSlides = floorSlide.on = false; // it's out: the ground is the level's again
+    }
+    int entryOf(int id) {
+        static std::map<int, int> const ways = {{22, 1},
+                                                {23, 5},
+                                                {24, 4},
+                                                {25, 6},
+                                                {26, 7},
+                                                {27, 2},
+                                                {28, 3},
+                                                {55, 10},
+                                                {56, 9},
+                                                {57, 8},
+                                                {58, 11},
+                                                {59, 12}};
+        auto const it = ways.find(id);
+        return it == ways.end() ? 0 : it->second;
+    }
+    void Lines::mirror(bool on) {
+        if (mirrored == on)
+            return;
+        mirrored = on;
+        if (turn == 0 || turn == 1)
+            turn = on ? 9.99999975e-06f : 0.999989986f;
+        turning.begin(turn, on ? 1.f : 0.f, 0.5f, 1.20000005f);
+    }
+    namespace {
+        Point entering(Thing const& t, Lines const& l, std::vector<Entry> const& entries) {
+            if (entries.empty() || t.stays)
+                return t.at;
+            constexpr float kPer = 0.0170000009f;
+            float const half = l.wide * 0.5f, center = l.drawn.left + half,
+                        off = t.at.x > center ? t.at.x - l.drawn.left - half : center - t.at.x,
+                        in = (half - off) * kPer;
+            if (in >= 1)
+                return t.at;
+            // the way that was on when it got near the edge, or the one that's on now once it's out
+            float const when = in <= 0 ? center - 75.f : t.at.x - 1 / kPer + half - 75.f,
+                        shift = (1.f - std::max(in, 0.f)) * 100.f;
+            int way = 1;
+            for (Entry const& e : entries)
+                if (e.x <= when)
+                    way = e.way;
+            bool const high = t.at.y > l.screen * 0.5f + l.drawn.camera;
+            float angle = 0;
+            switch (way) {
+            case 4:
+                return {t.at.x, t.at.y + shift};
+            case 5:
+                return {t.at.x, t.at.y - shift};
+            case 6:
+                return {t.at.x - shift, t.at.y};
+            case 7:
+                return {t.at.x + shift, t.at.y};
+            case 8:
+                angle = high ? 135.f : 45.f;
+                break;
+            case 9:
+                angle = high ? -135.f : -45.f;
+                break;
+            case 10:
+                break; // any way at all: down will do
+            case 11:
+                angle = high ? 180.f : 0.f;
+                break;
+            case 12:
+                angle = high ? 0.f : 180.f;
+                break;
+            default:
+                return t.at;
+            }
+            float const a = (angle - 90.f) * 0.0174532924f;
+            return {t.at.x + cosOf(a) * shift,
+                    t.at.y + static_cast<float>(std::sin(static_cast<double>(a))) * shift};
+        }
+    } // namespace
+    Point drawnAt(Thing const& t, Lines const& l, std::vector<Entry> const& entries) {
+        if (l.wide <= 0)
+            return t.at;
+        Point p = entering(t, l, entries);
+        if (auto const& d = l.drawn; d.turn != 0 && d.turn != 1)
+            p.x = (l.wide - (p.x - d.left) * 2.f) * (d.back ? 1.f - d.turn : d.turn) + p.x;
+        return p;
     }
     void Lines::end(Body const& b, bool two, float seconds) {
         float target = camera;
@@ -1362,6 +1451,7 @@ namespace gucci::legacy {
                 std::min(std::max(jumps ? target : (target - camera) / (rate / dt) + camera, 0.f),
                          2640.f - screen);
         jumps = false;
+        drawn = {75.f - wide * 0.5f + b.at.x, camera, turn, turn == 1 || (turn != 0 && drawn.back)};
         float const at = 1.f - camera; // the plain ground stays where it is in the level
         if ((in || floorSlides) && ((at <= floor && floorSlides) || low > 90))
             return;
@@ -1544,9 +1634,9 @@ namespace gucci::legacy {
     // --- everything else the player can touch ---
     void touch(Body& b, Thing const& t, float dt, World& w) {
         auto const portal = [&](Mode m) {
-            w.lines(b, t);
+            Thing const* const now = w.lines(b, t);
             if (m != Mode::Cube)
-                b.portalY = t.at.y;
+                b.portalY = now->at.y;
             // two icons in one mode fall in opposite directions (in a level for two players even
             // one that isn't there counts)
             if (Body* o = w.partner(b);
@@ -1619,6 +1709,7 @@ namespace gucci::legacy {
         case 14:
         case 15:
             b.portalY = t.at.y;
+            w.mirror(t.id == 45);
             break;
         case 17:
         case 18:

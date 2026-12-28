@@ -65,8 +65,9 @@ namespace gucci::legacy {
         float rot = 0, radius = 0, scale = 1,
               lift = 0; // radius: a round one; lift: how far up a teleport's exit is
         bool off = false, grouped = false, many = false, facesDown = false, touch = false,
-             turned = false; // off: switched off right now; many: works more than once
-        Turned shape;        // its box when it's turned (only with `turned`)
+             turned = false, stays = false; // off: switched off right now; many: works more than
+                                            // once; stays: it doesn't slide in and out
+        Turned shape;                       // its box when it's turned (only with `turned`)
         void* object = nullptr;
         // a slope whose solid side faces down
         bool ceiling() const {
@@ -238,6 +239,11 @@ namespace gucci::legacy {
         virtual float highEdge() {
             return highLine();
         }
+        // where a thing is drawn: what leaves the screen slides away, and a block that did isn't
+        // snapped to
+        virtual Point drawn(Thing const& t) {
+            return t.at;
+        }
         // what a rect touches: blocks, slopes and blocks that break, or what kills
         virtual std::vector<Thing const*> solidsIn(Rect const&) {
             return {};
@@ -269,8 +275,11 @@ namespace gucci::legacy {
             return false;
         }
         virtual void dual(Body&, Thing const&, bool) {}
-        virtual void lines(Body&, Thing const&) {
-        } // a mode portal moves the level's floor and ceiling lines
+        virtual Thing const* lines(Body&, Thing const& t) {
+            return &t;
+        } // a mode portal moves the level's floor and ceiling lines; answers the portal that counts
+          // for them from now on
+        virtual void mirror(bool) {} // a mirror portal
         virtual void trigger(Body&, Thing const&) {
         } // an object that only starts something: a touch trigger, a coin, a toggle orb
         virtual ~World() = default;
@@ -320,7 +329,14 @@ namespace gucci::legacy {
     struct Lines {
         float low = 90, high = 0;
         Thing const *last = nullptr,
-                    *pair = nullptr;           // the last portal, and the one that made it two
+                    *pair = nullptr; // the last portal, and the one that made it two
+        Thing const* touch(Thing const& t, Body const* other) {
+            last = &t;
+            set(t.type, other);
+            if (t.type != 6 && pair)
+                last = pair;
+            return last;
+        } // with two icons the portal that made them two counts
         void set(int type, Body const* other); // for the mode of that portal's type; other = the
                                                // other icon while there are two
         // Where they're drawn. They slide there, and the camera with them; a spider's jump and two
@@ -344,8 +360,24 @@ namespace gucci::legacy {
         float slow = 0;
         bool jumps = false;
         float screen = 320; // how high the screen is: 320 unless the window is narrower than 3:2
+        float wide = 0;     // how wide it is; 0: things are always drawn where they are
+        struct {
+            float left = 0, camera = 0, turn = 0;
+            bool back = false;
+        } drawn; // how the last frame was drawn
+        // A mirror portal turns the level over in half a second, and what's drawn moves with it.
+        float turn = 0;
+        bool mirrored = false;
+        Slide turning;
+        void mirror(bool on);
         static constexpr float kGround = 90;
     };
+    struct Entry {
+        float x = 0;
+        int way = 1;
+    };                   // from there on, things come and go this way
+    int entryOf(int id); // the way an enter effect trigger sets, or 0
+    Point drawnAt(Thing const& t, Lines const& l, std::vector<Entry> const& entries);
     int typeOf(Mode m);
     void beginFrame(Body& b, float seconds); // a frame begins: the turns move on
     void endFrame(Body& b, float dt); // and ends: it eases toward flat, its slope or its flight
