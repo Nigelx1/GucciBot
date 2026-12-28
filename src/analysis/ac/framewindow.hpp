@@ -17,6 +17,7 @@
 #include "shim.hpp"
 #include "sound.hpp"
 #include "steer.hpp"
+#include "visual/hit.hpp"
 
 class PlayLayer;
 class CheckpointObject;
@@ -88,6 +89,11 @@ struct FrameWindowMark {
     int autoWindow = 0;
     float autoSubframe = 0.f;
     bool autoCbf = false;
+    // GucciBot (2026-12-27): what the click hits just before its window and
+    // just after it, for the total difficulty. `hitsKnown`: counted by a build
+    // that notes them, and as far as the total needs (fwstore::enoughForTotal).
+    gucci::visual::Hit hits[2];
+    bool hitsKnown = false;
 };
 
 struct FrameWindowMessage {
@@ -218,6 +224,8 @@ class FrameWindowAnalyzer {
     void updateLegTrail(PlayLayer* pl);
 
     bool running() const { return m_running; }
+    // Another number whenever the windows have changed.
+    uint32_t generation() const { return m_generation; }
     // True only during the capture pass -- the run that establishes the
     // macro's ground truth. Exposed so the slope log can tag those frames
     // CALC and be diffed against a PLAY run frame for frame.
@@ -271,6 +279,10 @@ class FrameWindowAnalyzer {
     uint32_t returnFrame() const { return m_trip.frame; }
     float returnProgress() const;
     void stopReturn();
+
+    // GucciBot (2026-12-27): every window here (typed ones aside) says what
+    // ends it (FrameWindowMark::hits).
+    bool hitsKnown() const;
 
     bool isRestoring() const { return m_restoring; }
     bool onSuppressedDeath(cocos2d::CCNode* player, cocos2d::CCNode* killer);
@@ -386,6 +398,14 @@ class FrameWindowAnalyzer {
     int m_resyncFailures = 0;
     bool m_resyncGaveUp = false;
     int64_t m_fine = 1;
+    // GucciBot (2026-12-27): what the input being measured hits (noteHit):
+    // this shift's, then the nearest one before it and after it and how many
+    // ticks off that was.
+    void noteHit(cocos2d::CCNode* killer, PlayerObject* player);
+    void keepHit(bool survived);
+    gucci::visual::Hit m_legHit, m_hits[2];
+    double m_hitOff[2] = {1e9, 1e9};
+    bool m_forTotal = false;  // this run counts as far as the total needs
     double m_baseTps = 240.0;
     int64_t m_coarseWindow = 0;
     int m_coarseBufferSurvivors = 0;
@@ -440,7 +460,9 @@ class FrameWindowAnalyzer {
 
     std::vector<FrameWindowMark> const& results() const { return m_results; }
     double resultsTps() const { return m_resultsTps > 0.0 ? m_resultsTps : 240.0; }
-    std::vector<lstar::Input> precisionInputs(bool cbf = true) const;
+    // `every`: also the clicks whose band isn't shown, which L* leaves out (for
+    // the level's total difficulty: visual/total.hpp).
+    std::vector<lstar::Input> precisionInputs(bool cbf = true, bool every = false) const;
     std::string describe() const;
     // GucciBot (2026-11-15): Share my windows (ui/share). The band a mark is
     // counted in on the in-level legend (nullptr: the legend doesn't count

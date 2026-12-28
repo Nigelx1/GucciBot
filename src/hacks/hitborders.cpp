@@ -38,6 +38,7 @@
 #include "core/GucciBot.hpp"
 #include "tools/hitborder_geom.hpp"
 #include "tools/positions_core.hpp"
+#include "visual/meter.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/AppDelegate.hpp>
@@ -1079,6 +1080,8 @@ namespace gucci {
     // ---------------------------------------------------------------- frame
 
     bool HitborderOverlay::shownFor(GJBaseGameLayer* layer, PlayerObject* p1, PlayerObject* p2) const {
+        if (visual::Meter::get().playing())
+            return false;  // not in the pictures the level's difficulty is measured from
         if (settings.show)
             return true;
         return settings.onDeath && (layer->m_playerDied || p1->m_isDead || (p2 && p2->m_isDead));

@@ -74,6 +74,7 @@ namespace gucci::ui::pages {
         void wheel(float turns);
     }
     void calculate();    // pages/calculate.cpp: Calculate (frame-window analyzer) settings + run
+    void visualCard();   // pages/visual_card.cpp (Calculate page)
     void calculateCompact();  // ... the rows Compact Mode's Calculate tab has
     void macroTools();   // pages/macro_tools.cpp: Macro Tools (diff, trim, merge, metadata, TPS changes)
     void editorTools();  // pages/editor_tools.cpp: Replace All and Macro Buffing (level editor)

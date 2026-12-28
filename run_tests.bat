@@ -222,6 +222,12 @@ cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
 
 build\run_safety_report_tests.exe || exit /b 1
 
+REM Visual difficulty (src/visual): what a look at the level scores, on made-up pictures, and how long the whole level takes.
+cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
+   tools\run_visual_tests.cpp src\visual\scores.cpp src\visual\total.cpp /Fe:build\run_visual_tests.exe /Fo:build\ || exit /b 1
+
+build\run_visual_tests.exe || exit /b 1
+
 REM Safe mode's rules about one attempt (src/hacks/run_rules.hpp): what marks it as cheated and what is kept from counting.
 cl /nologo /std:c++20 /EHsc /O2 /MD /I src ^
    tools\run_run_rules_tests.cpp /Fe:build\run_run_rules_tests.exe /Fo:build\ || exit /b 1

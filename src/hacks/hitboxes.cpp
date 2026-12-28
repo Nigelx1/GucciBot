@@ -31,6 +31,7 @@
 #include "absense/compat/bot.hpp"
 #include "absense/trajectory/trajectory.hpp"
 #include "absense/judge.hpp"
+#include "visual/meter.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -744,7 +745,8 @@ namespace gucci {
         }
 
         auto* gb = GucciEngine::get();
-        bool show = gb->enabled && (gb->showHitboxes || gb->hitboxOnDeath) && pl->m_objectLayer;
+        bool show = gb->enabled && (gb->showHitboxes || gb->hitboxOnDeath) && pl->m_objectLayer &&
+                    !visual::Meter::get().playing();
         PlayerObject* p1 = nullptr;
         PlayerObject* p2 = nullptr;
         TrajectoryManager* traj = nullptr;

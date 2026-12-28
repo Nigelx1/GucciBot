@@ -6,9 +6,13 @@
 #include "tools/json_parse.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209: GD 2.2091's Ignore Damage (gdIgnoreDamage)
 #include "trailbuf/trailbuf.hpp"
+#include "visual/eyes.hpp"
+#include "visual/meter.hpp"
+#include "visual/overlay.hpp"
 
 #include "band_pick.hpp"
 #include "cbf.hpp"
+#include "fw_settings_store.hpp"
 #include "default_look.hpp"
 #include "release_rules.hpp"
 
@@ -829,9 +833,40 @@ bool FrameWindowAnalyzer::onSuppressedDeath(cocos2d::CCNode* player,
     // GucciBot (2026-10-23): where a test run died, for the Leg Trail's X.
     if (m_legOpen && !m_probeDied)
         this->noteTrailDeath(typeinfo_cast<PlayerObject*>(player));
+    if (!m_probeDied)
+        this->noteHit(killer, typeinfo_cast<PlayerObject*>(player));
 
     m_probeDied = true;
     return true;
+}
+
+// GucciBot (2026-12-27): what a click hits just past its window, for visual
+// difficulty (visual/total.hpp). A shift can take several legs: what it hits
+// is what its first one died on, and nothing if a later one lives. On each side
+// the dead shift nearest the macro's own timing stays.
+void FrameWindowAnalyzer::noteHit(cocos2d::CCNode* killer, PlayerObject* player) {
+    if (!m_testActive || m_entryActive || m_shift == 0 || m_legHit.tick) return;
+    auto* object = typeinfo_cast<GameObject*>(killer);
+    if (!object && player) object = player->m_collidedObject;
+    m_legHit.tick = std::max<uint32_t>(Bot::get()->updater().getFrame(), 1);
+    if (!object) return;
+    m_legHit.uid = object->m_uniqueID;
+    m_legHit.side = gucci::visual::eyes::sideHit(object, player);
+}
+
+void FrameWindowAnalyzer::keepHit(bool survived) {
+    auto const hit = std::exchange(m_legHit, {});
+    if (survived || m_entryActive || m_shift == 0 || !hit.tick) return;
+    size_t const end = m_shift < 0 ? 0 : 1;
+    double const off = std::abs(static_cast<double>(m_shift)) / static_cast<double>(m_fine);
+    if (off >= m_hitOff[end]) return;
+    m_hitOff[end] = off;
+    m_hits[end] = hit;
+}
+
+bool FrameWindowAnalyzer::hitsKnown() const {
+    return std::all_of(m_results.begin(), m_results.end(),
+                       [](FrameWindowMark const& mk) { return mk.hitsKnown || mk.manual; });
 }
 
 void FrameWindowAnalyzer::notePress(uint32_t frame, bool player2,
@@ -1798,6 +1833,8 @@ FrameWindowAnalyzer::Report FrameWindowAnalyzer::startRun(PlayLayer* pl,
     // GucciBot (2026-11-10): Ship Steering, taken once per run (floor 50 ms).
     m_steerOn = m_shipSteering->inner();
     m_steerReactMs = std::clamp(m_steerReaction->inner(), 50, 500);
+    // GucciBot (2026-12-27): and whether the total difficulty can use it.
+    m_forTotal = gucci::fwstore::enoughForTotal(updater.m_tps);
 
     if (!this->collectSamples()) {
         // (A whole run's results were cleared already; its messages come back.)
@@ -2305,6 +2342,9 @@ void FrameWindowAnalyzer::endSetupGroup(SetupGroup const& sg) {
 
 void FrameWindowAnalyzer::beginClick() {
     m_desyncPending = false;
+    // GucciBot (2026-12-27): noteHit.
+    m_legHit = m_hits[0] = m_hits[1] = {};
+    m_hitOff[0] = m_hitOff[1] = 1e9;
     // GucciBot (2026-11-10): Ship Steering's per-input state.
     m_steerSavedNeg = false;
     m_steerSavedPos = false;
@@ -3310,6 +3350,7 @@ void FrameWindowAnalyzer::concludeShift(bool survived) {
 }
 
 void FrameWindowAnalyzer::advanceSweep(bool survived) {
+    this->keepHit(survived);  // GucciBot (2026-12-27): visual difficulty
     // GucciBot (2026-10-23): a check of Faster sub-tick search's bracket goes
     // to its own steps, and is never a hole in the window. (Only ever set with
     // the switch on.)
@@ -4937,6 +4978,10 @@ void FrameWindowAnalyzer::finishClick() {
     }
 
     if (mk.window <= 0) m_noclipNextAdvance = true;
+
+    // GucciBot (2026-12-27): visual difficulty.
+    std::copy(m_hits, m_hits + 2, mk.hits);
+    mk.hitsKnown = m_forTotal;
 
     m_results.push_back(mk);
     if (mk.desynced)
@@ -7880,6 +7925,9 @@ struct StoredMark {
     // GucciBot (2026-11-10): Ship Steering (written only when set).
     bool steered = false;
     int steerSaved = 0;
+    // GucciBot (2026-12-27): FrameWindowMark::hits (written only when known).
+    gucci::visual::Hit hits[2];
+    bool hitsKnown = false;
 };
 
 struct StoredMessage {
@@ -7912,6 +7960,9 @@ struct StoredResults {
     bool gdIgnoreDamage = false;
     std::vector<StoredMark> marks;
     std::vector<StoredMessage> messages;
+    // GucciBot (2026-12-27): how each click can be seen (visual/meter.hpp).
+    // Written only when it was measured.
+    gucci::visual::Meter::Kept seen;
 };
 }  // namespace fwstore
 
@@ -7982,6 +8033,13 @@ static matjson::Value markToJson(StoredMark const& m) {
         mark.set("steered", true);
         mark.set("steerSaved", (int64_t)m.steerSaved);
     }
+    // GucciBot (2026-12-27): before it and after it, what's hit, its side, when.
+    if (m.hitsKnown) {
+        auto hits = matjson::Value::array();
+        for (auto const& h : m.hits)
+            for (int64_t const v : {(int64_t)h.uid, (int64_t)h.side, (int64_t)h.tick}) hits.push(v);
+        mark.set("hits", hits);
+    }
     return mark;
 }
 
@@ -8020,6 +8078,22 @@ static std::string toJson(StoredResults const& r) {
         root.set("recountFrom", (int64_t)r.recountFrom);
     if (r.olderP2Count) root.set("olderP2Count", true);
     if (r.gdIgnoreDamage) root.set("gdIgnoreDamage", true);
+    if (!r.seen.clicks.empty()) {
+        auto clicks = matjson::Value::array();
+        for (auto const& [tick, c] : r.seen.clicks) {
+            auto one = matjson::Value::array();
+            one.push((int64_t)tick);
+            for (float const v : {c.chance, c.covered, c.blends, c.clutter, c.dark, c.flash, c.late, c.percent * 0.01f})
+                one.push((int64_t)std::lround(std::clamp(v, 0.f, 1.f) * 10000.f));
+            clicks.push(one);
+        }
+        root.set("seen", matjson::makeObject({
+                             {"model", (int64_t)r.seen.model},
+                             {"macro", fmt::format("{:016x}", r.seen.macro)},
+                             {"level", r.seen.level},
+                             {"clicks", clicks},
+                         }));
+    }
     return root.dump();
 }
 
@@ -8072,6 +8146,26 @@ static bool fromJson(std::string const& text, StoredResults& out) {
     }
     out.olderP2Count = jbool(root, "olderP2Count", false);
     out.gdIgnoreDamage = jbool(root, "gdIgnoreDamage", false);
+    if (auto const& seen = root["seen"]; seen.isObject()) {
+        out.seen.model = (int)jnum(seen, "model", 0);
+        out.seen.macro = std::strtoull(jstr(seen, "macro", "0").c_str(), nullptr, 16);
+        out.seen.level = jstr(seen, "level", "");
+        if (auto const& clicks = seen["clicks"]; clicks.isArray())
+            for (size_t i = 0; i < clicks.size(); i++) {
+                auto const& one = clicks[i];
+                if (!one.isArray() || one.size() < 9) continue;
+                auto const at = [&](size_t k) { return one[k].as<int64_t>().unwrapOr(0); };
+                auto const part = [&](size_t k) { return (float)std::clamp<int64_t>(at(k), 0, 10000) / 10000.f; };
+                int64_t const tick = at(0);
+                // By tick, each once: a file of someone else's can say anything.
+                if (tick < 0 || tick >= (int64_t)UINT32_MAX ||
+                    (!out.seen.clicks.empty() && tick <= (int64_t)out.seen.clicks.back().first))
+                    continue;
+                out.seen.clicks.emplace_back((uint32_t)tick,
+                                             gucci::visual::ClickSeen{part(1), part(2), part(3), part(4), part(5),
+                                                                      part(6), part(7), part(8) * 100.f});
+            }
+    }
 
     auto const& marks = root["marks"];
     if (marks.isArray()) {
@@ -8129,6 +8223,15 @@ static bool fromJson(std::string const& text, StoredResults& out) {
             m.hadAuto = jbool(j, "hadAuto", m.hadAuto);
             m.steered = jbool(j, "steered", m.steered);
             m.steerSaved = (int)jnum(j, "steerSaved", m.steerSaved);
+            if (auto const& hits = j["hits"]; hits.isArray() && hits.size() == 6) {
+                auto const at = [&](size_t k, int64_t top) {
+                    return std::clamp<int64_t>(hits[k].as<int64_t>().unwrapOr(0), 0, top);
+                };
+                for (size_t k = 0; k < 2; k++)
+                    m.hits[k] = {(int32_t)at(k * 3, INT32_MAX), (int)at(k * 3 + 1, gucci::visual::Hit::kWhole),
+                                 (uint32_t)at(k * 3 + 2, UINT32_MAX - 1)};
+                m.hitsKnown = true;
+            }
             m.autoWindow = (int)jnum(j, "autoWindow", m.autoWindow);
             m.autoSubframe = (float)jreal(j, "autoSubframe", m.autoSubframe);
             m.autoCbf = jbool(j, "autoCbf", m.autoCbf);
@@ -8221,12 +8324,16 @@ bool FrameWindowAnalyzer::writeResults(std::filesystem::path const& path,
                              mk.autoCbf});
         out.marks.back().steered = mk.steered;
         out.marks.back().steerSaved = mk.steerSaved;
+        std::copy(mk.hits, mk.hits + 2, out.marks.back().hits);
+        out.marks.back().hitsKnown = mk.hitsKnown;
     }
 
     out.messages.reserve(messages.size());
     for (auto const& m : messages)
         out.messages.push_back({m.text, m.startIndex, m.span, m.scale,
                                 m.offsetY, m.enabled});
+
+    if (auto const& meter = gucci::visual::Meter::get(); meter.fits() && !meter.playing()) out.seen = meter.kept();
 
     auto const serialized = fwstore::toJson(out);
     if (serialized.empty()) return false;
@@ -8331,6 +8438,8 @@ bool FrameWindowAnalyzer::loadResults(std::filesystem::path const& path) {
         mk.autoCbf = sm.autoCbf;
         mk.steered = sm.steered;
         mk.steerSaved = sm.steerSaved;
+        std::copy(sm.hits, sm.hits + 2, mk.hits);
+        mk.hitsKnown = sm.hitsKnown;
         m_results.push_back(mk);
     }
 
@@ -8348,6 +8457,7 @@ bool FrameWindowAnalyzer::loadResults(std::filesystem::path const& path) {
     m_recountFrom = in.recountFrom;
     m_olderP2Count = in.olderP2Count;
     m_gdIgnoreDamage = in.gdIgnoreDamage;
+    gucci::visual::Meter::get().restore(std::move(in.seen));
     m_generation++;
     this->resetDisplay();
     return true;
@@ -8657,7 +8767,7 @@ std::string FrameWindowAnalyzer::describe() const {
 }
 
 std::vector<lstar::Input> FrameWindowAnalyzer::precisionInputs(
-    bool cbf) const {
+    bool cbf, bool every) const {
     std::vector<uint32_t> presses;
     for (auto const& a : Bot::get()->replaySystem().m_actionAtom.m_actions) {
         if (a.m_holding && isMeasurableInput(a))
@@ -8673,14 +8783,28 @@ std::vector<lstar::Input> FrameWindowAnalyzer::precisionInputs(
 
         lstar::Input in;
         in.m_frame = mk.frame;
-        in.m_frames = cbf && mk.subframe > 0.f ? mk.subframe : mk.window;
+        // For the total, whole frames where the defaults have no sub-tick count.
+        static int const s_fine = FrameWindowSettings{}.cbfReadoutThreshold;
+        bool const whole = every && !mk.manual && mk.window > s_fine;
+        in.m_frames = cbf && mk.subframe > 0.f && !whole ? mk.subframe : mk.window;
         if (mk.dependent > 0.f)
             in.m_frames = cbf ? static_cast<double>(mk.dependent)
                               : std::max(1.0, std::floor(
                                                   static_cast<double>(
                                                       mk.dependent)));
-        in.m_ignored = mk.desynced || mk.hidden || in.m_frames <= 0.0 ||
-                       !this->visibleTierFor(mk);
+        // A click that's only this tight with the input before it exactly where
+        // the macro has it: what it is for anyone else (the suggestion).
+        if (every && !mk.manual && in.m_frames > 0.0)
+            in.m_frames = std::max(in.m_frames, static_cast<double>(mk.suggestion));
+        // The earlier side of a click right after another ends there for good.
+        if (every && !mk.manual && in.m_frames > 0.0)
+            in.m_frames = gucci::visual::countedFrames(
+                {in.m_frames, mk.low, mk.high,
+                 mk.saturatedLow && !mk.clampedByNeighbour, mk.saturatedHigh,
+                 mk.wide},
+                m_resultsTps);
+        in.m_ignored = mk.desynced || in.m_frames <= 0.0 ||
+                       (!every && (mk.hidden || !this->visibleTierFor(mk)));
         in.m_input =
             presses.empty()
                 ? static_cast<uint32_t>(i + 1)
@@ -9329,10 +9453,14 @@ void FrameWindowAnalyzer::updateLStarHud(PlayLayer* pl) {
         return label->getContentSize().height * scale;
     };
 
+    // GucciBot (2026-12-27): on top of visual difficulty's panel when that's
+    // there; it runs along the bottom.
+    float const low = 8.f + gucci::visual::Overlay::get().panelShare() *
+                                CCDirector::get()->getWinSize().height;
     float const valH = put("framewindow-lstar-val",
-                           fmt::format("{:.2f}", now), 8.f);
+                           fmt::format("{:.2f}", now), low);
     put("framewindow-lstar-pct", fmt::format("{:.2f}%", pct),
-        8.f + valH * 0.86f);
+        low + valH * 0.86f);
 }
 
 static CCTexture2D* hudGlowTexture() {
@@ -10970,8 +11098,8 @@ bool gucci::fwfile::readWindows(std::filesystem::path const& path, std::vector<W
     std::ifstream fd(path);
     if (!fd) return false;
     std::string data((std::istreambuf_iterator<char>(fd)), std::istreambuf_iterator<char>());
-    fwstore::StoredResults in;
-    if (!fwstore::fromJson(data, in)) return false;
+    ::fwstore::StoredResults in;
+    if (!::fwstore::fromJson(data, in)) return false;
     tps = in.tps > 0.0 ? in.tps : 240.0;
     out.reserve(in.marks.size());
     for (auto const& m : in.marks) {

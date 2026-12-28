@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -466,10 +467,87 @@ namespace gucci::fwstore {
         }
     }
 
+    // ---- the total difficulty's windows ---------------------------------
+
+    namespace {
+
+        // What a window's width comes from.
+        constexpr bool FW::* kCountFlags[] = {
+            &FW::subframeProbe,      &FW::cbfTickGround,      &FW::twoPlayerFixes,  &FW::shipSteering,
+            &FW::testDashReleases,   &FW::testShipReleases,   &FW::testAllReleases, &FW::orbAwareReleaseSkip,
+            &FW::checkPastNextInput, &FW::dependentSearch,    &FW::jointSetupSweep, &FW::setupAcrossReleases,
+            &FW::entrySweep,         &FW::suggestEnabled};
+        constexpr int FW::* kCountInts[] = {
+            &FW::algorithm,           &FW::sweepRange,      &FW::maxWindow,    &FW::maxFrames,
+            &FW::cbfReadoutThreshold, &FW::steerReactionMs, &FW::suggestBelow, &FW::suggestZ};
+
+        // The settings with what the total needs. More than that stays.
+        FW enough(FW s, double tps) {
+            FW const usual;
+            double const part = tps > 0.0 ? tps / 240.0 : 1.0;
+            auto const least = [&](int FW::* m, double v, int top) {
+                s.*m = std::max(s.*m, std::min(static_cast<int>(std::ceil(v)), top));
+            };
+            for (auto const m : kCountFlags)
+                s.*m = usual.*m;
+            s.algorithm = usual.algorithm;
+            s.steerReactionMs = usual.steerReactionMs;
+            least(&FW::sweepRange, usual.sweepRange * part, FWA::MAX_SWEEP);
+            least(&FW::maxFrames, usual.maxFrames * part, limits(&FW::maxFrames).hi);
+            for (auto const m : {&FW::cbfReadoutThreshold, &FW::suggestBelow, &FW::suggestZ})
+                least(m, usual.*m, limits(m).hi);
+            if (s.maxWindow <= 2 * s.sweepRange)
+                s.maxWindow = 0;
+            return s;
+        }
+
+        struct Held {
+            FW own, now;
+        };
+        std::optional<Held> g_held;
+
+        // What was changed in the menu meanwhile stays changed.
+        void ownAgain(FW& s) {
+            for (auto const m : kCountFlags)
+                if (s.*m == g_held->now.*m)
+                    s.*m = g_held->own.*m;
+            for (auto const m : kCountInts)
+                if (s.*m == g_held->now.*m)
+                    s.*m = g_held->own.*m;
+        }
+
+    } // namespace
+
+    bool enoughForTotal(double tps) {
+        auto const& now = SLSettings::get()->frameWindow;
+        auto const need = enough(now, tps);
+        return std::ranges::all_of(kCountFlags, [&](auto m) { return now.*m == need.*m; }) &&
+               std::ranges::all_of(kCountInts, [&](auto m) { return now.*m == need.*m; });
+    }
+
+    void holdForTotal(double tps) {
+        putBack();
+        auto& fw = SLSettings::get()->frameWindow;
+        g_held = Held{fw, enough(fw, tps)};
+        for (auto const m : kCountFlags)
+            fw.*m = g_held->now.*m;
+        for (auto const m : kCountInts)
+            fw.*m = g_held->now.*m;
+    }
+
+    void putBack() {
+        if (!g_held)
+            return;
+        ownAgain(SLSettings::get()->frameWindow);
+        g_held.reset();
+    }
+
     void save() {
         auto* mod = Mod::get();
-        auto& fw = SLSettings::get()->frameWindow;
-        clampAll(fw);
+        clampAll(SLSettings::get()->frameWindow);
+        FW fw = SLSettings::get()->frameWindow;
+        if (g_held)
+            ownAgain(fw);
 
         for (auto const& f : kFlags)
             mod->setSavedValue<bool>(f.key, fw.*f.member);
@@ -489,6 +567,7 @@ namespace gucci::fwstore {
     }
 
     void resetAll() {
+        g_held.reset();  // nothing of the player's own is left to put back
         SLSettings::get()->frameWindow = FrameWindowSettings{};
         // The L* number on screen was solved with the old inputs.
         lstar::Solver::get()->markDirty();

@@ -1963,6 +1963,14 @@ namespace gucci::mcp {
                             }
                             if (mk.holes > 0)
                                 e["holes"] = (int64_t)mk.holes;
+                            // What it hits before its window and after it: GD's
+                            // number for it, its side, when (visual/hit.hpp).
+                            if (mk.hitsKnown) {
+                                auto hits = matjson::Value::array();
+                                for (auto const& h : mk.hits)
+                                    hits.push(std::vector<int64_t>{h.uid, h.side, h.tick});
+                                e["hits"] = hits;
+                            }
                             if (mk.splitWindow) {
                                 e["split"] = true;
                                 e["split_shift"] = (int64_t)mk.splitShift;

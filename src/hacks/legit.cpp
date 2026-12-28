@@ -15,6 +15,7 @@
 #include "core/bot_switch.hpp"
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
+#include "visual/counter.hpp"
 #include "hacks/safemode_2209.hpp"  // GB_SAFETY_2209
 #include "trainers/click_indicators.hpp"
 #include "trainers/trainer_core.hpp"
@@ -104,6 +105,8 @@ namespace gucci::legit {
                 // (also for the levels opened after), no mirror effect.
                 v.push_back(field<bool>(B(gb->showHitboxes), false));
                 v.push_back(field<bool>(B(HitborderOverlay::get()->settings.show), false));
+                v.push_back(toggle([] { return visual::Counter::get().on(); },
+                                   [](bool on) { visual::Counter::get().setOn(on); }));
                 v.push_back(field<bool>(B(gb->layoutMode), false));
                 v.push_back(field<bool>(B(gb->noMirrorEffect), false));
                 // What shows the way through the level (safemode.cpp,

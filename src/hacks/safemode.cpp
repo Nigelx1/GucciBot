@@ -7,6 +7,7 @@
 #include "analysis/pathfinder.hpp"
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
+#include "visual/counter.hpp"
 #include "hacks/hud.hpp"
 #include "hacks/run_rules.hpp"
 #include "mcp/mcp_server.hpp"
@@ -306,6 +307,8 @@ namespace gucci::safemode {
                // switches stay allowed, as the sheet allows on-death hitboxes
                // - and no mirror effect while it applies.
                || gb->showHitboxes || HitborderOverlay::get()->settings.show
+               // Visual difficulty marks spikes nobody can see.
+               || visual::Counter::get().on()
                // Layout mode: the level it was opened with, until that level is
                // closed, not the switch. Its objects stay changed when the
                // switch goes off, and an attempt started after that counted as
@@ -338,7 +341,7 @@ namespace gucci::safemode {
         if (gb->standingDown || botswitch::takenOut())
             return;
         bool const drawn = showsTheWay() || gb->showHitboxes || HitborderOverlay::get()->settings.show ||
-                           hud::showsCheat(gb->hud);
+                           visual::Counter::get().on() || hud::showsCheat(gb->hud);
         if (rules::marksWithoutATick(inPauseMenu, cheatingNow(), drawn))
             g_tainted = true;
     }

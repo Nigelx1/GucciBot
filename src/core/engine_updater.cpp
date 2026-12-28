@@ -14,6 +14,7 @@
 #include "core/gd_addresses.hpp"
 #include "core/tick2209.hpp"
 #include "render/renderer.hpp"
+#include "visual/meter.hpp"
 #include "trailbuf/trailbuf.hpp"
 #include "analysis/ac/shim.hpp"
 #include "mcp/mcp_server.hpp"
@@ -350,6 +351,12 @@ void GucciUpdater::calculateSteps(float dt, float targetDt, bool goOn, int ran) 
     }
     if (realtimeCap != 0 && steps == realtimeCap)
         m_tpsOverflow = 0.0;
+    // Measuring a level's difficulty: up to its next look, however long the
+    // frame took (visual/meter.hpp).
+    if (int const wanted = gucci::visual::Meter::get().ticks(this->getFrame()); wanted > 0) {
+        steps = wanted;
+        m_tpsOverflow = 0.0;
+    }
     m_shouldRender = false;
 
     if (!m_realTime && !rendering) {

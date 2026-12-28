@@ -15,6 +15,9 @@
 #include "core/runaway.hpp"
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
+#include "visual/counter.hpp"
+#include "visual/meter.hpp"
+#include "visual/node.hpp"
 #include "hacks/legit.hpp"
 #include "hacks/positions.hpp"
 #include "hacks/safemode.hpp"
@@ -218,6 +221,65 @@ namespace gucci::testset {
                                      wantInt("hack_rng_seed", val, 0, std::numeric_limits<uint32_t>::max()));
                                  Mod::get()->setSavedValue<int64_t>("hack_rng_seed",
                                                                     static_cast<int64_t>(gb()->rngSeedVal));
+                             }});
+
+                // Visual difficulty while a level plays (visual/counter.hpp).
+                v.push_back({"visual_on", "bool", Store::Memory,
+                             [] { return matjson::Value(visual::Counter::get().on()); },
+                             [](matjson::Value const& val, bool) {
+                                 visual::Counter::get().setOn(wantBool("visual_on", val));
+                             }});
+                v.push_back({"visual_now", "text", Store::Memory,
+                             [] {
+                                 auto const& c = visual::Counter::get();
+                                 return matjson::Value(fmt::format(
+                                     "looks {} seen {:.3f} last {:.3f} s of {:.3f}", c.samples().size(),
+                                     c.chance(gb()->updater.getFrame()),
+                                     c.samples().empty() ? 0.f : c.samples().back().seconds,
+                                     PlayLayer::get() ? PlayLayer::get()->m_gameState.m_levelTime : 0.0));
+                             },
+                             [](matjson::Value const&, bool) {}});
+                // Measures the level's difficulty for the loaded macro (visual/meter.hpp),
+                // the looks written to a file in the save folder's visual_dump when
+                // that's its name: "go" or "go <file>".
+                v.push_back({"visual_measure", "text", Store::Memory,
+                             [] {
+                                 auto const& m = visual::Meter::get();
+                                 return matjson::Value(fmt::format(
+                                     "{} | clicks {} | hours {:.4f} plain {:.4f} | {}",
+                                     m.playing() ? "playing" : m.waiting() ? "waiting" : m.adding() ? "adding" : "idle", m.kept().clicks.size(),
+                                     m.level().hours, m.level().plain, m.says()));
+                             },
+                             [](matjson::Value const& val, bool restoring) {
+                                 std::string const text = wantString("visual_measure", val);
+                                 if (restoring || !text.starts_with("go"))
+                                     return;
+                                 std::string const file = text.size() > 3 ? text.substr(3) : "";
+                                 if (file.find_first_of("/\\:") != std::string::npos)
+                                     throw ToolError("a file name, not a path");
+                                 std::string path;
+                                 if (!file.empty()) {
+                                     auto const dir = Mod::get()->getSaveDir() / "visual_dump";
+                                     (void)geode::utils::file::createDirectoryAll(dir);
+                                     path = gucci::pathToString(gucci::stdPath(dir)) + "/" + file;
+                                 }
+                                 auto& m = visual::Meter::get();
+                                 m.saveLooks(path);
+                                 if (!m.start())
+                                     throw ToolError(m.says());
+                             }});
+                // Visual difficulty's looks at the level, as files (visual/node.hpp):
+                // "<how many>" or "<how many> <ticks between>".
+                v.push_back({"visual_dump", "text", Store::Memory,
+                             [] { return matjson::Value(visual::dumpState()); },
+                             [](matjson::Value const& val, bool restoring) {
+                                 if (restoring)
+                                     return;
+                                 std::string const text = wantString("visual_dump", val);
+                                 int count = 0, every = 20;
+                                 if (std::sscanf(text.c_str(), "%d %d", &count, &every) < 1)
+                                     throw ToolError("visual_dump is \"<how many> <ticks between>\"");
+                                 visual::dumpLooks(std::clamp(count, 0, 5000), std::clamp(every, 1, 100000));
                              }});
 
                 // Hitboxes and hitborders, as their cards' switches set them

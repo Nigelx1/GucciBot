@@ -411,7 +411,8 @@ namespace gucci::ui {
         // The big words (bigFont): a few sizes of the bold face, only the
         // glyphs those words use, so the atlas stays small.
         {
-            static const ImWchar kBigGlyphs[] = {0x20, 0x20, 0x2B, 0x2D, 0x30, 0x39, 0x41, 0x5A, 0x66, 0x66, 0};
+            static const ImWchar kBigGlyphs[] = {0x20, 0x20, 0x2B, 0x2E, 0x30, 0x39, 0x41, 0x5A, 0x66, 0x66,
+                                                0x68, 0x69, 0x6D, 0x6E, 0};
             static const float kBigPx[kBigSizes] = {24.f, 40.f, 64.f, 100.f};
             std::string const& path = haveBold ? bold : regular;
             if (haveBold || haveRegular) {

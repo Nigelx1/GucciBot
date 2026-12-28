@@ -2352,6 +2352,7 @@ namespace gucci::ui::pages {
         overlayCard();
         bandsCard();
         precisionCard();
+        visualCard();
         importExportCard();
         advancedCard();
         confirms();

@@ -53,6 +53,15 @@ namespace gucci::fwstore {
     // Everything back to anticroom's defaults (bands included), then saved.
     void resetAll();
 
+    // GucciBot (2026-12-27): the total difficulty (visual/meter.hpp) compares
+    // one level with another, so its windows are counted at least as the
+    // defaults count them: the same inputs, and as far each way and ahead, in
+    // seconds, as at 240 TPS. Whether the settings do that already:
+    bool enoughForTotal(double tps);
+    // And until putBack() they do. save() goes on writing the player's own.
+    void holdForTotal(double tps);
+    void putBack();
+
     // Calculate's presets (GucciBot, 2026-10-23, after anticroom's
     // antics-counter: beta.4's Accuracy, beta.7's Absolute, and no Fast):
     // how strictly a shift is judged. A preset sets only the algorithm, the

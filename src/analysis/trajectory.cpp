@@ -19,6 +19,7 @@
 #include "absense/trajectory/trajectory.hpp"
 #include "analysis/ac/shim.hpp"
 #include "core/GucciBot.hpp"
+#include "visual/meter.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -213,8 +214,9 @@ namespace gucci {
         // Not while Calculate or the Classic pathfinder replay the level (the
         // lines would be redrawn on every one of their ticks), nor while the
         // judge plays a script it will take back.
+        // Nor in the pictures the level's difficulty is measured from.
         bool const want = gb->enabled && gb->pathPreview && !m_suppressed && !gb->fwAnalyzing &&
-                          !absense::judge::active();
+                          !absense::judge::active() && !visual::Meter::get().playing();
         if (!want) {
             ts.enabled = false;
             // Hides the line and the copies (Absense's update returns right

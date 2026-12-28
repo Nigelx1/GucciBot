@@ -58,6 +58,7 @@
 #include "trainers/videomode.hpp"
 #include "trainers/click_indicators.hpp"
 #include "tools/macro_check.hpp"
+#include "visual/meter.hpp"
 #include "tools/save_target.hpp"
 #include "tools/selfcheck.hpp"
 
@@ -559,6 +560,8 @@ namespace gucci::ui {
                 return;
             }
             Mod::get()->setSavedValue("start_message_shown", true);
+            // Now: a game closed from inside a level writes nothing.
+            (void)Mod::get()->saveData();
             std::string text = "Pause a level and press the GucciBot button to open the menu";
 #if !defined(GEODE_IS_MOBILE)
             // As saved: the settings load with ImGui, which can be later.
@@ -5502,6 +5505,28 @@ namespace gucci::ui {
                     ImGui::PopTextWrapPos();
                     if (kit::Button("Cancel", Tone::Bad))
                         GucciEngine::get()->cancelAnalysis();
+                }
+                ImGui::End();
+                return;
+            }
+            // The same for a level's difficulty being measured (visual/meter.hpp),
+            // and how it ended.
+            if (auto const news = visual::Meter::get().takeNews(); !news.empty())
+                showNotice(news, visual::Meter::get().stopped() ? NotificationIcon::Warning : NotificationIcon::Success, 5.f);
+            if (auto& meter = visual::Meter::get(); meter.playing() && PlayLayer::get()) {
+                ImGui::SetNextWindowPos(calculateBoxPos(), ImGuiCond_Always);
+                ImGui::SetNextWindowBgAlpha(overLevelAlpha(0.7f));
+                ImGuiWindowFlags const flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                               ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                               ImGuiWindowFlags_NoNav;
+                if (ImGui::Begin("##calculateBox", nullptr, flags)) {
+                    UseFont f(Font::Small);
+                    float const done = std::clamp(PlayLayer::get()->getCurrentPercent() / 100.f, 0.f, 1.f);
+                    ImGui::ProgressBar(done, ImVec2(260.f * look().roomScale(), 0.f),
+                                       fmt::format("Total difficulty {:.0f}%", done * 100.f).c_str());
+                    ImGui::TextDisabled("Looking at the level");
+                    if (kit::Button("Cancel", Tone::Bad))
+                        meter.stop("Stopped.");
                 }
                 ImGui::End();
                 return;
