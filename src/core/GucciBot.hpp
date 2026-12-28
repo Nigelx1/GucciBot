@@ -1508,6 +1508,10 @@ namespace gucci {
             macroops::Outcome outcome;
             std::string savedAs;  // the new macro's name, when one was written
         };
+        // `m` as a new macro "<stem><suffix>" (numbered if taken) in the folder
+        // of `next_to`, which stays as it is.
+        MacroToolResult saveMacroNextTo(macroops::Macro const& m, std::filesystem::path const& next_to,
+                                        std::string const& stem, std::string const& suffix);
         MacroToolResult trimMacro(const std::string& name, int startTick, int endTick, bool rebase,
                                   const std::string& ext = "");
         // joinAt -1: B after A with the gap (macroops::merge). 0 and up: both

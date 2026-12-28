@@ -2171,11 +2171,11 @@ namespace gucci {
         // changed one.
         userTpsSaved = 0.0;
         setMode(Mode::Recording);
+        // By the rules it runs by, whatever the file said.
+        replay.m_physics = legacy::on() ? legacy::kPhysics : 0;
         // The players keep the hitbox that part left them with (setMode saw to
         // it), GD's own if the macro hadn't begun.
         if (atom.empty())
-        // By the rules it runs by, whatever the file said.
-        replay.m_physics = legacy::on() ? legacy::kPhysics : 0;
             playerbox::recordingGoesOn({}, {});
 
         // GucciBot (2026-12-22): and it says how this run started. That's the
@@ -2587,6 +2587,14 @@ namespace gucci {
         r.savedAs = name;
         gb.reloadMacroList();
         return r;
+    }
+
+    GucciEngine::MacroToolResult GucciEngine::saveMacroNextTo(macroops::Macro const& m, fs::path const& next_to,
+                                                              std::string const& stem, std::string const& suffix) {
+        macroops::Outcome outcome;
+        outcome.ok = true;
+        outcome.macro = m;
+        return writeToolResult(*this, std::move(outcome), next_to, stem, suffix);
     }
 
     GucciEngine::MacroToolResult GucciEngine::trimMacro(const std::string& name, int startTick, int endTick,

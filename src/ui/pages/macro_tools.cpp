@@ -372,6 +372,7 @@ namespace gucci::ui::pages {
             gb::PlayerBox box;
             Message boxMsg;
             int oldLater = 0;
+            bool converted = false;  // from an old game: saved next to the macro it was
             Message oldMsg;
         };
         EditState g_edit;
@@ -645,7 +646,10 @@ namespace gucci::ui::pages {
                     if (mo::fromOldGame(*s.macro, s.oldLater, &err)) {
                         s.dirty = true;
                         s.stats = mo::stats(*s.macro);
-                        s.oldMsg = {fmt::format("Done: it starts at {} TPS now. Save it, then play it.", fmtTps(h.tps)),
+                        s.converted = true;
+                        s.oldMsg = {fmt::format("Done: it starts at {} TPS now. Save writes it as a new macro, and the "
+                                                "old one stays.",
+                                                fmtTps(h.tps)),
                                     Tone::Good};
                     } else {
                         s.oldMsg = {err, Tone::Bad};
@@ -653,7 +657,7 @@ namespace gucci::ui::pages {
                 }
                 kit::RowEnd();
                 kit::RowBegin("Old frames later", "Not every bot counted frames the same way. If it dies early, "
-                                                  "press Revert and try 1 or -1");
+                                                  "open the old one again and try 1 or -1");
                 if (kit::InputInt("oldLater", &s.oldLater, 1))
                     s.oldLater = std::clamp(s.oldLater, -9, 9);
                 kit::RowEnd();
@@ -693,7 +697,15 @@ namespace gucci::ui::pages {
             ImGui::BeginDisabled(!s.dirty);
             if (kit::Button("Save", Tone::Accent)) {
                 std::string err;
-                if (mo::save(*s.macro, s.path, &err)) {
+                if (s.converted) {
+                    auto const r = gb->saveMacroNextTo(*s.macro, s.path, s.name, "_converted");
+                    if (r.outcome.ok) {
+                        openForEdit({r.savedAs, s.ext});
+                        s.msg = {fmt::format("Saved as '{}'. The old one is still there.", r.savedAs), Tone::Good};
+                    } else {
+                        s.msg = {r.outcome.message, Tone::Bad};
+                    }
+                } else if (mo::save(*s.macro, s.path, &err)) {
                     s.dirty = false;
                     s.stats = mo::stats(*s.macro);
                     s.msg = {fmt::format("Saved '{}'.", s.name), Tone::Good};
