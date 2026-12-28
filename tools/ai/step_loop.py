@@ -1,0 +1,335 @@
+"""Playing and learning at the same time (2026-12-28), for pilots that decide several ticks at once (steps.py).
+
+One process learns, and one process per game plays; they only share files, so
+the games never wait for the learning, and one that crashes comes back alone.
+
+    python tools/ai/steps.py imitate --name steps          # once: the start
+    python tools/ai/step_loop.py learn --name steps
+    python tools/ai/step_loop.py play  --name steps --game 0 --port 8790
+    python tools/ai/step_loop.py play  --name steps --game 1 --port 8791
+    python tools/ai/step_loop.py show  --name steps        # how it's going
+
+A game plays random TRAINING levels (never the exam levels, heldout.json) with
+the newest pilot and sampled choices (gucci_ai_rollout), and hands its
+episodes over through AI_ROOT\\<name>\\queue. The learner takes them once there
+are --batch decisions, makes one PPO update (steps.Learner), and puts the new
+pilot in AI_ROOT\\<name>\\play. A level where it lives longer gets more playing
+time: there's more to learn than where every try ends within half a second.
+Every --exam-minutes the first game plays a COLD EXAM instead: the best guess,
+one attempt from the start, on the easiest exam levels.
+
+AI_ROOT\\<name>\\: levels.json (the pool and how long it lives on each),
+curve.csv (one row an update), exams.csv, and a file named STOP stops all of
+them after the step they are on. More levels for the pool, without a human
+run to start from: extra_levels.json, [[id, "name"], ...].
+"""
+import argparse
+import csv
+import datetime
+import json
+import os
+import random
+import shutil
+import sys
+import time
+
+import background
+import gbai
+import orchestrate
+import rl_ppo
+import steps
+
+EXAM_TIERS = (4, 5)
+
+
+class Folder:
+    """The run's folder and the files both sides use."""
+
+    def __init__(self, args, log):
+        self.args, self.log = args, log
+        self.root = gbai.ai_root(args.root)
+        self.dir = steps.folder(self.root, args.name)
+        self.queue = steps.folder(self.root, args.name, "queue")
+        self.rollouts = os.path.join(self.root, "rl", "rollouts")  # where the mod writes them
+        self.stop_file = os.path.join(self.dir, "STOP")
+        self.levels_file = os.path.join(self.dir, "levels.json")
+        self.end = datetime.datetime.strptime(args.end, "%Y-%m-%d %H:%M") if args.end else None
+
+    def stopping(self):
+        if os.path.exists(self.stop_file):
+            return "STOP file"
+        if self.end and datetime.datetime.now() >= self.end:
+            return f"reached {self.args.end}"
+        free = shutil.disk_usage(self.dir).free / 1e9
+        if free < self.args.min_free_gb:
+            return f"low disk space ({free:.0f} GB free)"
+        return None
+
+    def levels(self):
+        """{id: {"name", "alive" (seconds an episode lasts, on average), "episodes"}}: the pool."""
+        have = gbai.read_json(self.levels_file) if os.path.exists(self.levels_file) else {}
+        return {int(k): v for k, v in have.items()}
+
+    def make_pool(self):
+        """The training levels with a human run, and extra_levels.json; the exam levels never."""
+        have, show = self.levels(), gbai.Showcase()
+        pool = dict(rl_ppo.training_levels(self.root))
+        extra = os.path.join(self.dir, "extra_levels.json")
+        if os.path.exists(extra):
+            for lid, name in gbai.read_json(extra):
+                pool.setdefault(int(lid), name)
+        pool = {k: v for k, v in pool.items() if not show.reason(k, v)}
+        out = {k: have.get(k) or {"name": v, "alive": 1.0, "episodes": 0} for k, v in pool.items()}
+        gbai.write_json_atomic(self.levels_file, {str(k): v for k, v in sorted(out.items())})
+        self.log(f"{len(out)} training levels")
+        return out
+
+    def waiting(self):
+        """The queue, oldest first: [(path, entry)]."""
+        out = []
+        for name in sorted(os.listdir(self.queue)):
+            if name.endswith(".json"):
+                try:
+                    out.append((os.path.join(self.queue, name), gbai.read_json(os.path.join(self.queue, name))))
+                except (OSError, ValueError):
+                    pass
+        return out
+
+    def append(self, name, row):
+        path = os.path.join(self.dir, name)
+        new = not os.path.exists(path)
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, list(row))
+            if new:
+                w.writeheader()
+            w.writerow(row)
+
+
+# ---- playing ---------------------------------------------------------------------
+
+class Player:
+    def __init__(self, folder, args, log):
+        self.f, self.args, self.log = folder, args, log
+        self.game = None
+        self.rng = random.Random(time.time() + args.game)
+        self.seed = int(time.time()) % 1000000 * 100 + args.game
+
+    def ensure(self):
+        """The game is up, plays with the newest pilot, and hasn't grown too big."""
+        g = self.game
+        if g:
+            rec = g.assist._recorded(self.args.port)
+            mb = g.assist.memory_mb(rec[0]) if rec else None
+            if not g.alive() or (mb and mb > self.args.max_game_mb):
+                self.log(f"the game {'uses %.0f MB' % mb if mb else 'is gone'}: starting it again")
+                self.close()
+        if not self.game:
+            g = orchestrate.AssistGame(self.log, check_saves=False, port=self.args.port)
+            g.__enter__()
+            self.game = g
+        got = self.game.call("gucci_ai_reload", dir=os.path.join(self.f.dir, "play"))
+        if not got.get("pilot_loaded"):
+            raise RuntimeError(f"the game can't use the pilot: {got.get('summary')}")
+
+    def close(self):
+        g, self.game = self.game, None
+        if g:
+            try:
+                g.__exit__(None, None, None)
+            except Exception as e:  # noqa: BLE001 - closing must not stop the loop
+                self.log(f"closing the game: {e}")
+
+    def pick(self):
+        """A level: one in four at random, else likelier the longer it lives there (up to 10 s)."""
+        lv = list(self.f.levels().items())
+        if self.rng.random() < 0.25:
+            return self.rng.choice(lv)
+        return self.rng.choices(lv, [min(10.0, max(0.25, float(v["alive"]))) for _, v in lv])[0]
+
+    def rollout(self):
+        lid, info = self.pick()
+        a, g = self.args, self.game
+        t0 = time.time()
+        orchestrate.open_level(g, lid, settle=0.5)
+        self.seed += 1
+        tag = f"{rl_name(a.name)}_g{a.game}_{self.seed}_"
+        job = g.call("gucci_ai_rollout", level_id=lid, seconds=a.seconds, max_ticks=a.max_ticks,
+                     temperature=1.0, seed=self.seed, max_episode_seconds=a.max_episode_seconds,
+                     start_mix={"start": 0.3, "human": 0.5, "frontier": 0.2}, tag=tag, slice_ms=a.slice_ms)["job"]
+        st = orchestrate.wait_job(g, job, a.seconds + 300, f"level {lid}", lambda *_: None, poll=0.5)
+        if st.get("state") != "done":
+            raise RuntimeError(f"the rollout on {lid} {st.get('state')}: {st.get('error')}")
+        r = st["result"]
+        gbai.write_json_atomic(os.path.join(self.f.queue, f"{int(time.time() * 1000)}_g{a.game}.json"),
+                               {"files": r.get("files") or [], "level_id": lid, "decisions": r.get("decisions"),
+                                "ticks": r["ticks"], "episodes": r["episodes"], "completions": r["completions"],
+                                "work_seconds": r["work_seconds"], "wall_seconds": time.time() - t0, "tps": r["tps"],
+                                "best_percent": r["best_percent_from_start"]})
+        self.log(f"{info['name']}: {r['ticks']} ticks in {r['episodes']} episodes "
+                 f"({r['ticks'] / r['tps'] / max(1, r['episodes']):.2f} s each), {r['ticks_per_second']:.0f} ticks/s, "
+                 f"{r['ticks'] / max(1e-9, time.time() - t0):.0f}/s with opening the level, "
+                 f"{r['completions']} finished, from the start up to {r['best_percent_from_start']:.1f}%")
+
+    def exam(self):
+        """The best guess, one attempt from the start, on the easiest exam levels and the main levels it trains on."""
+        done = gbai.read_json(self.exam_file()) if os.path.exists(self.exam_file()) else {}
+        if time.time() - float(done.get("at") or 0) < self.args.exam_minutes * 60:
+            return
+        row = {"time": gbai.now_iso(), "iteration": self.iteration()}
+        for x in exam_levels(self.f):
+            try:
+                orchestrate.open_level(self.game, x[0], settle=0.5)
+                job = self.game.call("gucci_ai_play", max_attempts=1, max_seconds=240, practice=False, judge=False)["job"]
+                st = orchestrate.wait_job(self.game, job, 400, f"exam {x[1]}", lambda *_: None, poll=0.5)
+                pct = (st.get("result") or {}).get("best_percent")
+                row[x[1]] = None if pct is None else round(float(pct), 1)
+            except TimeoutError as e:
+                self.log(f"exam {x[1]}: {e}")
+                row[x[1]] = None
+        self.f.append("exams.csv", row)
+        gbai.write_json_atomic(self.exam_file(), {"at": time.time()})
+        self.log("exam: " + json.dumps(row))
+
+    def exam_file(self):
+        return os.path.join(self.f.dir, "last_exam.json")
+
+    def iteration(self):
+        p = os.path.join(self.f.dir, "last.json")
+        return gbai.read_json(p).get("iteration") if os.path.exists(p) else 0
+
+    def run(self):
+        bad = 0
+        try:
+            while not self.f.stopping():
+                if sum(int(e.get("decisions") or 0) for _, e in self.f.waiting()) > 3 * self.args.batch:
+                    time.sleep(2)  # the learner is behind: play with a newer pilot instead
+                    continue
+                try:
+                    self.ensure()
+                    if self.args.game == 0:
+                        self.exam()
+                    self.rollout()
+                    bad = 0
+                except Exception as e:  # noqa: BLE001 - one bad level or a crash never ends it
+                    bad += 1
+                    self.log(f"trouble ({bad} in a row): {e!r}")
+                    if bad >= 2 or not (self.game and self.game.alive()):
+                        self.close()
+                    time.sleep(min(600, 5 * bad * bad))
+        finally:
+            self.close()
+        self.log(f"stopped: {self.f.stopping()}")
+
+
+def rl_name(name):
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in name)
+
+
+def exam_levels(folder):
+    out = [(int(x["level_id"]), x["name"]) for x in gbai.read_json(gbai.HELDOUT_PATH)["levels"]
+           if x.get("tier") in EXAM_TIERS]
+    return out + [(k, v["name"]) for k, v in sorted(folder.levels().items()) if k <= 22]
+
+
+# ---- learning --------------------------------------------------------------------
+
+def learn(folder, args, log):
+    if not os.path.exists(os.path.join(folder.dir, "play", "pilot.gbnn")):
+        steps.install(folder.root, args.name, log)
+    folder.make_pool()
+    cfg = json.loads(args.settings) if args.settings else {}
+    learner = steps.Learner(folder.root, args.name, cfg, log)
+    t_last = time.time()
+    while not folder.stopping():
+        entries, n = [], 0
+        for path, e in folder.waiting():
+            entries.append((path, e))
+            n += int(e.get("decisions") or 0)
+            if n >= args.batch:
+                break
+        if n < args.batch:
+            time.sleep(0.5)
+            continue
+        files = [f for _, e in entries for f in e["files"]]
+        st = learner.update(files)
+        steps.install(folder.root, args.name, log)
+        levels = folder.levels()
+        for _, e in entries:
+            lv = levels.get(int(e["level_id"]))
+            if lv and e["episodes"]:
+                alive = e["ticks"] / e["tps"] / e["episodes"]
+                lv["alive"] = round(alive if not lv["episodes"] else 0.7 * lv["alive"] + 0.3 * alive, 3)
+                lv["episodes"] += e["episodes"]
+                lv["finished"] = lv.get("finished", 0) + e["completions"]
+                lv["best"] = max(lv.get("best", 0.0), e["best_percent"])
+        gbai.write_json_atomic(folder.levels_file, {str(k): v for k, v in sorted(levels.items())})
+        for path, e in entries:
+            for f in e["files"]:
+                base = f[:-len(".json")]
+                for ext in [x for x, _, _ in rl_ppo.ROLLOUT_ARRAYS] + [".json"]:
+                    if os.path.exists(base + ext):
+                        os.remove(base + ext)
+            os.remove(path)
+        ticks, now = sum(e["ticks"] for _, e in entries), time.time()
+        row = {"time": gbai.now_iso(), "iteration": st["iteration"], "ticks": ticks,
+               "ticks_per_hour": round(ticks * 3600 / max(1e-9, now - t_last)),
+               **{k: round(v, 5) if isinstance(v, float) else v for k, v in st.items() if k != "iteration"}}
+        t_last = now
+        folder.append("curve.csv", row)
+        gbai.write_json_atomic(os.path.join(folder.dir, "last.json"), row)
+        log(json.dumps(row))
+    log(f"stopped: {folder.stopping()}")
+
+
+def show(folder):
+    for name, n in (("curve.csv", 6), ("exams.csv", 6)):
+        p = os.path.join(folder.dir, name)
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            print("\n".join([lines[0]] + lines[1:][-n:]) + "\n")
+    lv = sorted(folder.levels().items(), key=lambda x: -x[1]["alive"])
+    for k, v in lv[:12] + lv[-5:]:
+        print(f"{k:>10} {v['name'][:28]:<28} {v['alive']:6.2f} s an episode, {v['episodes']} episodes, "
+              f"{v.get('finished', 0)} finished, best from the start {v.get('best', 0):.1f}%")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Play and learn at the same time.")
+    ap.add_argument("role", choices=["learn", "play", "show"])
+    ap.add_argument("--root", default=None)
+    ap.add_argument("--name", default="steps", help="the run's folder under AI_ROOT")
+    ap.add_argument("--end", default="", help='stop at this local time, "2026-12-31 05:00"')
+    ap.add_argument("--min-free-gb", type=float, default=8, help="stop when the drive has less room than this")
+    ap.add_argument("--batch", type=int, default=300000, help="decisions an update")
+    ap.add_argument("--settings", default="", help='learner settings as JSON, e.g. {"lr_actor": 1e-4}')
+    ap.add_argument("--game", type=int, default=0, help="play: which game this is (0 also takes the exams)")
+    ap.add_argument("--port", type=int, default=8790, help="play: its Assistant Access port")
+    ap.add_argument("--seconds", type=float, default=60, help="play: time on a level")
+    ap.add_argument("--max-ticks", type=int, default=4000000)
+    ap.add_argument("--max-episode-seconds", type=float, default=20)
+    ap.add_argument("--slice-ms", type=float, default=30, help="play: AI work per game frame")
+    ap.add_argument("--max-game-mb", type=float, default=3000)
+    ap.add_argument("--exam-minutes", type=float, default=45)
+    background.add_args(ap)
+    args = ap.parse_args(argv)
+
+    def log(*a):
+        print(time.strftime("%m-%d %H:%M:%S"), *a, flush=True)
+
+    folder = Folder(args, log)
+    if args.role == "show":
+        return show(folder)
+    if args.role == "learn":
+        background.setup(args, log)
+        return learn(folder, args, log)
+    if not os.path.exists(folder.levels_file):
+        folder.make_pool()
+    Player(folder, args, log).run()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except gbai.DataError as e:
+        sys.exit(f"step_loop: {e}")

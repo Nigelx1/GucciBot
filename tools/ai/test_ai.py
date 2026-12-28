@@ -1275,6 +1275,107 @@ class OrchestrateTests(unittest.TestCase):
             self.assertIn("gucci_ai_play", str(cm.exception))
 
 
+class StepTests(unittest.TestCase):
+    """The pilot that decides several ticks at once: steps.py and step_loop.py (2026-12-28)."""
+
+    def test_labels(self):
+        import steps
+        def slow(a, k):
+            out = []
+            for t in range(len(a)):
+                before = a[t - 1] if t else 0
+                out.append(next((j + 1 for j in range(k) if t + j < len(a) and a[t + j] != before), 0))
+            return out
+        rng = np.random.default_rng(3)
+        for k in (1, 4, 6):
+            for _ in range(40):
+                a = (np.cumsum(rng.random(120) < 0.1) % 2).astype(np.uint8)
+                self.assertEqual(steps.labels(a, k).tolist(), slow(a, k))
+        self.assertEqual(steps.labels(np.zeros(5, np.uint8)).tolist(), [0] * 5)
+
+    def test_start_from_human_runs(self):
+        import export
+        import models
+        import steps
+        with TempRoot() as root:
+            make_toy_root(root)
+            path = steps.imitate(root, "s", count=4000, epochs=2, batch=256, hidden=(16,), fold=(0, 4), log=quiet)
+            model, ck = models.from_checkpoint(path)
+            self.assertEqual(model.ticks, 4)
+            net = gbai.read_gbnn(os.path.join(root, "s", "weights", "pilot.gbnn"))
+            self.assertEqual(net.out_names, ["keep", "flip0", "flip1", "flip2", "flip3"])
+            self.assertEqual(net.layout_hash, ck["layout_hash"])
+            golden = export.golden_path(os.path.join(root, "s", "weights", "pilot.gbnn"))
+            self.assertTrue(export.check_golden(steps.install(root, "s", quiet), golden)[0])
+
+    @staticmethod
+    def write_rollout(root, name, layout_hash, d):
+        import rl_ppo
+        base = os.path.join(root, name)
+        for ext, dt, _ in rl_ppo.ROLLOUT_ARRAYS:
+            np.ascontiguousarray(d[ext[1:].split(".")[0]], dt).tofile(base + ext)
+        gbai.write_json_atomic(base + ".json", {
+            "format": "gbai-rollout", "version": 2, "window": 4, "rows": len(d["act"]), "layout_hash": layout_hash,
+            "level_id": 7, "level_length_x": 1000.0, "tps": 240.0, "temperature": 1.0})
+        return base + ".json"
+
+    def test_learns_from_its_own_playing(self):
+        """A tiny world: with state 0 high the button must change at tick 2, else stay; anything else dies."""
+        import torch
+        import models
+        import steps
+        rng = np.random.default_rng(5)
+        with TempRoot() as root:
+            actor = models.StepPilot(gbai.OBS_DIM, (16,), 4)
+            os.makedirs(os.path.join(root, "s"))
+            models.save_checkpoint(os.path.join(root, "s", "start.pt"),
+                                   {"model_config": actor.config(), "model_state": actor.state_dict(),
+                                    "layout_hash": "00" * 8})
+            learner = steps.Learner(root, "s", {"imitation": 0.0, "lr_actor": 2e-3, "lr_max": 5e-3, "minibatch": 256,
+                                                "target_kl": 0.05, "gamma": 0.9}, quiet)
+            right = []
+            for it in range(14):
+                n = 1500
+                state, scan, tok, geo = random_compact(rng, n)
+                want = np.where(rng.random(n) < 0.5, 3, 0)
+                state[:, 0] = np.where(want > 0, 20.0, -20.0)
+                rows = steps.Rows(state, scan, tok, geo)
+                with torch.no_grad():
+                    logs = torch.log_softmax(learner.actor(rows.batch(torch.arange(n))), 1).numpy()
+                act = np.array([rng.choice(5, p=np.exp(p) / np.exp(p).sum()) for p in logs])
+                dead = act != want
+                ep = np.concatenate([[0], np.cumsum(dead)[:-1]])
+                d = {"state": state, "scan": scan, "tok": tok, "geo": geo, "act": act, "logp": logs[np.arange(n), act],
+                     "reward": np.where(dead, -1.0, 0.01), "done": dead, "trunc": np.zeros(n), "tick": np.arange(n) * 4,
+                     "ep": ep}
+                d["trunc"][-1] = 0 if dead[-1] else 1
+                st = learner.update([self.write_rollout(root, f"r{it}", "00" * 8, d)])
+                self.assertEqual(st["deaths"], int(dead.sum()))
+                right.append(1.0 - dead.mean())
+            self.assertGreater(right[-1], right[0] + 0.4, right)
+            again = steps.Learner(root, "s", {"imitation": 0.0}, quiet)  # and it carries on from its file
+            self.assertEqual(again.st["iteration"], 14)
+
+    def test_old_rollouts_are_refused(self):
+        import models
+        import steps
+        with TempRoot() as root:
+            actor = models.StepPilot(gbai.OBS_DIM, (8,), 4)
+            os.makedirs(os.path.join(root, "s"))
+            models.save_checkpoint(os.path.join(root, "s", "start.pt"),
+                                   {"model_config": actor.config(), "model_state": actor.state_dict(),
+                                    "layout_hash": "00" * 8})
+            state, scan, tok, geo = random_compact(np.random.default_rng(1), 4)
+            d = {"state": state, "scan": scan, "tok": tok, "geo": geo,
+                 **{k: np.zeros(4) for k in ("act", "logp", "reward", "done", "trunc", "tick", "ep")}}
+            path = self.write_rollout(root, "r", "00" * 8, d)
+            h = gbai.read_json(path)
+            del h["window"]
+            gbai.write_json_atomic(path, h)
+            with self.assertRaises(gbai.DataError):
+                steps.Learner(root, "s", {"imitation": 0.0}, quiet).update([path])
+
+
 class RecordTests(unittest.TestCase):
     """orchestrate.py record: the overnight data run against a fake game."""
 

@@ -115,6 +115,30 @@ class Pilot(_MLP):
         return {"kind": "pilot", "n_in": self.n_in, "hidden": list(self.hidden)}
 
 
+def step_names(ticks):
+    """The outputs of a pilot that decides `ticks` ticks at once, as the mod knows them (src/ai/window.hpp)."""
+    return ["keep"] + [f"flip{i}" for i in range(int(ticks))]
+
+
+class StepPilot(_MLP):
+    """A pilot that decides several ticks at once (2026-12-28). forward() -> log odds [B, ticks + 1]:
+    keep (the button stays as it is for all of them), or flip<i> (it changes once, at tick i).
+    One look at the level covers `ticks` ticks, and a change still lands on its exact tick."""
+
+    model_kind = "step_pilot"
+
+    def __init__(self, n_in, hidden=(256, 256), ticks=4):
+        super().__init__(n_in, hidden, int(ticks) + 1, gbai.ACT_NONE)
+        self.ticks = int(ticks)
+        self.out_names = step_names(ticks)
+
+    def forward(self, x):
+        return self.logits(x)
+
+    def config(self):
+        return {"kind": "step_pilot", "n_in": self.n_in, "hidden": list(self.hidden), "ticks": self.ticks}
+
+
 class Critic(_MLP):
     """Still alive in 1 s if it holds / if it releases now. forward() -> logits [B, 2]
     (heads in out_names order); the GBNN file outputs these logits as they are (contract v2)."""
@@ -190,7 +214,7 @@ class Reader(_Net):
                 "dilations": list(self.dilations)}
 
 
-KINDS = {"pilot": Pilot, "critic": Critic, "reader": Reader}
+KINDS = {"pilot": Pilot, "step_pilot": StepPilot, "critic": Critic, "reader": Reader}
 
 
 def build(config):
@@ -199,6 +223,8 @@ def build(config):
     kind = cfg.pop("kind")
     if kind == "reader":
         return Reader(cfg["n_in"], cfg["channels"], cfg["kernel"], cfg["dilations"])
+    if kind == "step_pilot":
+        return StepPilot(cfg["n_in"], cfg["hidden"], cfg["ticks"])
     return KINDS[kind](cfg["n_in"], cfg["hidden"])
 
 

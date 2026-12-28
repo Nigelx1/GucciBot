@@ -57,6 +57,19 @@
    ],
    "receptive_field": 29,
    "max_err_vs_torch": 3.471897502826948e-08
+  },
+  "steps": {
+   "cases": 16,
+   "n_in": 494,
+   "n_out": 5,
+   "out_names": [
+    "keep",
+    "flip0",
+    "flip1",
+    "flip2",
+    "flip3"
+   ],
+   "max_err_vs_torch": 8.862916081597838e-08
   }
  },
  "rules": {
@@ -229,6 +242,19 @@
    ],
    "bytes": 3520,
    "sha256": "266dad3da21cb602f021f723baf49ccfafbc63dd4b74cb5d4d35918df4c40578"
+  },
+  "steps.gbnn": {
+   "bytes": 20104,
+   "sha256": "ff95e1a1cc28c6278c19c2ae87ecc2e0e973eeddf39b049493de4fe2f059079a"
+  },
+  "steps.out.f64": {
+   "dtype": "float64",
+   "shape": [
+    16,
+    5
+   ],
+   "bytes": 640,
+   "sha256": "1c61dd89c5ae273243b2305ce913c92304f8a67a526e81f1dbcfdc7e7f31cb7b"
   }
  },
  "made_by": "python tools/ai/export.py golden",

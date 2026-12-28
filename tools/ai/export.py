@@ -384,7 +384,36 @@ def make_golden(out_dir=None, seed=0, log=print):
                      "compare": "|C++ float32 - out.f64| <= tolerance_abs for every value; decisions identical"},
            "files": files, "made_by": "python tools/ai/export.py golden", "seed": seed}
     gbai.write_json_atomic(os.path.join(out_dir, "golden.json"), doc)
+    doc = add_steps_golden(out_dir, seed)
     log(f"golden set written to {out_dir}: " + ", ".join(f"{k} {v['cases']} cases" for k, v in summary.items()))
+    return doc
+
+
+def add_steps_golden(out_dir=None, seed=0):
+    """steps.gbnn (2026-12-28): a small pilot that decides 4 ticks at once (keep, flip0 .. flip3), and
+    steps.out.f64, its answers to the rows of record.expanded.f32. Added to golden.json; nothing else changes."""
+    import torch
+    import models
+    out_dir = os.path.abspath(out_dir or GOLDEN_DIR)
+    doc_path = os.path.join(out_dir, "golden.json")
+    doc = gbai.read_json(doc_path)
+    f = doc["files"]["record.expanded.f32"]
+    x = np.fromfile(os.path.join(out_dir, "record.expanded.f32"), "<f4").reshape(f["shape"])
+    torch.manual_seed(seed)
+    model = models.StepPilot(gbai.OBS_DIM, (8,), 4)
+    model.set_norm(x.mean(0), np.where(x.std(0) > 1e-3, x.std(0), 1.0))
+    model.eval()
+    path = os.path.join(out_dir, "steps.gbnn")
+    info = export_model(model, GOLDEN_HASH, path, x)
+    os.remove(golden_path(path))
+    y = np.ascontiguousarray(forward(gbai.read_gbnn(path), x), "<f8")
+    y.tofile(os.path.join(out_dir, "steps.out.f64"))
+    doc["files"]["steps.gbnn"] = {"bytes": info["bytes"], "sha256": info["sha256"]}
+    doc["files"]["steps.out.f64"] = {"dtype": "float64", "shape": list(y.shape), "bytes": int(y.nbytes),
+                                     "sha256": gbai.sha256_file(os.path.join(out_dir, "steps.out.f64"))}
+    doc["models"]["steps"] = {"cases": int(len(x)), "n_in": gbai.OBS_DIM, "n_out": 5, "out_names": model.out_names,
+                              "max_err_vs_torch": info["max_err_vs_torch"]}
+    gbai.write_json_atomic(doc_path, doc)
     return doc
 
 

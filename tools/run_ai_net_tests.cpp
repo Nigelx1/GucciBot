@@ -24,7 +24,9 @@
 #include "ai/net.hpp"
 #include "ai/obs_core.hpp"
 #include "ai/train.hpp"
+#include "ai/window.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -175,6 +177,69 @@ namespace {
         CHECK(unstable == 0);
         std::printf("%s: %zu cases, worst |C++ - float64| %.3g, %d decisions differ, %d values change on a rerun\n",
                     kind, cases, worst, flips, unstable);
+    }
+
+    // A pilot that decides 4 ticks at once (ai/window.hpp): the same answers as
+    // the trainer, and the plan made of them against the odds it stands for.
+    void testSteps() {
+        net::Net one, n;
+        std::string why;
+        CHECK(one.loadFile(dir + "pilot.gbnn", kGoldenHash, why));
+        CHECK(window::ticksOf(one) == 0);
+        CHECK(n.loadFile(dir + "steps.gbnn", kGoldenHash, why));
+        CHECK(window::ticksOf(n) == 4);
+        if (window::ticksOf(n) != 4) return;
+        auto const in = readArray<float>("record.expanded.f32");
+        auto const want = readArray<double>("steps.out.f64");
+        size_t const cases = want.size() / 5;
+        CHECK(cases > 0 && in.size() == cases * n.inputs());
+        if (!cases || in.size() != cases * n.inputs()) return;
+        double worst = 0.0;
+        for (size_t c = 0; c < cases; c++) {
+            float z[window::kMaxOutputs];
+            n.forward(&in[c * n.inputs()], z);
+            for (int o = 0; o < 5; o++) worst = std::max(worst, std::fabs((double)z[o] - want[c * 5 + o]));
+            double logp[window::kMaxOutputs], sum = 0.0;
+            window::logShares(z, 5, 1.0, logp);
+            for (int o = 0; o < 5; o++) sum += std::exp(logp[o]);
+            CHECK(std::fabs(sum - 1.0) < 1e-12);
+            // Sampling: each choice as often as its share says.
+            int seen[5] = {};
+            for (int i = 0; i < 20000; i++) seen[window::pick(logp, 5, (i + 0.5) / 20000.0)]++;
+            for (int o = 0; o < 5; o++) CHECK(std::fabs(seen[o] / 20000.0 - std::exp(logp[o])) < 1e-4);
+            for (int choice = 0; choice < 5; choice++) {
+                for (bool prev : {false, true}) {
+                    window::Plan p;
+                    CHECK(p.due(prev));
+                    p.make(prev, choice, logp, 4);
+                    // The odds of these four buttons, tick by tick, are the choice's own share.
+                    double odds = 1.0;
+                    bool button = prev;
+                    for (int i = 0; i < 4; i++) {
+                        CHECK(!p.due(button));
+                        CHECK(p.due(!button));  // something else changed it: look again
+                        double const hold = 1.0 / (1.0 + std::exp(-(double)p.logitNow()));
+                        button = p.next();
+                        CHECK(button == (choice > 0 && i >= choice - 1 ? !prev : prev));
+                        odds *= button ? hold : 1.0 - hold;
+                    }
+                    CHECK(p.due(button));
+                    CHECK(std::fabs(odds - std::exp(logp[choice])) < 1e-4);
+                }
+            }
+        }
+        CHECK(worst <= kTolerance);
+        // The best guess: no change until one is likelier than none, then the likeliest tick.
+        auto const guess = [](std::initializer_list<double> share) {
+            double logp[window::kMaxOutputs];
+            int i = 0;
+            for (double s : share) logp[i++] = std::log(s);
+            return window::best(logp, (int)share.size());
+        };
+        CHECK(guess({0.6, 0.1, 0.1, 0.1, 0.1}) == 0);
+        CHECK(guess({0.4, 0.1, 0.1, 0.25, 0.15}) == 3);
+        CHECK(guess({0.4, 0.15, 0.15, 0.15, 0.15}) == 1);
+        std::printf("steps: %zu cases, worst |C++ - float64| %.3g\n", cases, worst);
     }
 
     void testReader() {
@@ -588,6 +653,7 @@ int main(int argc, char** argv) {
     testExpansion();
     testMlp("pilot", false);
     testMlp("critic", true);
+    testSteps();
     testReader();
     testRefusals();
     testWriter();
