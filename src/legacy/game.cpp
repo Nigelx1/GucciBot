@@ -218,7 +218,8 @@ public:
         if (Mode const m = modeOf(p); m != Mode::Cube) setMode(b, m);
         setSize(b, p->m_vehicleSize != 1); setSpeed(b, p->m_playerSpeed);
         auto const at = p->getPosition();
-        b.move(at.x, at.y); b.last = b.at; b.rot = p->getRotation();
+        b.move(at.x, at.y); b.last = b.begunAt = b.at;
+        b.rot = p->getRotation(); b.roll.on = b.flick.on = false; // no turn is running yet
         b.ySpeed = p->m_yVelocity; b.holding = p->m_jumpBuffered; b.ground = p->m_isOnGround; b.sliding = p->m_touchingGround;
         b.rising = p->m_isRising; b.dead = p->m_isDead; b.locked = p->m_isLocked; b.modeTime = 0; b.flipTime = 0;
     }
@@ -370,6 +371,8 @@ public:
         now.begun = true;
         if (now.steps % 4) { speedUp(); return; }
         if (now.steps == 0) return;
+        endFrame(now.body[0], frame() * 60.f);
+        if (now.both) endFrame(now.body[1], frame() * 60.f);
         if (now.both && !twoPlayers()) bounce(now.body[0], now.body[1]);
         now.lines.end(now.body[0], now.both, frame());
         // The old game's clock ran on from one attempt to the next, so how long
@@ -394,10 +397,13 @@ public:
             begin();
             Body &one = now.body[0], &two = now.body[1];
             if (one.dead || (now.both && two.dead)) return;
-            if (now.steps % 4 == 0) { legacy::frame(one); legacy::frame(two); speedUp(); now.lines.begin(frame()); }
+            if (now.steps % 4 == 0) {
+                legacy::frame(one); legacy::frame(two); speedUp();
+                now.lines.begin(frame());
+                beginFrame(one, frame()); beginFrame(two, frame());
+            }
             look();
             bool const pair = now.both;
-            one.turn(layer->m_player1->getRotation()); two.turn(layer->m_player2->getRotation());
             if (!one.dead) { step(one, dt, *this); if (!one.dead) collide(one, dt, *this); }
             if (pair && now.both && !one.dead) { step(two, dt, *this); if (!two.dead) collide(two, dt, *this); }
             now.steps++; now.begun = false;

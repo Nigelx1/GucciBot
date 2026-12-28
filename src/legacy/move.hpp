@@ -2,6 +2,7 @@
 // It works on a plain body and plain things, so the same code runs in the game, in the copies the previews and the Pathfinder make, and in the offline test.
 #pragma once
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -54,6 +55,13 @@ struct Thing {
     bool known = false;                                      // read from the game already (the caller's business)
 };
 
+// A turn that runs by itself, moved on once a frame before anything else: a cube's half turn, a ball rolling, a ball's quick turn after an orb.
+struct Turn {
+    bool on = false, first = false, again = false; float time = 0, elapsed = 0, from = 0, angle = 0, ease = 0;
+    void begin(float now, float seconds, float by, bool forever, float power = 0) { *this = {true, true, forever, seconds, 0, now, by, power}; }
+    float step(float now, float seconds);                                           // -> how it's turned now
+};
+
 struct Body {
     Point at, last;                                          // where it is, where it was before this step
     float side = 30;                                        // of its square: 30, the spider's 27, the wave's 10
@@ -75,7 +83,9 @@ struct Body {
     float ceilY = 0, floorY = 0; int floorId = 0, ceilId = 0; std::vector<int> floors, ceils;
     int c9c8 = 0, c9d0 = 0, waveSlides = 0, headHits = 0;
     int why = 0; bool ringSince = false;                      // an orb was used since the last press
-    float rot = 0, groundBox = 30;                           // how it's turned (the caller's business), and the box it stands on the ground with
+    float rot = 0, groundBox = 30;                           // how it's turned, and the box it stands on the ground with
+    Point begunAt{};                                         // where it was when the frame began: a ship points along that way
+    Turn roll, flick, whirl; float inner = 0, dashAngle = 0; bool slopeRoll = false;   // whirl: the icon's picture spins inside a dash (inner), and the player goes on from there
     bool second = false, paired = false, holding2 = false, justHeld2 = false, usedOrb = false, usedCustom = false; std::vector<Thing const*> rings;   // what was held at the end of the last step; orbs it touches
 
     bool flying() const { return ship || bird || dart; }
@@ -163,6 +173,8 @@ struct Lines {
     static constexpr float kGround = 90;
 };
 int typeOf(Mode m);
+void beginFrame(Body& b, float seconds);                                             // a frame begins: the turns move on
+void endFrame(Body& b, float dt);                                                    // and ends: it eases toward flat, its slope or its flight (dt: 1 at 60 frames a second)
 void second(Body& b, Body const& first);                                             // the second icon appears next to the first
 void copy(Body& b, Body const& a);                                                   // the first icon goes on as the second one, when that one ended the dual
 void bounce(Body& a, Body& b);                                                       // once a frame: two balls that fall the same way push each other off

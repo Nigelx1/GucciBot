@@ -44,23 +44,127 @@ bool Turned::past(Turned const& o) const {
     return false;
 }
 
+// --- how it turns ---
+float Turn::step(float now, float seconds) {
+    auto const go = [&](float dt) {
+        if (first) { first = false; elapsed = 0; } else elapsed += dt;
+        float k = elapsed / std::max(time, FLT_EPSILON); k = std::max(0.f, std::min(1.f, k));
+        if (ease != 0) k = static_cast<float>(std::pow(static_cast<double>(k), static_cast<double>(1 / ease)));
+        return from + angle * k;
+    };
+    now = go(seconds);
+    if (elapsed >= time) {
+        if (!again) on = false;
+        else { float const left = elapsed - time; from = now; first = true; go(0); now = go(left); }
+    }
+    return now;
+}
+namespace {
+    constexpr float kToRad = 0.0174532924f, kToDeg = 57.2957802f;
+    float sin_(float v) { return static_cast<float>(std::sin(static_cast<double>(v))); }
+    float cos_(float v) { return static_cast<float>(std::cos(static_cast<double>(v))); }
+    // from one angle toward another, the short way round
+    float toward(float a, float b, float t) {
+        a *= 0.5f; float const ca = cos_(a), sa = sin_(a); b *= 0.5f; float cb = cos_(b), sb = sin_(b), near_ = sb * sa + cb * ca;
+        if (0 > near_) { near_ = -near_; sb = -sb; cb = -cb; }
+        float wa = 1.f - t, wb = t;
+        if (1.f - near_ > 9.99999975e-05f) {
+            float const all = static_cast<float>(std::acos(static_cast<double>(near_))), whole = sin_(all);
+            wa = sin_((1.f - t) * all) / whole; wb = sin_(all * t) / whole;
+        }
+        float const y = sa * wa + wb * sb, x = wb * cb + wa * ca;
+        return static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x))) * 2.f;
+    }
+    // of the four quarter turns from this angle, the one closest to how it's turned
+    float nearest(Body const& b, float to) {
+        if (b.flying() || b.robot || b.spider || b.dashing) return to;
+        float const now = static_cast<float>(static_cast<int>(b.rot) % 360); float was = to;
+        if (to > now) do { was = to; to -= 90.f; } while (to > now);
+        else if (now > to) do { was = to; to += 90.f; } while (now > to);
+        return std::fabs(now - was) > std::fabs(now - to) ? to : was;
+    }
+    void ease(Body& b, float dt, float to) {
+        if (b.dashing) return;
+        float f = b.speed * 0.174999997f;
+        if (b.ship) f *= 0.5f; else if (!b.bird && !b.dart && !b.ball && b.sliding && !b.onSlope && !b.wasOnSlope) f *= 3.f;
+        f *= dt; b.turn(toward(b.rot * kToRad, to * kToRad, f > dt ? dt : f) * kToDeg);
+    }
+    float pace(Body const& b) { float const v = b.speed; return v == 0.699999988f ? 1.24056375f : v == 1.10000002f ? 0.804243445f : v == 1.29999995f ? 0.665769279f : v == 1.60000002f ? 0.540937483f : 1.f; }
+    void still(Body& b) { b.roll.on = b.flick.on = b.slopeRoll = false; }
+    void rolling(Body& b, float by = 1) {
+        if (b.dashing) return;
+        b.slopeRoll = by != 1; b.roll.begin(b.rot, (b.size == 1 ? 1.f : 0.800000012f) * 0.200000003f * pace(b), b.sign() * 120.f * by, true);
+    }
+    void quickTurn(Body& b) {
+        if (!b.dashing) b.flick.begin(b.rot, static_cast<float>(static_cast<double>(b.size == 1 ? 1.f : 0.800000012f) * 0.8 * static_cast<double>(pace(b))), b.sign() * -340.f, false, 1.20000005f);
+    }
+    void turnOver(Body& b) {
+        if (b.locked || b.dashing) return;
+        still(b);
+        if (b.ball) rolling(b); else if (!b.flying() && !b.robot && !b.spider) b.roll.begin(b.rot, b.size == 1 ? 0.433333337f : 0.333333343f, b.sign() * 180.f, false);
+    }
+    void afterOrb(Body& b) { if (b.ball) quickTurn(b); else turnOver(b); }
+    // inside a dash it points along it, and only its picture spins
+    void dashLook(Body& b) {
+        b.inner = 0; b.turn(-b.dashAngle); b.whirl.on = false;
+        if (!b.flying() && !b.robot && !b.spider) b.whirl.begin(0, 0.300000012f, 288.f, true);
+    }
+    void endDash(Body& b) {
+        if (!b.dashing) return;
+        b.dashing = false;
+        if (!b.flying() && !b.robot && !b.spider) { b.turn(b.inner); b.inner = 0; b.whirl.on = false; }
+        if (b.ball) rolling(b);
+    }
+}
+void beginFrame(Body& b, float seconds) {
+    if (b.roll.on) b.turn(b.roll.step(b.rot, seconds));
+    if (b.flick.on) b.turn(b.flick.step(b.rot, seconds));
+    if (b.whirl.on) b.inner = b.whirl.step(b.inner, seconds);
+    b.begunAt = b.at;
+}
+void endFrame(Body& b, float dt) {
+    if (b.locked || b.dashing) return;
+    if (b.onSlope) ease(b, dt, nearest(b, b.slopeAngle * kToDeg));
+    else if (b.flying()) {
+        float const dy = -(b.at.y - b.begunAt.y), dx = b.at.x - b.begunAt.x;
+        if (dx * dx + dy * dy < dt * 1.20000005f) return;
+        bool const pushed = b.pushing; float to = pushed ? 0.f : static_cast<float>(std::atan2(static_cast<double>(dy), static_cast<double>(dx))), f = 0.150000006f;
+        if (b.bird) { to *= -0.400000006f; f = 0.0700000003f; if (-0.0799999982f > to) to = -0.0799999982f; }
+        else if (b.dart) f = b.size == 1 ? 0.25f : 0.400000006f;
+        if (pushed) f *= 0.25f;
+        f *= dt; b.turn(toward(b.rot * kToRad, to, f > dt ? dt : f) * kToDeg);
+    } else if (!b.ball && b.sliding && !b.wasOnSlope) ease(b, dt, nearest(b, 0));
+    else if ((b.robot || b.spider) && !b.wasOnSlope) ease(b, dt * 0.5f, 0);
+}
+
 void flipGravity(Body& b, bool down) {
     if (b.down == down) return;
     b.down = down; b.ground = false; b.stoodY = b.portalY; b.flipTime = b.time; b.floorY = b.ceilY = 0;
     if (b.wasOnSlope || b.onSlope) b.slopeDown = !b.slopeDown;
     b.floors.clear(); b.ceils.clear(); b.floorId = b.ceilId = 0;
     b.ySpeed *= 0.5;
+    if (b.ball) { still(b); quickTurn(b); }
 }
 
-void hitGround(Body& b, bool) { b.ySpeed = 0; b.sliding = b.ground = true; b.c9c8 = 2; b.stoodY = b.at.y; }
+void hitGround(Body& b, bool) {
+    b.ySpeed = 0; b.sliding = b.ground = true; b.c9c8 = 2; b.stoodY = b.at.y;
+    if (b.ball) {
+        if ((b.slopeRoll && !b.onSlope) || b.flick.on) still(b);
+        if (!b.roll.on) turnOver(b);
+    } else if (b.roll.on || b.wasOnSlope || (!b.flying() && !b.onSlope && static_cast<int>(b.rot) % 90 != 0)) still(b);
+}
 
 void launch(Body& b, float force) {
     b.sliding = b.ground = false; b.rising = true; b.stoodY = b.at.y;
     b.ySpeed = static_cast<double>(force * 16.f * b.sign() * (b.size == 1 ? 1.f : 0.800000012f));
     if (b.ball || b.spider) b.ySpeed *= 0.6000000238418579;
+    turnOver(b);
 }
 
-void boost(Body& b, float v) { b.sliding = b.ground = false; b.rising = b.accelerating = true; b.ySpeed = static_cast<double>(v); }
+void boost(Body& b, float v) {
+    b.sliding = b.ground = false; b.rising = b.accelerating = true; b.ySpeed = static_cast<double>(v);
+    if (b.cubeLike()) { still(b); b.roll.begin(b.rot, b.size == 1 ? 0.866666675f : 0.666666687f, b.sign() * -180.f, false); }
+}
 
 void addFloor(Body& b, float y, int id) {
     if (b.floorY == 0) b.floorY = y; else if (b.down ? !(y > b.floorY) : !(b.floorY > y)) b.floorY = y;
@@ -83,7 +187,7 @@ void press(Body& b, World& w) {
     if (b.flying()) return;
     if (b.ground) jump(b, 0, w);
 }
-void release(Body& b) { b.holding = b.justHeld = false; b.canRobotJump = true; if (b.dashing) b.dashing = false; }
+void release(Body& b) { b.holding = b.justHeld = false; b.canRobotJump = true; endDash(b); }
 
 void jump(Body& b, float d, World& w) {
     float const g = b.cubeLike() || b.robot ? static_cast<float>(b.gravity) : 0.958199024f, sign = b.sign();
@@ -102,6 +206,7 @@ void jump(Body& b, float d, World& w) {
                 b.ySpeed = b.down ? notBelow(s, most) : notAbove(s, most);
             }
             if (b.ball) { flipGravity(b, !b.down); b.holding = false; b.ySpeed *= 0.6000000238418579; }          // its own flip never turns a second icon
+            else if (!b.robot) turnOver(b);
             return;
         }
         auto const fall = [&] { b.ySpeed -= static_cast<double>(g * d * sign * kind); };
@@ -113,7 +218,9 @@ void jump(Body& b, float d, World& w) {
         if (b.falling()) b.ground = false;
         fall();
         b.ySpeed = b.down ? notAbove(b.ySpeed, 15) : notBelow(b.ySpeed, -15);
-        if (b.falling() && (b.down ? b.ySpeed > 4 : -4 > b.ySpeed)) b.sliding = false;
+        if (!b.falling()) return;
+        if (b.cubeLike() && !b.roll.on && !b.onSlope && !b.pushing) turnOver(b);
+        if (b.down ? b.ySpeed > 4 : -4 > b.ySpeed) b.sliding = false;
         return;
     }
     float const mini = b.size == 1 ? 1.f : 0.850000024f, up = 8.f / mini, dn = -6.4000001f / mini;
@@ -352,7 +459,7 @@ void hitSlope(Body& b, Thing const& t, float dt, bool again, World& w) {
     if (!touch) return;
     b.slopeOn = b.slopeNear = &t; b.slopeCeiling = c; b.slopeY = y; b.slopeDrop = diag - half; b.slopeId = t.uid; b.slopeFloored = floored; b.slopeCapped = capped; b.slopeDown = falls;
     float turn = b.down ? -1.f : 1.f; if (!falls) turn = -turn; if (carried) turn = -turn;
-    b.slopeAngle = t.angle * 57.2957802f * turn * 0.0174532924f;
+    float const before = b.slopeAngle; b.slopeAngle = t.angle * 57.2957802f * turn * 0.0174532924f;
     b.move(b.at.x, y); b.onSlope = true; if (!b.wasOnSlope) b.slopeSince = b.time;
     if (!skip) {
         if (stands) { hitGround(b, false); touchSide(b, true, t.uid); b.slopeStood = &t; if (t.moved() && (b.down ? t.last.y > t.real.y : t.real.y > t.last.y)) b.push = (t.real.y - t.last.y) / dt; }
@@ -365,6 +472,8 @@ void hitSlope(Body& b, Thing const& t, float dt, bool again, World& w) {
     if (falls && !turned) v *= -1.f;
     v = sign * v; if (b.flying() || b.ball) v *= 0.75f;
     b.slopeRise = v;
+    if (!b.ball) ease(b, dt, nearest(b, b.slopeAngle * kToDeg));
+    else if (before != b.slopeAngle) { still(b); rolling(b, (1.f / cos_(b.slopeAngle) - 1.f) * 0.699999988f + 1.f); }      // the way is longer there
 }
 
 void afterCollisions(Body& b, float dt, World& w) {
@@ -375,7 +484,7 @@ void afterCollisions(Body& b, float dt, World& w) {
             bool const ok = !b.down ? !b.slopeCeiling || !b.slopeDown || b.ySpeed > static_cast<double>(s) : b.slopeCeiling || !b.slopeDown || static_cast<double>(s) > b.ySpeed;
             if (ok) boost(b, s);
         } else if ((b.down ? v > 0 : 0 > v) && !b.rising && !b.holding && !b.justHeld && b.slopeCeiling == b.down) {
-            b.sliding = b.ground = false; b.ySpeed = static_cast<double>(-(b.sign() * b.slopeSpeed));
+            b.sliding = b.ground = false; b.ySpeed = static_cast<double>(-(b.sign() * b.slopeSpeed)); turnOver(b);
         }
         b.slopeSpeed = b.slopeRise = b.slopeAngle = 0; b.slopeOn = nullptr;
     }
@@ -412,7 +521,8 @@ namespace {
         if (!mode) return;
         mode = false; b.modeTime = static_cast<float>(b.time);
         if (flies) { b.ySpeed *= 0.5; b.sliding = b.ground = false; }
-        if (flies) b.turn(0); else if (&mode == &b.ball) b.turn(b.down ? 180.f : 0.f);
+        still(b); if (flies) { b.turn(0); turnOver(b); } else if (&mode == &b.ball) b.turn(b.down ? 180.f : 0.f);
+        if (b.dashing) dashLook(b);
         if (&mode == &b.dart || &mode == &b.spider) { b.side = 30; b.groundBox = 30; }
     }
 }
@@ -428,15 +538,17 @@ void setMode(Body& b, Mode m) {
     if (m == Mode::Ship) b.ship = true; else if (m == Mode::Bird) b.bird = true; else if (m == Mode::Dart) b.dart = true; else if (m == Mode::Ball) b.ball = true; else if (m == Mode::Robot) b.robot = true; else b.spider = true;
     if (b.flying()) { b.ySpeed *= 0.5; b.sliding = b.ground = false; }
     if (b.robot || b.spider) b.robotTimer = 1.5f;
-    if (!b.ball) b.turn(0);
+    still(b); if (!b.ball) b.turn(0);
+    if (b.dashing) dashLook(b);
     if (b.dart) { b.side = 10; b.groundBox = 20; } else if (b.spider) b.side = b.groundBox = 27;
 }
-void setSize(Body& b, bool mini) { b.size = mini ? 0.600000024f : 1.f; }
+void setSize(Body& b, bool mini) { b.size = mini ? 0.600000024f : 1.f; if (b.ball && b.roll.on) turnOver(b); }
 void setSpeed(Body& b, float v) {
     b.speed = v; b.xSpeed = 5.7700018882751465; b.jump = 11.180031776428223; b.gravity = 0.9581990242004395;
     if (v == 0.699999988f) { b.xSpeed = 5.980002; b.jump = 10.620032; b.gravity = 0.940199; }
     else if (v == 1.10000002f) { b.xSpeed = 5.870002; b.jump = 11.420032; b.gravity = 0.957199; }
     else if (v == 1.29999995f || v == 1.60000002f) { b.xSpeed = 6.000002; b.jump = 11.230032; b.gravity = 0.961199; }
+    if (b.ball) turnOver(b);                                  // also when the speed was the same
 }
 int typeOf(Mode m) { switch (m) { case Mode::Ship: return 5; case Mode::Bird: return 19; case Mode::Ball: return 16; case Mode::Dart: return 26; case Mode::Robot: return 27; case Mode::Spider: return 33; default: return 6; } }
 
@@ -494,7 +606,7 @@ void Lines::end(Body const& b, bool two, float seconds) {
 }
 
 void copy(Body& b, Body const& a) {
-    b.time = a.time; b.move(a.at.x, a.at.y); flipGravity(b, a.down);
+    b.time = a.time; b.move(a.at.x, a.at.y); b.begunAt = a.begunAt; flipGravity(b, a.down);
     auto const take = [&](bool& mode, bool on, Mode m, bool flies) { if (mode == on) return; if (on) setMode(b, m); else leave(b, mode, flies); };
     take(b.ship, a.ship, Mode::Ship, true); take(b.bird, a.bird, Mode::Bird, true); take(b.ball, a.ball, Mode::Ball, false);
     take(b.dart, a.dart, Mode::Dart, true); take(b.robot, a.robot, Mode::Robot, false); take(b.spider, a.spider, Mode::Spider, false);
@@ -517,10 +629,10 @@ void bounce(Body& a, Body& b) {
 void dash(Body& b, Thing const& t) {
     b.stoodY = 0;
     if (b.dashing) return;
-    b.dashing = true; float a = -t.rot; constexpr float kRad = 0.0174532924f; auto const tan_ = [](float v) { return static_cast<float>(std::tan(static_cast<double>(v))); };
-    if (t.rot == 0) { b.dashSlope = 0; return; }
-    if (a > 70.f) a = 180.f > a ? 70.f : -70.f; else if (-70.f > a) a = a > -180.f ? -70.f : 70.f; else if (a == 45.f) { b.dashSlope = 1.f / tan_(a * kRad); return; }
-    b.dashSlope = tan_(a * kRad);
+    b.dashing = true; still(b); float a = -t.rot; constexpr float kRad = 0.0174532924f; auto const tan_ = [](float v) { return static_cast<float>(std::tan(static_cast<double>(v))); };
+    if (a > 70.f) a = 180.f > a ? 70.f : -70.f; else if (-70.f > a) a = a > -180.f ? -70.f : 70.f;
+    b.dashSlope = t.rot == 0 ? 0.f : t.rot == -45.f ? 1.f / tan_(a * kRad) : tan_(a * kRad);
+    b.dashAngle = a; dashLook(b);
 }
 
 void orb(Body& b, Thing const& t, World& w) {
@@ -534,7 +646,7 @@ void orb(Body& b, Thing const& t, World& w) {
     else if (t.type == 38) { w.flip(b, !b.down); dash(b, t); }
     else if (t.type == 32) {
         b.justHeld = false; float v = sign * -15.f; if (b.flying()) { v = sign * -14.f; if (b.bird) v *= 0.800000012f; } else if (!b.robot && b.spider) v *= 1.10000002f;
-        b.ySpeed = static_cast<double>(v); b.accelerating = true; if (b.ball) b.holding = false;
+        b.ySpeed = static_cast<double>(v); b.accelerating = true; if (b.ball) b.holding = false; afterOrb(b);
     } else {
         b.justHeld = b.sliding = b.ground = false; b.rising = true; bool const full = b.size == 1; float v = static_cast<float>(b.jump), k = 1;
         if (t.type == 13) k = 0.800000012f;
@@ -546,6 +658,7 @@ void orb(Body& b, Thing const& t, World& w) {
         if (t.type == 29) w.flip(b, !b.down);
         b.ySpeed = static_cast<double>(b.sign() * v * (full ? 1.f : 0.800000012f));
         if (b.ball || b.spider) { b.holding = false; b.ySpeed *= 0.699999988079071; }
+        afterOrb(b);
         b.stoodY = b.at.y; if (t.type == 13) w.flip(b, !b.down);
         if (t.type == 35) { b.accelerating = true; b.stoodY = 0; }
     }
