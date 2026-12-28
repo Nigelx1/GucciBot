@@ -405,6 +405,12 @@ namespace gucci::testset {
                                  playerbox::setHeldAt(
                                      static_cast<float>(wantNumber("hitbox_hold_at", val, -1.0e6, 1.0e6)));
                              }});
+                v.push_back({"hitbox_hold_at2", "number", Store::Memory,
+                             [] { return matjson::Value(static_cast<double>(playerbox::heldAt(true))); },
+                             [](matjson::Value const& val, bool) {
+                                 playerbox::setHeldAt(
+                                     static_cast<float>(wantNumber("hitbox_hold_at2", val, -1.0e6, 1.0e6)), true);
+                             }});
                 v.push_back({"hitbox_keep", "bool", Store::Memory,
                              [] { return matjson::Value(playerbox::keepsNow()); },
                              [](matjson::Value const& val, bool) {

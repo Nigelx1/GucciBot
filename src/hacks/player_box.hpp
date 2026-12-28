@@ -37,8 +37,10 @@ namespace gucci::playerbox {
     bool holdOn();
     // At the height each player has now; needs a level.
     void setHoldOn(bool on);
-    float heldAt();
-    void setHeldAt(float height);
+    // In the dual part both players are held, each at a height of its own.
+    bool bothHeld();
+    float heldAt(bool second = false);
+    void setHeldAt(float height, bool second = false);
 
     // A macro is playing: what a player has is up to it, and what's set above
     // waits until it's done.

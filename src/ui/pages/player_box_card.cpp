@@ -96,11 +96,19 @@ namespace gucci::ui::pages {
                 playerbox::setHoldOn(held);
             ImGui::EndDisabled();
             if (playerbox::holdOn()) {
+                bool const both = playerbox::bothHeld();
                 float at = playerbox::heldAt();
-                kit::RowBegin("Held at", "30 is one block");
+                kit::RowBegin(both ? "First icon held at" : "Held at", "30 is one block");
                 if (kit::InputFloatCommit("boxheld", &at, 1.f, "%.2f"))
                     playerbox::setHeldAt(at);
                 kit::RowEnd();
+                if (both) {
+                    float at2 = playerbox::heldAt(true);
+                    kit::RowBegin("Second icon held at", nullptr);
+                    if (kit::InputFloatCommit("boxheld2", &at2, 1.f, "%.2f"))
+                        playerbox::setHeldAt(at2, true);
+                    kit::RowEnd();
+                }
             }
             ImGui::EndDisabled();
         }

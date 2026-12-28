@@ -189,14 +189,18 @@ namespace gucci::playerbox {
         ownChanged();
     }
 
-    float heldAt() {
-        return g_own[g_own[0].held ? 0 : 1].height;
+    bool bothHeld() {
+        return g_own[0].held && g_own[1].held;
     }
 
-    void setHeldAt(float height) {
-        if (!holdOn() || !std::isfinite(height))
+    float heldAt(bool second) {
+        return g_own[second || !g_own[0].held].height;
+    }
+
+    void setHeldAt(float height, bool second) {
+        if (!(second ? bothHeld() : holdOn()) || !std::isfinite(height))
             return;
-        g_own[g_own[0].held ? 0 : 1].height = std::clamp(height, -1.0e6f, 1.0e6f);
+        g_own[second || !g_own[0].held].height = std::clamp(height, -1.0e6f, 1.0e6f);
         ownChanged();
     }
 
