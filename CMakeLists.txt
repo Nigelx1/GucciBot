@@ -194,6 +194,14 @@ set_source_files_properties(
     PROPERTIES SKIP_PRECOMPILE_HEADERS ON
 )
 
+if (ANDROID)
+    # First, so it's ahead of the game's library, which carries an older copy
+    # of the C++ library and lets others use it. A phone takes each function
+    # from the first library that has it: a file opened by one copy was closed
+    # by the other, and GD crashed at launch on 32-bit Android (2026-12-27).
+    # Geode's own SDK does the same from 6.2.0 on (geode-sdk/geode #2492).
+    target_link_libraries(${PROJECT_NAME} c++_shared)
+endif()
 target_link_libraries(${PROJECT_NAME}
     imgui-cocos
     zlibstatic
