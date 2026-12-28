@@ -114,6 +114,7 @@ namespace gucci::ui::pages {
     void hudCard();          // pages/hud_card.cpp (Hacks page)
     void noclipAccuracyCard();  // pages/noclip_card.cpp (Hacks page)
     void playerBoxCard();       // pages/player_box_card.cpp (Hacks page)
+    void legacyCard();          // pages/legacy_card.cpp (Hacks page)
     // "0.5 x 0.1, held at 315", or "normal size".
     std::string boxText(gb::PlayerBox const& box);
     void videoModeCard();       // pages/videomode_card.cpp (JMF Trainer page)

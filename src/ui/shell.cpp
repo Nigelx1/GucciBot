@@ -2619,6 +2619,7 @@ namespace gucci::ui {
 
             pages::noclipAccuracyCard();
             pages::playerBoxCard();
+            pages::legacyCard();
 
             kit::BeginCard("Visual", nullptr);
             // It takes the levels opened with it on (GucciBot.hpp,
