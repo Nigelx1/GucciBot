@@ -51,5 +51,7 @@ namespace gucci::legacy {
     struct State;
     std::shared_ptr<State const> keep();
     void goBackTo(std::shared_ptr<State const> const& state);
+    // The same one once more, as the last thing in a restart.
+    void goBackAgain();
 
 } // namespace gucci::legacy

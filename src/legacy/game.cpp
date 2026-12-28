@@ -475,7 +475,8 @@ std::string list() { return s_game.layer ? s_game.list() : std::string(); }
 void setFirstClock(float clock) { s_game.firstClock = clock; }
 void setScreen(float height) { s_game.screenHeight = height; }
 
-void levelClosed() { s_game.layer = nullptr; }
+static std::shared_ptr<State const> s_wentBack;
+void levelClosed() { s_game.layer = nullptr; s_wentBack.reset(); }
 void startOver(PlayLayer* layer) {
     if (!s_on || !layer || !layer->m_player1 || !layer->m_player2 || layer->m_isPlatformer) { levelClosed(); return; }
     s_game.start(layer);
@@ -502,7 +503,9 @@ void show(PlayerObject* player) {
 }
 
 std::shared_ptr<State const> keep() { return s_on && s_game.layer ? std::make_shared<State const>(s_game.now) : nullptr; }
+void goBackAgain() { goBackTo(s_wentBack); }
 void goBackTo(std::shared_ptr<State const> const& state) {
+    s_wentBack = state;
     if (!s_on || !s_game.layer) return;
     if (!state) { s_game.start(s_game.layer); return; }        // saved while this was off
     s_game.now = *state;
@@ -531,6 +534,7 @@ void click(PlayerObject*, bool) {}
 void show(PlayerObject*) {}
 std::shared_ptr<State const> keep() { return nullptr; }
 void goBackTo(std::shared_ptr<State const> const&) {}
+void goBackAgain() {}
 } // namespace gucci::legacy
 
 #endif

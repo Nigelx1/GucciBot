@@ -155,6 +155,8 @@ namespace {
     // the players against. Not a step back (its state is gone by then) or a
     // platformer checkpoint (GD's own). Set by loadFromCheckpoint.
     bool g_restoredOwnState = false;
+    // The same for a step back, which goes to a stored tick instead.
+    bool g_steppedBack = false;
 
 #if !GB_NATIVE_ENGINE
     // The R / Ctrl+R restart keeping a held mouse or touch, off Windows
@@ -626,6 +628,7 @@ class $modify(GB7PlayLayer, PlayLayer) {
             pf.restorePreviousFrame([this](auto* cp) {
                 this->PlayLayer::loadFromCheckpoint(cp);
             });
+            g_steppedBack = true;
             pf.m_hasDiedNormally = false;
             return;
         }
@@ -1351,12 +1354,12 @@ class $modify(GB7PlayLayer, PlayLayer) {
         // GD's counter as it stands before its reset (a full reset sets it
         // to 0 first), so what the reset adds is what's new.
         g_attemptsSeen = m_attempts;
-        g_restoredOwnState = false;
+        g_restoredOwnState = g_steppedBack = false;
         PlayLayer::resetLevel();
-        if (auto& pf = gb->practiceFix; !g_restoredOwnState || (!pf.m_forcedState && pf.m_savedCheckpoints.empty()))
-            legacy::startOver(this);
+        if (g_restoredOwnState || g_steppedBack)
+            legacy::goBackAgain();
         else
-            legacy::goBackTo((pf.m_forcedState ? *pf.m_forcedState : pf.m_savedCheckpoints.back()).m_legacy);
+            legacy::startOver(this);
         // The spawn effect GD plays at a respawn, but not while the camera
         // waits at the start, which applyCheckpoint just put back.
         if (std::exchange(gb->practiceFix.m_heldPutBack, false)) {
