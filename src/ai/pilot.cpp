@@ -262,6 +262,19 @@ namespace gucci::ai::pilot {
         constexpr size_t kMaxSnaps = 512;
         constexpr float kProgressX = 30.0f;  // a block further counts as getting past a death
 
+        // Practice for a pilot that decides several ticks at once (drawnDeath). Its best guess is
+        // its weak side: a jump's share is spread over the ticks it could be on, and "leave it"
+        // wins the vote. Its own odds are what it trained on, so practice draws from them.
+        constexpr double kDrawBackMinS = 0.05;  // how far before the death it takes over again
+        constexpr double kDrawBackS = 0.8;      // up to this much at first,
+        constexpr double kDrawBackMaxS = 12.0;  // and up to this much after many tries
+        constexpr int kDrawBackDoubles = 60;    // tries without getting further until it's twice as much
+        constexpr float kDrawTemps[] = {1.0f, 1.0f, 0.7f, 1.0f, 1.0f, 1.5f};
+        // Where it's sure and wrong its odds never try the other thing: this share of the tries
+        // turns the button around where they leave the line, for a tap's or a flight's length.
+        constexpr double kDrawFlips = 0.4;
+        constexpr double kDrawFlipMinS = 0.0125, kDrawFlipMaxS = 0.4;
+
         // The human-like retry (2026-11-03): single changes next to a death can
         // stay stuck on it for tens of thousands of attempts. Every kVarietyAfter
         // failed attempts at the same death, a round of kVarietyTries replays the
@@ -441,6 +454,17 @@ namespace gucci::ai::pilot {
             std::vector<uint8_t> m_d;
             std::vector<float> m_logit, m_adv;
             std::map<uint32_t, bool> m_forced;
+            // drawnDeath: the furthest line so far, how far this attempt follows it, and how many
+            // tries in a row didn't get further. m_follow is 0 in an attempt that follows nothing.
+            std::vector<uint8_t> m_line;
+            float m_lineX = -1.0f;
+            uint32_t m_lineD = 0;
+            uint32_t m_follow = 0;
+            bool m_drawnRun = false;
+            float m_drawTemp = 1.0f;
+            uint32_t m_flipTo = 0;  // from m_follow to here the button is the other way around
+            bool m_flipHeld = false;
+            int m_drawFails = 0, m_drawsKept = 0;
             std::map<uint32_t, Snap> m_snaps;
             std::vector<sim::SnapshotPtr> m_pool;
             float m_lastX = 0.0f;
@@ -1008,8 +1032,9 @@ namespace gucci::ai::pilot {
             void planTicks(float const* out) {
                 int const count = m_window + 1;
                 double logp[window::kMaxOutputs];
-                bool const alone = !opt.practice && m_attempt > 1 && !m_checking;
-                window::logShares(out, count, alone ? std::max(0.05, opt.temperature) : 1.0, logp);
+                bool const alone = m_drawnRun || (!opt.practice && m_attempt > 1 && !m_checking);
+                double const temperature = m_drawnRun ? (double)m_drawTemp : std::max(0.05, opt.temperature);
+                window::logShares(out, count, alone ? temperature : 1.0, logp);
                 auto const chance = [](uint64_t& rng) {
                     return (double)(splitmix(rng) >> 11) * (1.0 / 9007199254740992.0);
                 };
@@ -1030,13 +1055,17 @@ namespace gucci::ai::pilot {
                 sim::State st;
                 for (int n = 1;; n++) {
                     if (m_t >= m_limit) return finish("time", "It played 20 minutes of game time without dying or finishing.");
+                    // A drawn attempt: along the best line first, then its own way. States are only
+                    // kept from the line: they stay good until another line takes its place.
+                    bool const following = m_drawnRun && m_t < m_follow;
+                    if (m_drawnRun && m_t == m_follow) m_plan = {};
                     bool const forcedHere = m_forced.count(m_t) != 0;
                     if ((m_t % kSnapEvery == 0 || (forcedHere && (m_t == 0 || !m_forced.count(m_t - 1)))) &&
-                        !m_snaps.count(m_t))
+                        (!m_drawnRun || m_t <= m_follow) && !m_snaps.count(m_t))
                         saveSnap();
                     auto const o0 = Clock::now();
                     // A pilot that decides several ticks at once looks again when they're played.
-                    bool const decide = !m_window || m_plan.due(m_prev);
+                    bool const decide = !following && (!m_window || m_plan.due(m_prev));
                     if (decide || m_critic || m_learn.on || opt.logPractice) {
                         m_obs.observe(rec);
                         obs::expand(rec, x);
@@ -1047,7 +1076,7 @@ namespace gucci::ai::pilot {
                         m_pilot.forward(x, out);
                         if (m_window) planTicks(out);
                     }
-                    float const logit = m_window ? m_plan.logitNow() : out[m_hold];
+                    float const logit = following ? 0.0f : m_window ? m_plan.logitNow() : out[m_hold];
                     float adv = 0.0f;
                     if (m_critic) {
                         M.critic.net.forward(x, out);
@@ -1056,8 +1085,12 @@ namespace gucci::ai::pilot {
                     auto const o2 = Clock::now();
                     m_obsUs += std::chrono::duration<double, std::micro>(o1 - o0).count();
                     m_netUs += std::chrono::duration<double, std::micro>(o2 - o1).count();
-                    bool const own = m_window ? m_plan.next() : net::holds(logit);
+                    bool const own = following ? m_line[m_t] != 0 : m_window ? m_plan.next() : net::holds(logit);
                     bool held = forcedHere ? m_forced[m_t] : own;
+                    if (m_drawnRun && m_t >= m_follow && m_t < m_flipTo) {
+                        if (m_t == m_follow) m_flipHeld = !m_line[m_t];
+                        held = m_flipHeld;
+                    }
                     if (m_window) {
                         // What a variety retry drew: where it differs from the plan it's kept
                         // as a forced choice, so the line replays exactly.
@@ -1242,6 +1275,7 @@ namespace gucci::ai::pilot {
                     if (!bestGuess) learnFrom(D + 1, x, false);  // self-training on this run (slice() runs it next)
                 }
                 if (!opt.practice) return freeDeath(st, D, x, pct, cause);
+                if (m_window) return drawnDeath(st, D, x, pct, cause);
                 // What this attempt's change did.
                 std::string lead;
                 m_varietyOn = false;
@@ -1430,6 +1464,110 @@ namespace gucci::ai::pilot {
                 }
                 m_attempt++;
                 return false;
+            }
+
+            // A death with the practice rules on, for a pilot that decides several ticks at once:
+            // the furthest line stays, and the next attempt leaves it a moment before its death and
+            // draws its own way from there. The longer nothing gets further, the earlier it leaves:
+            // the mistake can be seconds back (a ship too low, a jump into a dead end).
+            bool drawnDeath(sim::State const& st, uint32_t D, float x, float pct, std::string const& cause) {
+                double const u1 = drawn01(), u2 = drawn01(), u3 = drawn01(), u4 = drawn01(), u5 = drawn01();
+                bool const further = m_lineX < 0.0f || x > m_lineX + 1.0f;
+                // As far, another way: now and then it goes on from there instead.
+                bool const aside = !further && std::fabs(x - m_lineX) <= 1.0f && u3 < 0.25;
+                std::string lead;
+                if (further || aside) {
+                    // What the old line had past the parting belongs to nothing now.
+                    for (auto it = m_snaps.upper_bound(m_drawnRun ? m_follow : D); it != m_snaps.end();) {
+                        m_pool.push_back(std::move(it->second.s));
+                        it = m_snaps.erase(it);
+                    }
+                    if (further && m_lineX >= 0.0f) {
+                        lead = fmt::format("It got past {:.1f}%. ", percentOf(m_lineX));
+                        m_drawsKept++;
+                    }
+                    if (further && x > m_lineX + kProgressX) m_drawFails = 0;
+                    m_line = m_d;
+                    m_lineX = std::max(m_lineX, x);
+                    m_lineD = D;
+                } else {
+                    m_drawFails++;
+                }
+                double const most =
+                    std::min(kDrawBackMaxS, kDrawBackS * std::pow(2.0, (double)m_drawFails / kDrawBackDoubles));
+                double const back = kDrawBackMinS * std::pow(most / kDrawBackMinS, u1);
+                uint32_t const backTicks = std::max<uint32_t>(1, ticksOf(back));
+                uint32_t const from = m_lineD > backTicks ? m_lineD - backTicks : 0;
+                bool const flip = u4 < kDrawFlips;
+                double const flipS = kDrawFlipMinS * std::pow(kDrawFlipMaxS / kDrawFlipMinS, u5);
+
+                std::string const head =
+                    fmt::format("Attempt {} died at {:.1f}% (frame {}): {}.", m_attempt, pct, frameOf(D), cause);
+                std::string const fix =
+                    flip ? fmt::format("{} for {:.2f} s, {:.2f} s before the furthest death",
+                                       from < m_line.size() && m_line[from] ? "letting go" : "holding", flipS, back)
+                         : fmt::format("another way from {:.2f} s before the furthest death", back);
+                std::string const sentence = fmt::format("{} {}Trying {} ({} tries since it last got further).", head,
+                                                         lead, fix, m_drawFails);
+                say(sentence);
+                auto dj = matjson::Value::object();
+                dj["attempt"] = m_attempt;
+                dj["tick"] = (int64_t)D;
+                dj["frame"] = frameOf(D);
+                dj["x"] = (double)x;
+                dj["percent"] = (double)pct;
+                dj["cause"] = cause;
+                dj["killer_id"] = st.killerId;
+                dj["mistake_tick"] = matjson::Value(nullptr);
+                dj["mistake_was"] = "variety";
+                dj["fix"] = fix;
+                dj["sentence"] = sentence;
+                m_deaths.push_back(dj);
+                if (m_deaths.size() > 200) m_deaths.erase(m_deaths.begin());
+                if (m_attempt >= opt.maxAttempts)
+                    return finish("attempts", fmt::format("Out of attempts ({}).", opt.maxAttempts));
+                if (secondsUsed() >= opt.maxSeconds)
+                    return finish("seconds", fmt::format("Out of time ({:.0f} seconds).", opt.maxSeconds));
+
+                m_drawTemp = kDrawTemps[std::min<size_t>((size_t)(u2 * std::size(kDrawTemps)), std::size(kDrawTemps) - 1)];
+                auto it = m_snaps.upper_bound(from);
+                --it;  // tick 0 is always there
+                sim::restore(*it->second.s);
+                m_obs.setHistory(it->second.h);
+                m_prev = it->second.prev;
+                m_plan = {};
+                m_drawing = false;
+                m_t = it->first;
+                trimRecs();
+                m_d.resize(m_t);
+                m_logit.resize(m_t);
+                m_adv.resize(m_t);
+                if (opt.logPractice) {
+                    m_stateRows.resize((size_t)m_t * obs::kStateDim);
+                    m_scanRows.resize((size_t)m_t * obs::kScanDim);
+                    m_tokRows.resize((size_t)m_t * obs::kTokDim);
+                    m_metaRows.resize((size_t)m_t * obs::kMetaDim);
+                    m_geoRows.resize((size_t)m_t * obs::kGeoDim);
+                    m_actRows.resize(m_t);
+                }
+                {
+                    sim::State s;
+                    sim::read(s);
+                    m_lastX = s.p[0].x;
+                }
+                m_drawnRun = true;
+                m_follow = from;
+                m_flipTo = flip ? from + std::max<uint32_t>(1, ticksOf(flipS)) : 0;
+                m_first = m_t;
+                m_branchAttempt = m_attempt;
+                m_attempt++;
+                return false;
+            }
+            // From the level and the attempt: the same run draws the same.
+            double drawn01() {
+                if (!m_drawnRun && m_attempt == 1)
+                    m_freeRng = ((uint64_t)m_levelId * 0x100000001B3ull) ^ 0xD1B54A32D192ED03ull;
+                return (double)(splitmix(m_freeRng) >> 11) * (1.0 / 9007199254740992.0);
             }
 
             // Takes the line back to just before the change and puts it in.
@@ -1831,6 +1969,7 @@ namespace gucci::ai::pilot {
                 out["changes_kept"] = (int64_t)m_forced.size();
                 out["variety_tries"] = m_varietyTries;
                 out["variety_kept"] = m_varietyKept;
+                out["draws_kept"] = m_drawsKept;
                 out["snapshots"] = (int64_t)m_snaps.size();
                 out["observe_us_avg"] = m_ticks ? m_obsUs / (double)m_ticks : 0.0;
                 out["networks_us_avg"] = m_ticks ? m_netUs / (double)m_ticks : 0.0;
