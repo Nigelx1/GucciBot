@@ -1294,8 +1294,12 @@ namespace gucci::legacy {
             elapsed = 0;
         } else
             elapsed += seconds;
+        // The old game's power is a double's, rounded.
+        auto const power = [](float v, float e) {
+            return static_cast<float>(std::pow(static_cast<double>(v), static_cast<double>(e)));
+        };
         float t = std::max(0.f, std::min(1.f, elapsed / time)) * 2.f;
-        t = t < 1.f ? 0.5f * std::pow(t, rate) : 1.f - 0.5f * std::pow(2.f - t, rate);
+        t = t < 1.f ? 0.5f * power(t, rate) : 1.f - 0.5f * power(2.f - t, rate);
         if (tween)
             value = to - delta * (1.f - t);
         else {

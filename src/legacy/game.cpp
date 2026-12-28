@@ -26,6 +26,26 @@ namespace gucci::legacy {
     namespace {
 
         // What a speed portal sets; 0 for anything else.
+        // What moves an icon only since 2.2: the reverse, player control, time
+        // warp, gravity, rotate gameplay and teleport triggers, the swing
+        // portal, the force blocks.
+        bool fromLater(int id) {
+            switch (id) {
+            case 1917:
+            case 1932:
+            case 1933:
+            case 1935:
+            case 2066:
+            case 2069:
+            case 2900:
+            case 3022:
+            case 3645:
+                return true;
+            default:
+                return false;
+            }
+        }
+
         float speedOf(int id) {
             switch (id) {
             case 200:
@@ -118,6 +138,8 @@ namespace gucci::legacy {
         Lines lines;
         float clock = 0, pending = 0;
         uint64_t steps = 0;
+        // Which reading of the level the things it points to are from.
+        unsigned level = 0;
         bool both = false, begun = false;
     };
 
@@ -127,14 +149,15 @@ namespace gucci::legacy {
         public:
             PlayLayer* layer = nullptr;
             State now;
-            float firstClock = 0,
-                  screenHeight =
-                      0; // for tests: what the clock says after the first frame, and another screen
+            unsigned opened = 0; // times a level was read
+            // For tests: what the clock says after the first frame, and another screen.
+            float firstClock = 0, screenHeight = 0;
 
             // --- The level ---
 
             void open(PlayLayer* pl) {
                 layer = pl;
+                opened++;
                 things.clear();
                 objects.clear();
                 byId.clear();
@@ -142,8 +165,10 @@ namespace gucci::legacy {
                 rowsNow.clear();
                 std::vector<GameObject*> all;
                 int most = 0;
+                bool newer = false;
                 for (auto* o : CCArrayExt<GameObject*>(pl->m_objects)) {
                     int const type = static_cast<int>(o->m_objectType);
+                    newer |= fromLater(o->m_objectID);
                     // Decoration, what came later, a teleport's exit, and the spike GD
                     // puts on the start (only its own destroyPlayer knows that one
                     // doesn't kill).
@@ -153,6 +178,13 @@ namespace gucci::legacy {
                     all.push_back(o);
                     most = std::max(most, o->m_uniqueID);
                 }
+                if (newer)
+                    Notification::create(
+                        "This level moves the icon in ways 2.1 didn't have: the 2.1 "
+                        "physics leave those out",
+                        NotificationIcon::Warning,
+                        NOTIFICATION_LONG_TIME)
+                        ->show();
                 things.resize(all.size());
                 objects = std::move(all);
                 byId.assign(static_cast<size_t>(most) + 1, -1);
@@ -482,6 +514,9 @@ namespace gucci::legacy {
             // The rules have decided already, so GD's own checks have to say yes.
             static void ring(PlayerObject* p, GameObject* o) {
                 p->m_jumpBuffered = p->m_statePreJump = true;
+                // Used by the click itself, GD's own pushButton hasn't set this yet.
+                p->m_stateJumpBuffered = 1;
+                p->m_usedRings.erase(o->m_uniqueID);
                 p->m_isDashing = p->m_touchedRing = p->m_touchedCustomRing =
                     p->m_touchedGravityPortal = false;
                 p->ringJump(static_cast<RingObject*>(o), true);
@@ -685,6 +720,7 @@ namespace gucci::legacy {
                 if (pl != layer)
                     open(pl);
                 now = State{};
+                now.level = opened;
                 look();
                 take(now.body[0], pl->m_player1, false);
                 take(now.body[1], pl->m_player2, true);
@@ -830,10 +866,11 @@ namespace gucci::legacy {
         s_wentBack = state;
         if (!s_on || !s_game.layer)
             return;
-        if (!state) {
+        // Saved while this was off, or before the level was read again.
+        if (!state || state->level != s_game.opened) {
             s_game.start(s_game.layer);
             return;
-        } // saved while this was off
+        }
         s_game.now = *state;
         s_game.show(s_game.now.body[0]);
         if (s_game.now.both)

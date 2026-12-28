@@ -34,7 +34,8 @@ namespace gucci::ui::pages {
             ImGui::EndDisabled();
         }
         if (legacy::on())
-            kit::Hint("The path preview, the Pathfinder and the AI still go by the game's own physics.");
+            kit::Hint("The path preview, the Pathfinder and the AI still go by the game's own physics. Not in platformer "
+                      "levels or the editor.");
         else
             kit::Hint("For a macro from a bot for GD 2.1: Macro Tools > Edit a macro > Physics.");
         kit::EndCard();

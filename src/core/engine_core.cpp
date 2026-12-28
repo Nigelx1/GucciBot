@@ -2068,6 +2068,14 @@ namespace gucci {
             boxesAt(replay.m_actionAtom, updater.getFrame(), boxes);
             playerbox::playingStarts(boxes);
             legacy::forMacro(replay.m_physics == legacy::kPhysics);
+            // The switch was on already, and it's the player's: said, not changed.
+            if (legacy::on() && replay.m_physics != legacy::kPhysics && prev != m && !fwAnalyzing &&
+                !replay.m_actionAtom.empty())
+                Loader::get()->queueInMainThread([] {
+                    Notification::create("The 2.1 physics are on (Hacks page), and this macro wasn't made with them",
+                                         NotificationIcon::Warning, NOTIFICATION_LONG_TIME)
+                        ->show();
+                });
             if (replay.m_seedsNotMacros && !fwAnalyzing)
                 replay.seedRunningAttempt();
             // Diagnostic for the "calculated correctly, failed on playback" bug
