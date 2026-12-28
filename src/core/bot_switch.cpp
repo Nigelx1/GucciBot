@@ -15,6 +15,7 @@
 #include "core/platform.hpp"
 #include "hacks/player_box.hpp"
 #include "hooks/util_midhook.hpp"
+#include "legacy/game.hpp"
 #include "mcp/mcp_server.hpp"
 #include "render/renderer.hpp"
 #include "trainers/videomode.hpp"
@@ -209,6 +210,7 @@ namespace gucci::botswitch {
         void takeOut() {
             auto* gb = GucciEngine::get();
             playerbox::letGo();
+            legacy::levelClosed(); // back at the next restart, if the bot is on by then
             gb->enabled = false;
             // Hands Click Between Frames and Superb Input Precision back
             // whatever GucciBot paused (enabled is false now, so it wants
