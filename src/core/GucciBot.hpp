@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-28-h (AI: Practice checks its runs in the real game first, and two fixes for parts with two players)"
+    "2026-12-29-a (Pathfinder: one more setting for both engines, off by default)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
