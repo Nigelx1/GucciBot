@@ -45,6 +45,9 @@ EXAM_ATTEMPTS = 30  # the best guess, then 29 sampled ones
 # reached in this visit.
 START_HUMAN = {"start": 0.25, "human": 0.55, "frontier": 0.2}
 START_ALONE = {"start": 0.4, "human": 0.0, "frontier": 0.6}
+# A level's line from Practice is replaced by one that's further, or at most this many percent less far (it's
+# from a newer pilot), or by any after this many seconds.
+LINE_CLOSE, LINE_OLD = 3.0, 4 * 3600
 
 
 class Folder:
@@ -56,6 +59,7 @@ class Folder:
         self.dir = steps.folder(self.root, args.name)
         self.queue = steps.folder(self.root, args.name, "queue")
         self.rollouts = os.path.join(self.root, "rl", "rollouts")  # where the mod writes them
+        self.lines = steps.folder(self.root, args.name, "lines")  # Practice's furthest line on every level
         self.stop_file = os.path.join(self.dir, "STOP")
         self.levels_file = os.path.join(self.dir, "levels.json")
         self.end = datetime.datetime.strptime(args.end, "%Y-%m-%d %H:%M") if args.end else None
@@ -84,12 +88,41 @@ class Folder:
         if os.path.exists(extra):
             for lid, name in gbai.read_json(extra):
                 pool.setdefault(int(lid), name)
-        pool = {k: v for k, v in pool.items() if not show.reason(k, v)}
+        only = {int(x) for x in self.args.only.split(",") if x}
+        pool = {k: v for k, v in pool.items() if not show.reason(k, v) and (not only or k in only)}
         out = {k: dict(have.get(k) or {"name": v, "alive": 1.0, "episodes": 0}, human=k in human)
                for k, v in pool.items()}
         gbai.write_json_atomic(self.levels_file, {str(k): v for k, v in sorted(out.items())})
         self.log(f"{len(out)} training levels")
         return out
+
+    def line_info(self):
+        """{level: (percent, finished, seconds since)} of the lines there are."""
+        out = {}
+        for name in os.listdir(self.lines):
+            if name.endswith(".json"):
+                path = os.path.join(self.lines, name)
+                try:
+                    h = gbai.read_json(path)
+                    out[int(name[:-5])] = (float(h["percent"]), bool(h["completed"]), time.time() - os.path.getmtime(path))
+                except (OSError, ValueError, KeyError):
+                    pass
+        return out
+
+    def keep_line(self, path):
+        """A line a game wrote goes in among the others, unless the one there got further and isn't old."""
+        if not path or not os.path.exists(path):
+            return False
+        h, base = gbai.read_json(path), path[:-len(".json")]
+        to = os.path.join(self.lines, os.path.basename(base))
+        old = self.line_info().get(int(h["level_id"]))
+        take = not old or h["completed"] or h["percent"] >= old[0] - LINE_CLOSE or (not old[1] and old[2] > LINE_OLD)
+        for ext in [x for _, x, _, _ in steps.Lines.PARTS] + [".act.u8", ".meta.f32", ".json"]:  # the header last
+            if take:
+                os.replace(base + ext, to + ext)
+            else:
+                os.remove(base + ext)
+        return take
 
     def waiting(self):
         """The queue, oldest first: [(path, entry)]."""
@@ -121,6 +154,7 @@ class Player:
         self.rng = random.Random(time.time() + args.game)
         self.seed = int(time.time()) % 1000000 * 100 + args.game
         self.lid, self.failed = None, {}  # the level it's on, and how often one didn't open
+        self.spent = {"practice": 0.0, "rollout": 0.0}  # seconds on each
 
     def ensure(self):
         """The game is up, plays with the newest pilot, and hasn't grown too big."""
@@ -153,6 +187,33 @@ class Player:
         if self.rng.random() < 0.25:
             return self.rng.choice(lv)
         return self.rng.choices(lv, [min(10.0, max(0.25, float(v["alive"]))) for _, v in lv])[0]
+
+    def practice(self):
+        """Practice on a level: its rules on top of the pilot get past where it dies alone. The furthest line is
+        what the learner learns from (steps.Lines)."""
+        lv = [(k, v) for k, v in self.f.levels().items() if self.failed.get(k, 0) < 2]
+        have = self.f.line_info()
+        new = [x for x in lv if x[0] not in have]
+        lid, info = self.rng.choice(new) if new else self.rng.choices(
+            lv, [have[k][2] * (0.3 if have[k][1] else 1.0) for k, _ in lv])[0]
+        a, g = self.args, self.game
+        try:
+            orchestrate.open_level(g, lid, settle=0.5)
+        except TimeoutError:
+            self.failed[lid] = self.failed.get(lid, 0) + 1
+            raise
+        self.seed += 1
+        job = g.call("gucci_ai_play", max_attempts=10 ** 6, max_seconds=a.practice_seconds, practice=True,
+                     judge=False, log_line=True, seed=self.seed % 10 ** 6, slice_ms=a.slice_ms)["job"]
+        st = orchestrate.wait_job(g, job, a.practice_seconds + 120, f"practice {lid}", lambda *_: None, poll=0.25)
+        if st.get("state") != "done":
+            raise RuntimeError(f"practice on {lid} {st.get('state')}: {st.get('error')}")
+        r = st["result"]
+        kept = self.f.keep_line(r.get("line"))
+        self.log(f"practice, {info['name']}: {r['best_percent']:.1f}%{' FINISHED' if r.get('completed') else ''} in "
+                 f"{r['attempts']} tries, {r['seconds']:.0f} s; before {have.get(lid, (0,))[0]:.1f}%"
+                 f"{'' if kept else ', not kept'}; {r.get('line_changes')} -> {r.get('line_changes_tidy')} changes"
+                 f"{'' if r.get('line_ends_the_same') else ', ENDS ANOTHER WAY'}")
 
     def rollout(self):
         lid, info = self.pick()
@@ -215,14 +276,19 @@ class Player:
         bad = 0
         try:
             while not self.f.stopping():
-                if sum(int(e.get("decisions") or 0) for _, e in self.f.waiting()) > 3 * self.args.batch:
+                behind = sum(int(e.get("decisions") or 0) for _, e in self.f.waiting()) > 3 * self.args.batch
+                share = self.args.practice_share
+                practice = share > 0 and (behind or self.spent["practice"] * (1 - share) <= self.spent["rollout"] * share)
+                if behind and not practice:
                     time.sleep(2)  # the learner is behind: play with a newer pilot instead
                     continue
                 try:
                     self.ensure()
                     if self.args.game == 0:
                         self.exam()
-                    self.rollout()
+                    t0 = time.time()
+                    self.practice() if practice else self.rollout()
+                    self.spent["practice" if practice else "rollout"] += time.time() - t0
                     bad = 0
                 except Exception as e:  # noqa: BLE001 - one bad level or a crash never ends it
                     bad += 1
@@ -317,12 +383,17 @@ def main(argv=None):
     ap.add_argument("--min-free-gb", type=float, default=8, help="stop when the drive has less room than this")
     ap.add_argument("--batch", type=int, default=750000, help="decisions an update")
     ap.add_argument("--settings", default="", help='learner settings as JSON, e.g. {"lr_actor": 1e-4}')
+    ap.add_argument("--only", default="", help="learn: just these levels of the pool, by id: can it learn them at all?")
     ap.add_argument("--game", type=int, default=0, help="play: which game this is (0 also takes the exams)")
     ap.add_argument("--port", type=int, default=8790, help="play: its Assistant Access port")
     ap.add_argument("--seconds", type=float, default=60, help="play: time on a level")
     ap.add_argument("--max-ticks", type=int, default=250000,
                     help="play: ticks on a level, then the next one (short visits: more levels in an update)")
     ap.add_argument("--max-episode-seconds", type=float, default=20)
+    ap.add_argument("--practice-share", type=float, default=0.0,
+                    help="play: this share of the time goes to Practice, for lines to learn from (0: none, and 2026-12-28 "
+                         "a pilot that learned from 52 of them played no better alone)")
+    ap.add_argument("--practice-seconds", type=float, default=8, help="play: Practice on a level")
     ap.add_argument("--slice-ms", type=float, default=30, help="play: AI work per game frame")
     ap.add_argument("--max-game-mb", type=float, default=3000)
     ap.add_argument("--exam-minutes", type=float, default=90)

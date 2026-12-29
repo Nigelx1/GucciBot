@@ -43,7 +43,8 @@ def defaults():
     return dict(gamma=0.997, lam=0.97, clip=0.2, epochs=2, minibatch=8192, lr_actor=1e-4, lr_critic=5e-4,
                 lr_min=1e-5, lr_max=4e-4, target_kl=0.01, entropy=0.002, entropy_floor=0.08, entropy_cap=0.0,
                 entropy_over=0.004, imitation=0.1, imitation_decay=0.99, imitation_least=0.0, imitation_off=0.004,
-                finish=1.0, grad_clip=0.5, warmup_epochs=4, human_ticks=300000, reuse=1.0, reuse_updates=12, seed=0)
+                finish=1.0, grad_clip=0.5, warmup_epochs=4, human_ticks=300000, reuse=1.0, reuse_updates=12, seed=0,
+                line_steps=200, line_batch=2048, lr_lines=1e-4, line_rows=6000)
 
 
 def folder(root, name, *parts):
@@ -97,6 +98,75 @@ class Rows:
 
     def batch(self, idx):
         return gbai.expand_torch(self.state[idx], self.scan[idx], self.tok[idx], self.geo[idx])
+
+
+class Lines:
+    """The furthest line Practice found on every level (<name>\\lines\\<level>.*, brought there by step_loop.py's
+    players), as rows to learn from. Playing alone, the pilot dies at the same few places over and over; these go
+    past them."""
+
+    PARTS = (("state", ".state.f32", np.float32, gbai.STATE_DIM), ("scan", ".scan.u8", np.uint8, gbai.SCAN_DIM),
+             ("tok", ".tok.u8", np.uint8, gbai.TOK_DIM), ("geo", ".geo.f32", np.float32, gbai.GEO_DIM))
+    END = 240  # the last second before a death is what led to it
+
+    def __init__(self, path, ticks, layout_hash, rows=6000, seed=0, log=print):
+        self.path, self.ticks, self.layout_hash, self.rows, self.log = path, ticks, layout_hash, rows, log
+        self.rng = np.random.default_rng(seed)
+        self.have = {}  # level: (the file's time, Rows, labels, percent)
+
+    def refresh(self):
+        """Takes in what's new. How many levels changed."""
+        new = 0
+        for name in os.listdir(self.path) if os.path.isdir(self.path) else ():
+            if not name.endswith(".json"):
+                continue
+            f, lid = os.path.join(self.path, name), name[:-5]
+            try:
+                at = os.path.getmtime(f)
+                if lid in self.have and self.have[lid][0] == at:
+                    continue
+                got = self.read(f)
+            except (OSError, ValueError, KeyError) as e:
+                self.log(f"line {name}: {e}")
+                continue
+            self.have[lid] = (at, *got)
+            new += 1
+        return new
+
+    def read(self, f):
+        h = gbai.read_json(f)
+        n = int(h["ticks"])
+        if h["layout_hash"] != self.layout_hash:
+            raise ValueError("made with another layout of what the pilot sees")
+        use = n if h["completed"] else int(h["died_tick"] if h["died_tick"] is not None else n) - self.END
+        if use < self.END:
+            return None, None, float(h["percent"])
+        idx = np.arange(use) if use <= self.rows else np.sort(self.rng.choice(use, self.rows, replace=False))
+        d = {k: np.array(np.memmap(f[:-5] + ext, dt, "r", shape=(n, dim))[idx]) for k, ext, dt, dim in self.PARTS}
+        gbai.clean_compact(d["state"], d["tok"], d["geo"])
+        y = labels(np.fromfile(f[:-5] + ".act.u8", np.uint8), self.ticks)[idx]
+        return Rows(d["state"], d["scan"], d["tok"], d["geo"]), torch.from_numpy(y), float(h["percent"])
+
+    def batches(self, count, size):
+        """Random ticks, every one as likely: (Rows, labels) at a time."""
+        lines = [v for v in self.have.values() if v[1] is not None]
+        if not lines:
+            return
+        share = np.array([len(v[2]) for v in lines], float)
+        share /= share.sum()
+        for _ in range(count):
+            # a few levels a batch would pull it their way: many, a handful of ticks from each
+            n = self.rng.multinomial(size, share)
+            parts, ys = [], []
+            for v, k in zip(lines, n):
+                if k:
+                    i = torch.from_numpy(self.rng.integers(0, len(v[2]), k))
+                    parts.append(v[1].take(i))
+                    ys.append(v[2][i])
+            yield Rows.join(parts), torch.cat(ys)
+
+    def percent(self):
+        return float(np.mean([v[3] for v in self.have.values()])) if self.have else 0.0
 
 
 def human_rows(root, ticks, count, fold=None, log=print, seed=0):
@@ -256,6 +326,9 @@ class Learner:
         self.ticks = self.actor.ticks
         self.human = None
         self.past = []  # a sample of what the last updates learned from (not saved: a restart begins without)
+        self.lines = Lines(os.path.join(root, name, "lines"), self.ticks, self.st["layout_hash"],
+                           int(self.cfg["line_rows"]), int(self.cfg["seed"]), log)
+        self.opt_l = torch.optim.AdamW(self.actor.parameters(), lr=self.cfg["lr_lines"], weight_decay=1e-4)
 
     def imitation(self):
         """(weight now, Rows, labels) of the human ticks it's still pulled toward."""
@@ -268,6 +341,22 @@ class Learner:
             X, y, _, _, _ = human_rows(self.root, self.ticks, c["human_ticks"], None, self.log)
             self.human = (X, y)
         return w, *self.human
+
+    def learn_lines(self):
+        """What the lines from Practice did, plainly weighted: (levels, new ones, loss before, loss after)."""
+        c, new, losses = self.cfg, self.lines.refresh(), []
+        for g in self.opt_l.param_groups:
+            g["lr"] = c["lr_lines"]
+        for X, y in self.lines.batches(int(c["line_steps"]), int(c["line_batch"])):
+            loss = F.cross_entropy(self.actor(X.batch(torch.arange(len(y)))), y)
+            self.opt_l.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(self.actor.parameters(), 1.0)
+            self.opt_l.step()
+            losses.append(loss.item())
+        k = max(1, len(losses) // 10)
+        return (len(self.lines.have), new, *((float(np.mean(losses[:k])), float(np.mean(losses[-k:]))) if losses
+                                             else (0.0, 0.0)))
 
     def update(self, files):
         c, st, t0 = self.cfg, self.st, time.time()
@@ -377,6 +466,7 @@ class Learner:
             some = torch.from_numpy(np.sort(rng.choice(new, keep, replace=False)))
             self.past.append({"rows": fresh.take(some), **{k: v[some] for k, v in mine.items()}})
             del self.past[:-int(c["reuse_updates"])]
+        lines = self.learn_lines()
         st["iteration"] += 1
         st["decisions"] += new
         golden = fresh.batch(torch.linspace(0, new - 1, 6).long()).numpy()
@@ -392,7 +482,9 @@ class Learner:
                 "seconds_alive": new * self.ticks / 240.0 / max(1, eps), "entropy": m["ent"], "value_loss": m["vl"],
                 "explained": 1.0 - float(np.var(ret - v)) / var if var > 1e-9 else 0.0, "kl": seen["kl"][-1],
                 "epochs": len(seen["kl"]), "clip_share": m["clip"], "imitation_loss": m["il"], "imitation_weight": w,
-                "lr": st["lr"], "seconds": round(time.time() - t0, 1)}
+                "lr": st["lr"], "seconds": round(time.time() - t0, 1),
+                "lines": lines[0], "lines_new": lines[1], "lines_percent": self.lines.percent(),
+                "lines_loss": lines[3]}  # (at the end: curve.csv keeps its columns)
 
 
 def main(argv=None):

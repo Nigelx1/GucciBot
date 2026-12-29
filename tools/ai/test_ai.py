@@ -1319,6 +1319,54 @@ class StepTests(unittest.TestCase):
             "level_id": 7, "level_length_x": 1000.0, "tps": 240.0, "temperature": 1.0})
         return base + ".json"
 
+    @staticmethod
+    def line(folder, level, act, percent, layout_hash, completed=False, died=None):
+        """A line file like the mod's (pilot.cpp, writeLine)."""
+        n, rng = len(act), np.random.default_rng(level)
+        base = os.path.join(folder, str(level))
+        rng.random((n, gbai.STATE_DIM), np.float32).tofile(base + ".state.f32")
+        np.zeros((n, gbai.SCAN_DIM), np.uint8).tofile(base + ".scan.u8")
+        np.zeros((n, gbai.TOK_DIM), np.uint8).tofile(base + ".tok.u8")
+        np.asarray(act, np.uint8).tofile(base + ".act.u8")
+        np.zeros((n, len(gbai.META_FIELDS)), np.float32).tofile(base + ".meta.f32")
+        np.zeros((n, gbai.GEO_DIM), np.float32).tofile(base + ".geo.f32")
+        gbai.write_json_atomic(base + ".json", {"level_id": level, "ticks": n, "completed": completed,
+                                                "died_tick": died, "percent": percent, "layout_hash": layout_hash})
+        return base + ".json"
+
+    def test_lines_from_practice(self):
+        """The furthest line of a level is kept, its last second before a death never learned from."""
+        import argparse
+        import steps
+        import step_loop
+        with TempRoot() as root:
+            quiet = lambda *_: None  # noqa: E731
+            f = step_loop.Folder(argparse.Namespace(root=root, name="s", end="", min_free_gb=0), quiet)
+            game = os.path.join(root, "game")
+            os.makedirs(game)
+            act = np.zeros(1000, np.uint8)
+            act[100:150] = 1
+            self.assertTrue(f.keep_line(self.line(game, 7, act, 30.0, "h", died=999)))
+            self.assertFalse(f.keep_line(self.line(game, 7, act, 20.0, "h", died=999)))  # less far
+            self.assertEqual(os.listdir(game), [])
+            self.assertTrue(f.keep_line(self.line(game, 8, act, 100.0, "h", completed=True)))
+            self.assertTrue(f.keep_line(self.line(game, 9, act, 5.0, "h", died=300)))  # too short to use
+            self.assertTrue(f.keep_line(self.line(game, 10, act, 5.0, "other", died=900)))
+            self.assertEqual({k: v[:2] for k, v in f.line_info().items()},
+                             {7: (30.0, False), 8: (100.0, True), 9: (5.0, False), 10: (5.0, False)})
+            lines = steps.Lines(f.lines, 4, "h", rows=500, log=quiet)
+            self.assertEqual(lines.refresh(), 3)
+            self.assertEqual(lines.refresh(), 0)
+            self.assertEqual(len(lines.have["7"][2]), 500)
+            self.assertIsNone(lines.have["9"][1])
+            got = list(lines.batches(3, 64))
+            self.assertEqual([len(y) for _, y in got], [64] * 3)
+            self.assertEqual([len(X) for X, _ in got], [64] * 3)
+            whole = steps.Lines(f.lines, 4, "h", log=quiet)
+            whole.refresh()
+            self.assertEqual(whole.have["7"][2].tolist(), steps.labels(act, 4)[:759].tolist())
+            self.assertEqual(whole.have["8"][2].tolist(), steps.labels(act, 4).tolist())
+
     def test_learns_from_its_own_playing(self):
         """A tiny world: with state 0 high the button must change at tick 2, else stay; anything else dies."""
         import torch
