@@ -97,14 +97,13 @@ namespace gucci::ai::rollout {
             uint32_t usable = 0;  // ticks worth starting from
         };
 
-        bool findHuman(int64_t levelId, double tps, HumanRun& out) {
+        bool findHuman(int64_t levelId, double tps, HumanRun& out, fs::path const& dir) {
             std::error_code ec;
-            auto const dir = aiRoot() / "data";
             if (!fs::is_directory(dir, ec)) return false;
-            std::string const prefix = std::to_string(levelId) + "__";
+            std::string const id = std::to_string(levelId);  // <id>__<what>.json, a line of Practice: <id>.json
             for (auto const& e : fs::directory_iterator(dir, ec)) {
                 auto const name = utf8(e.path().filename());
-                if (name.rfind(prefix, 0) != 0 || e.path().extension() != ".json") continue;
+                if ((name.rfind(id + "__", 0) != 0 && name != id + ".json") || e.path().extension() != ".json") continue;
                 std::ifstream f(e.path(), std::ios::binary);
                 std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                 auto parsed = matjson::parse(text);
@@ -328,7 +327,9 @@ namespace gucci::ai::rollout {
                     m_oldSlice = job::sliceMs();
                     job::setSliceMs(opt.sliceMs);
                 }
-                m_humanPhase = opt.mixHuman > 0.0 && findHuman(m_levelId, m_tps, m_run);
+                m_humanPhase = opt.mixHuman > 0.0 &&
+                               (findHuman(m_levelId, m_tps, m_run, aiRoot() / "data") ||
+                                (!opt.runDir.empty() && findHuman(m_levelId, m_tps, m_run, u8path(opt.runDir))));
                 if (m_humanPhase) {
                     m_hEvery = std::max<uint32_t>(30, m_run.usable / 400);
                     m_hprev = false;

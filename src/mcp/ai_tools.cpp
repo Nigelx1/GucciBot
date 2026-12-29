@@ -304,6 +304,7 @@ namespace gucci::mcp {
                        {"seed", "integer", "random seed (default 1)"},
                        {"max_episode_seconds", "number", "game seconds before an episode is cut (default 30)"},
                        {"start_mix", "object", "{start, human, frontier} weights (default 0.4, 0.4, 0.2)"},
+                       {"run_dir", "string", "a folder of other runs (Practice's lines), for a level without a human one"},
                        {"tag", "string", "file name prefix (default rollout)"},
                        {"slice_ms", "number", "AI work per frame while it runs, ms (default: unchanged, 10)"}}),
             [](matjson::Value const& a) {
@@ -322,6 +323,7 @@ namespace gucci::mcp {
                     o.mixHuman = m.contains("human") ? m["human"].asDouble().unwrapOr(0.0) : 0.0;
                     o.mixFrontier = m.contains("frontier") ? m["frontier"].asDouble().unwrapOr(0.0) : 0.0;
                 }
+                if (a.contains("run_dir")) o.runDir = a["run_dir"].asString().unwrapOr("");
                 if (a.contains("tag")) o.tag = a["tag"].asString().unwrapOr(o.tag);
                 for (char& c : o.tag)
                     if (!std::isalnum((unsigned char)c) && c != '_' && c != '-') c = '_';

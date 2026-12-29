@@ -36,6 +36,7 @@ namespace gucci::ai::rollout {
         double mixStart = 0.4;          // where episodes start: the level's start,
         double mixHuman = 0.4;          // a point on the human run,
         double mixFrontier = 0.2;       // the furthest point reached so far
+        std::string runDir;             // another folder of runs, for a level without a human one
         std::string tag = "rollout";    // file names: <tag>_<n>
         double sliceMs = 0.0;           // > 0: the AI's slice per frame while this runs
         int64_t levelId = 0;            // checked against the open level (0: any)
