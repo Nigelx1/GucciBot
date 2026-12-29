@@ -3328,9 +3328,19 @@ static TickInput orbSpamTick(int since, int period) {
 
 RunResult Trajectory::steer(GJBaseGameLayer* pl, bool p1, int ticks, bool buttonDown, int lookahead,
                             std::vector<TickInput>& script, std::span<const TickInput> other, bool otherDown,
-                            std::span<const TickInput> prefix) {
+                            std::span<const TickInput> prefix, const gucci::clicks::Rules* rules,
+                            std::span<const uint8_t> played) {
     RunResult result;
     script.clear();
+    // GucciBot (2026-12-29): clicking like a person: how long a change has to
+    // wait, and a tap that lasts as long as the shortest click.
+    const bool byHand = rules && rules->on();
+    const auto changeWait = [&] {
+        return !byHand ? 0 : gucci::clicks::wait(*rules, played.size() + script.size(), [&](size_t k) {
+            return k < played.size() ? played[k] != 0 : (bool)script[k - played.size()].held;
+        });
+    };
+    int tapUntil = -1;  // the tick the tap's let-go comes on (-1: no tap)
     if (ticks <= 0) return result;
     Sim s;
     if (!s.begin(this, pl, p1, buttonDown, other, otherDown, false)) return result;
@@ -3407,6 +3417,22 @@ RunResult Trajectory::steer(GJBaseGameLayer* pl, bool p1, int ticks, bool button
         return survived;
     };
 
+    // GucciBot (2026-12-29): a press of `down` ticks, then let go.
+    auto probeTap = [&](int down, int n) {
+        s.snapshot(before);
+        int survived = 0;
+        for (int i = 0; i < n; i++) {
+            if (s.step(i == 0 ? TickInput{1, true} : TickInput{0, i < down})) break;
+            survived++;
+            if (s.complete()) {
+                survived = n;
+                break;
+            }
+        }
+        s.restore(before);
+        return survived;
+    };
+
     // GucciBot (step R4): the prefix - a route idea's way to its gate - as a
     // script, and the steering from where it ends. A route idea used to hold
     // the button past the gate instead, so it was judged on a filler that
@@ -3443,7 +3469,10 @@ RunResult Trajectory::steer(GJBaseGameLayer* pl, bool p1, int ticks, bool button
         // The cube kinds jump with a tap; the flying kinds steer with hold
         // and release, where a tap is just a tiny nudge.
         const bool flying = player->m_isShip || player->m_isBird || player->m_isDart || player->m_isSwing;
-        if (guaranteed <= (committed ? 0 : lookahead / 2)) {
+        if (tapUntil >= 0) {
+            chosen = TickInput{0, i < tapUntil};
+            if (i >= tapUntil) tapUntil = -1;
+        } else if (guaranteed <= (committed ? 0 : lookahead / 2)) {
             // Asking again: the spam is one of the answers below, not the
             // default, so it stops here unless it wins again. A spam that is
             // already running stands in for the ring probe: the ring is out
@@ -3474,13 +3503,24 @@ RunResult Trajectory::steer(GJBaseGameLayer* pl, bool p1, int ticks, bool button
             } else {
                 // Keeping this input dies soon: switch, or tap.
                 const TickInput toggle = s.down ? TickInput{0, false} : TickInput{1, true};
-                const int switched = probe(toggle, lookahead);
+                const int waits = changeWait();
+                const int switched = waits > 0 ? -1 : probe(toggle, lookahead);
                 int best = keep;
                 if (switched > best || (switched == best && switched >= lookahead)) {
                     chosen = toggle;
                     best = switched;
                 }
-                if (!flying && best < lookahead) {
+                if (byHand) {
+                    const int down = std::max(1, rules->least);
+                    if (!flying && best < lookahead && waits == 0 && !s.down) {
+                        const int tapped = probeTap(down, lookahead);
+                        if (tapped > best) {
+                            chosen = TickInput{1, true};
+                            best = tapped;
+                            tapUntil = i + down;
+                        }
+                    }
+                } else if (!flying && best < lookahead) {
                     const TickInput tap{1, false};
                     const int tapped = probe(tap, lookahead);
                     if (tapped > best) {
@@ -3494,7 +3534,8 @@ RunResult Trajectory::steer(GJBaseGameLayer* pl, bool p1, int ticks, bool button
                 // Hold and release cannot make the press-release-press unit,
                 // so without this a black orb corridor is a corridor no steer
                 // can ride - and the steers are what solve long corridors.
-                if (best < lookahead && spamsOrbs(player) && (wasSpamming > 0 || onMultiActivateRing(player))) {
+                if (!byHand && best < lookahead && spamsOrbs(player) &&
+                    (wasSpamming > 0 || onMultiActivateRing(player))) {
                     int cadences[4];
                     const int nc = orbSpamCadences(cadences);
                     for (int ci = 0; ci < nc && best < lookahead; ci++) {
@@ -3520,6 +3561,7 @@ RunResult Trajectory::steer(GJBaseGameLayer* pl, bool p1, int ticks, bool button
                     // (In a spot tighter than the margin itself, half of
                     // what is left: still a few ticks between switches.)
                     guaranteed = std::max(0, best - std::min(margin, std::max(1, best / 2)));
+                    if (waits > 0) guaranteed = std::min(guaranteed, waits);  // asked again when it may change
                     committed = true;
                 }
             }

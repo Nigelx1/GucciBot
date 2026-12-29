@@ -73,6 +73,10 @@ namespace gucci::ai::pilot {
         // up to before it changes (0: its best guess, tick by tick), and over how long they count.
         double steady = 0.0, steadyMs = 100.0;
         int seed = 0;  // Practice for such a pilot: other draws, so another run of tries
+        // Clicking like a person (tools/click_rules.hpp): the most clicks in any one second, and the
+        // shortest press or pause in ms. 0: no such rule.
+        int clicksPerSecond = 0;
+        double shortestClickMs = 0.0;
         double sliceMs = 0.0;  // work per frame while it runs (0: as it is)
         bool judge = true;          // confirm a completed run in the real game
         // The hand-written practice rules (2026-11-03): the Pathfinder page's

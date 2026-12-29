@@ -32,6 +32,7 @@
 #include "absense/compat/settings.hpp"
 #include "absense/compat/settings.hpp"
 #include "absense/trajectory/trajectory.hpp"
+#include "tools/click_rules.hpp"
 
 class AbsensePathfinder {
    public:
@@ -382,6 +383,13 @@ public:
         size_t holdAt = 0;
         bool holdAll = false;       // the all-at-once try has been made
         bool holdDone = false;
+        // Clicking like a person: the clicks that change nothing are out, the
+        // tries that took, the ones the way needs (their first tick), and how far
+        // they are taken out (all of them, until the tries run out).
+        bool handDone = false;
+        int handTries = 0;
+        int handEnd = 2147483647;
+        std::vector<int> handKept;
         bool spamDone = false;      // the spam pass has had its one try (see trimStep)
         // A run that does not hold up held down whole gets its fresh presses
         // back one at a time where the path needs them: the ones put back so
@@ -649,6 +657,12 @@ public:
     std::vector<TickInput> m_history;  // index: tick - startTick
     std::vector<TickInput> m_history2; // player 2's (two-player mode)
     std::vector<uint8_t> m_historyPair;  // 1: the tick was played with separate controls
+    // GucciBot (2026-12-29): clicking like a person (tools/click_rules.hpp),
+    // read at the start of a run; off, nothing below changes anything.
+    gucci::clicks::Rules m_clicks;
+    // The ticks played before the decision, for the rules: how many, and the button on each.
+    size_t playedBefore(const Decision& d) const;
+    void byHand(Candidate& c, bool held) const;
     uint64_t m_decisionTick = 0;
     // What the simulation expected the committed plan to do, tick by tick;
     // the real game is checked against it while committing.

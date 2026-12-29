@@ -3,6 +3,7 @@
 // on 2026-10-01 to replace the old menu (see ui.hpp).
 
 #include "audio/clicks.hpp"
+#include "tools/click_rules_saved.hpp"
 #include "tools/json_parse.hpp"
 #include "tools/macro_convert.hpp"
 #include "tools/macro_names.hpp"
@@ -2864,6 +2865,24 @@ namespace gucci::ui {
                            &GucciEngine::get()->pfAgencyDebug);
         }
 
+        // Clicks a person could make (2026-12-29), the same rows for the AI and
+        // the Search. A run takes them when it starts.
+        void clickRows() {
+            auto* const mod = geode::Mod::get();
+            auto now = clicks::saved();
+            if (kit::SwitchRow("Click like a person",
+                               "Off by default. The route only uses clicks a person could make. Harder levels can "
+                               "take longer, and a few can't be done like this. Takes effect when a run starts",
+                               &now.on))
+                mod->setSavedValue(clicks::kSwitch, now.on);
+            if (!now.on) return;
+            if (kit::SliderRow("Clicks a second", "The most it may click in any one second", &now.perSecond, 3, 20))
+                mod->setSavedValue(clicks::kPerSecond, now.perSecond);
+            if (kit::SliderRow("Shortest click", "No press, and no pause between two, is shorter than this",
+                               &now.shortestMs, 5, 60, "%d ms"))
+                mod->setSavedValue(clicks::kShortest, now.shortestMs);
+        }
+
         // The AI pilot (stage D of the AI build, 2026-11-02): trained networks
         // play and practice the level in its own session of GD's physics. It
         // never touches the old search below. GucciBot (2026-11-19): a network
@@ -2898,6 +2917,10 @@ namespace gucci::ui {
                     o.maxSeconds = seconds;
                     o.practice = practice;
                     o.levelNet = false;  // picked under AI base instead
+                    if (auto const c = clicks::saved(); c.on) {
+                        o.clicksPerSecond = c.perSecond;
+                        o.shortestClickMs = c.shortestMs;
+                    }
                     std::string why;
                     auto job = pilot::makePlay(o, why);
                     if (job) {
@@ -2937,6 +2960,7 @@ namespace gucci::ui {
 
             kit::Section("Settings");
             pages::aiBaseRows(running);
+            clickRows();
             if (kit::SliderRow("Attempts", "It stops after this many tries", &attempts, 100, 500000))
                 geode::Mod::get()->setSavedValue("pf_ai_max_attempts", attempts);
             if (kit::SliderRow("Time limit", "It stops after this long", &seconds, 10, 3600, "%d s"))
@@ -3058,6 +3082,7 @@ namespace gucci::ui {
                                "plays the way physics finds into it. Off: the pathfinder as it was",
                                &guided, guidance, 3))
                 absense::setRouteGuidance(guided);
+            clickRows();
             // GucciBot (2026-10-23): first a test switch for The Nightmare's
             // 75% stall; on by default since 2026-11-01 (absense::
             // exactStartFlags, saved with the mod). A search takes it when it

@@ -18,6 +18,7 @@
 #include "absense/world/world.hpp"
 #include "Geode/cocos/cocoa/CCGeometry.h"
 #include "Geode/cocos/platform/CCPlatformMacros.h"
+#include "tools/click_rules.hpp"
 
 namespace gucci {
     struct SavedPlayerCheckpoint;
@@ -989,9 +990,13 @@ class Trajectory {
     // GucciBot: with a `prefix`, that script is played first (it is the start
     // of `script` too) and the steering takes over where it ends: a route
     // idea's way to its gate, then the steering past it (step R4).
+    // GucciBot (2026-12-29): with `rules` (tools/click_rules.hpp) it only
+    // changes the button when a finger could; `before` is the button on each
+    // tick played before the run.
     RunResult steer(GJBaseGameLayer* pl, bool p1, int ticks, bool buttonDown, int lookahead,
                     std::vector<TickInput>& script, std::span<const TickInput> other = {}, bool otherDown = false,
-                    std::span<const TickInput> prefix = {});
+                    std::span<const TickInput> prefix = {}, const gucci::clicks::Rules* rules = nullptr,
+                    std::span<const uint8_t> before = {});
 
     // Searches for a script that survives `ticks`: runs the copy with no
     // change of input until it dies, then branches at the ticks before the
@@ -1358,9 +1363,11 @@ class TrajectoryManager {
     }
 
     RunResult steer(GJBaseGameLayer* pl, bool p1, int ticks, bool buttonDown, int lookahead, std::vector<TickInput>& script,
-                    std::span<const TickInput> other = {}, bool otherDown = false, std::span<const TickInput> prefix = {}) {
+                    std::span<const TickInput> other = {}, bool otherDown = false, std::span<const TickInput> prefix = {},
+                    const gucci::clicks::Rules* rules = nullptr, std::span<const uint8_t> before = {}) {
         if (m_trajectory)
-            return m_trajectory->steer(pl, p1, ticks, buttonDown, lookahead, script, other, otherDown, prefix);
+            return m_trajectory->steer(pl, p1, ticks, buttonDown, lookahead, script, other, otherDown, prefix, rules,
+                                       before);
         script.clear();
         return {};
     }

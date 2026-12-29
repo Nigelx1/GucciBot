@@ -12,6 +12,7 @@
 #include "ai/tape.hpp"
 #include "ai/train.hpp"
 #include "ai/window.hpp"
+#include "tools/click_rules.hpp"
 #include "core/GucciBot.hpp"
 #include "core/platform.hpp"
 #include "hacks/player_box.hpp"
@@ -456,6 +457,7 @@ namespace gucci::ai::pilot {
             std::unordered_map<int, obs::Item const*> m_byUid;
             int m_startFrame = 0;
             double m_tps = 240.0;
+            clicks::Rules m_rules;  // clicking like a person (off: anything goes)
             uint32_t m_H = 240;
             float m_levelLength = 0.0f;
             std::string m_levelName;
@@ -688,6 +690,7 @@ namespace gucci::ai::pilot {
                     return true;
                 }
                 m_tps = GucciEngine::get()->updater.getTps();
+                m_rules = clicks::Rules(opt.clicksPerSecond, opt.shortestClickMs, m_tps);
                 m_H = (uint32_t)std::max(1.0, std::round(m_tps));
                 m_obs.setTps(m_tps);
                 m_startFrame = sim::startFrame(*start);
@@ -1208,6 +1211,11 @@ namespace gucci::ai::pilot {
                             held = pick;
                         }
                     }
+                    // Clicking like a person: a change that comes too soon waits. (The line's own part
+                    // was played under the same rules.)
+                    if (held != m_prev && !following &&
+                        !clicks::mayChange(m_rules, m_d.size(), [&](size_t i) { return m_d[i] != 0; }))
+                        held = m_prev;
                     uint8_t const presses = held && !m_prev ? 1 : 0;
                     bool const dead = sim::step(presses, held);
                     sim::read(st);

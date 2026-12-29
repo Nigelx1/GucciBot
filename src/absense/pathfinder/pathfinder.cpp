@@ -24,6 +24,7 @@
 #include "core/runaway.hpp"
 #include "legacy/game.hpp"
 #include "ui/ui.hpp"
+#include "tools/click_rules_saved.hpp"
 
 #include <string_view>
 
@@ -387,8 +388,33 @@ RunResult AbsensePathfinder::runFor(const Decision& d, std::span<const TickInput
                              bool eitherDeath) {
     auto* pl = PlayLayer::get();
     if (!pl) return {};
-    if (!d.pair) return Bot::get()->trajectory().run(pl, true, inputs, ticks, d.held, trace);
-    return Bot::get()->trajectory().run(pl, !d.player2, inputs, ticks, d.held, trace, d.other, d.otherHeld, eitherDeath);
+    const auto play = [&](int n) {
+        if (!d.pair) return Bot::get()->trajectory().run(pl, true, inputs, n, d.held, trace);
+        return Bot::get()->trajectory().run(pl, !d.player2, inputs, n, d.held, trace, d.other, d.otherHeld, eitherDeath);
+    };
+    if (!m_clicks.on()) return play(ticks);
+    // GucciBot (2026-12-29): clicking like a person: a click no finger could
+    // make ends the run there, like a death.
+    const auto& history = d.pair && d.player2 ? m_history2 : m_history;
+    const int legal = (int)gucci::clicks::legal(m_clicks, playedBefore(d), [&](size_t i) { return history[i].held; },
+                                                d.held, inputs.data(), std::min((size_t)std::max(0, ticks), inputs.size()));
+    if (legal >= std::min(ticks, (int)inputs.size())) return play(ticks);
+    RunResult r = play(std::max(1, legal));
+    if (r.complete || (r.died && r.survived < legal)) return r;
+    r.survived = std::min(r.survived, legal);
+    r.died = true;
+    return r;
+}
+
+size_t AbsensePathfinder::playedBefore(const Decision& d) const {
+    const auto& history = d.pair && d.player2 ? m_history2 : m_history;
+    const size_t ticks = d.tick > m_stats.startTick ? (size_t)(d.tick - m_stats.startTick) : 0;
+    return std::min(ticks, history.size());
+}
+
+void AbsensePathfinder::byHand(Candidate& c, bool held) const {
+    const auto& history = m_decision.pair && m_decision.player2 ? m_history2 : m_history;
+    gucci::clicks::byHand(m_clicks, playedBefore(m_decision), [&](size_t i) { return history[i].held; }, held, c.inputs);
 }
 
 uint64_t AbsensePathfinder::hashPrefix(const std::vector<TickInput>& inputs, int length) {
@@ -660,6 +686,7 @@ bool AbsensePathfinder::start() {
     // (on by default since 2026-11-01), taken now - before the first kept
     // start - and kept for the whole run (PathfinderSettings::exactStartFlags).
     SLSettings::get()->pathfinder.exactStartFlags = absense::exactStartFlags();
+    m_clicks = gucci::clicks::savedRules(bot->updater().getTps());
     bot->trajectory().resetExactFlagStats();
     keepAnchor();
     keepStart();
@@ -2406,6 +2433,90 @@ bool AbsensePathfinder::trimStep(Decision& d) {
         return true;
     };
 
+    // ---- GucciBot (2026-12-29), clicking like a person: first every click
+    // that changes nothing about the way. Under the rules an orb spam idea is
+    // a click as often as they allow, most of them in the air, and the passes
+    // below only know taps of a tick or two. All the clicks out at once; where
+    // the run first leaves the idea's own way, the last click taken out before
+    // that goes back in, and again: one run for each click the way needs. What
+    // is left goes the same way to the last tick, so nothing else changes.
+    if (m_clicks.on() && !d.handDone) {
+        struct Click {
+            int down, up;
+        };
+        std::vector<Click> clicks;  // (the one that is down already stays)
+        bool down = held;
+        for (int i = 0; i < (int)c.inputs.size(); i++) {
+            const bool now = c.inputs[(size_t)i].held;
+            if (now && !down) clicks.push_back({i, (int)c.inputs.size()});
+            if (!now && down && !clicks.empty()) clicks.back().up = i;
+            down = now;
+        }
+        if (clicks.empty()) d.handDone = true;
+        if (!d.handDone && !d.guideHaveRef) {
+            if (!mayWork()) return false;  // more next time
+            d.guideRef.clear();
+            (void)runFor(d, c.inputs, H, &d.guideRef);
+            m_stats.simulations++;
+            d.guideHaveRef = true;
+        }
+        const auto needed = [&](int at) { return std::find(d.handKept.begin(), d.handKept.end(), at) != d.handKept.end(); };
+        // The script without the clicks that began before `end` and aren't needed.
+        const auto without = [&](int end, int& out) {
+            std::vector<TickInput> variant = c.inputs;
+            out = 0;
+            for (const Click& k : clicks) {
+                if (k.down >= end || needed(k.down)) continue;
+                for (int t = k.down; t < k.up; t++) variant[(size_t)t] = TickInput{0, false};
+                out++;
+            }
+            return variant;
+        };
+        // The first tick it isn't where the idea is (-1: it goes the same way).
+        const auto leaves = [&](const std::vector<TickInput>& variant) {
+            d.scratchTrace.clear();
+            const RunResult r = runFor(d, variant, H, &d.scratchTrace);
+            m_stats.simulations++;
+            m_stats.simulatedTicks += (uint64_t)std::max(0, r.survived);
+            const auto &ref = d.guideRef, &got = d.scratchTrace;
+            const size_t n = std::min(ref.size(), got.size());
+            for (size_t k = 0; k < n; k++)
+                if (std::fabs(ref[k].x - got[k].x) > 0.001f || std::fabs(ref[k].y - got[k].y) > 0.001f ||
+                    ref[k].dead != got[k].dead)
+                    return (int)k;
+            return ref.size() == got.size() ? -1 : (int)n;
+        };
+        while (!d.handDone) {
+            int out = 0;
+            std::vector<TickInput> variant = without(d.handEnd, out);
+            if (out == 0) {
+                d.handDone = true;
+                break;
+            }
+            if (!mayWork()) return false;  // more next time, the same try
+            d.handTries++;
+            const int at = leaves(variant);
+            if (at < 0) {
+                c.inputs = std::move(variant);
+                d.chosenRaw = c.inputs;  // the same way: this is the idea now
+                d.trimmed += out;
+                d.handDone = true;
+                break;
+            }
+            int back = -1;
+            for (const Click& k : clicks)
+                if (k.down <= at && k.down < d.handEnd && !needed(k.down)) back = k.down;
+            if (back < 0 || d.handEnd != INT_MAX) {
+                d.handDone = true;  // nothing taken out explains it
+                break;
+            }
+            d.handKept.push_back(back);
+            // Out of tries: what came out before that click is known to change nothing.
+            if (d.handTries >= 40) d.handEnd = back;
+        }
+        d.guideHaveRef = false;  // the passes below run their own, as far as they look
+    }
+
     // ---- The taps first, in chunks. A tap here is a press that leaves the
     // button as it found it: within its own tick (a tap, a double, a re-press
     // while holding), or on the next tick by a plain release (a press that
@@ -3002,10 +3113,17 @@ bool AbsensePathfinder::evaluate(Candidate& c, int horizon, bool held, std::vect
     if (c.steer > 0 && c.inputs.empty()) {
         // The steering itself, then its script is judged like any other.
         const Decision& d = m_decision;
+        std::vector<uint8_t> played;  // the button on the ticks before, for the click rules (as far as they look)
+        if (m_clicks.on()) {
+            const auto& history = d.pair && d.player2 ? m_history2 : m_history;
+            const size_t n = playedBefore(d);
+            for (size_t i = n - std::min(n, (size_t)std::max(m_clicks.second, m_clicks.least) + 1); i < n; i++)
+                played.push_back(history[i].held ? 1 : 0);
+        }
         const RunResult sr = d.pair ? Bot::get()->trajectory().steer(pl, !d.player2, horizon, held, c.steer, c.inputs,
-                                                                     d.other, d.otherHeld, c.prefix)
+                                                                     d.other, d.otherHeld, c.prefix, &m_clicks, played)
                                     : Bot::get()->trajectory().steer(pl, true, horizon, held, c.steer, c.inputs, {},
-                                                                     false, c.prefix);
+                                                                     false, c.prefix, &m_clicks, played);
         m_stats.simulations++;
         m_stats.simulatedTicks += (uint64_t)std::max(0, sr.simulated);
         if (from) {
@@ -3035,6 +3153,13 @@ bool AbsensePathfinder::evaluate(Candidate& c, int horizon, bool held, std::vect
     // GucciBot (2026-11-19, orbs lane): the stuck rule's backup plan judges
     // the script with orb clicks tried (off: never, and nothing below changes).
     if (m_orbBackup) return evaluateOrbs(c, horizon, held, trace, from);
+    if (m_clicks.on() && !c.inputs.empty()) {
+        // Clicking like a person: the idea as a finger can play it. (What the
+        // steering said of its own script doesn't count for this one.)
+        byHand(c, held);
+        countEvents(c, held, m_decision.window);
+        if (c.steer > 0) c.claimed = -1;
+    }
     const auto runKey = from ? memoKey(from, horizon, held, c.inputs, kRunSalt) : std::pair<uint64_t, uint64_t>{0, 0};
     if (from) {
         const auto it = m_runMemo.find(runKey.first);
@@ -4325,7 +4450,7 @@ void AbsensePathfinder::decide() {
             }
             d.scratchTrace.clear();
             if (!evaluate(c, hz, d.held, c.screen ? nullptr : &d.scratchTrace)) break;
-            if ((c.steer > 0 || m_orbBackup) && isTabu(d.tick, c.inputs, d.player2)) {
+            if ((c.steer > 0 || m_orbBackup || m_clicks.on()) && isTabu(d.tick, c.inputs, d.player2)) {
                 // (orbs lane) A first look's idea that is a dead end here is no
                 // idea for the whole horizon either, as before the plan.
                 if (m_orbBackup && c.screen) c.evaluated = false;
@@ -4961,6 +5086,10 @@ void AbsensePathfinder::decide() {
         d.holdAll = false;
         d.holdDone = false;
         d.spamDone = false;
+        d.handDone = false;
+        d.handTries = 0;
+        d.handEnd = INT_MAX;
+        d.handKept.clear();
         d.holdRepress.clear();
         d.holdRefine = 0;
         d.guideRef.clear();
@@ -5372,6 +5501,10 @@ void AbsensePathfinder::decide() {
         d.holdAll = false;
         d.holdDone = false;
         d.spamDone = false;
+        d.handDone = false;
+        d.handTries = 0;
+        d.handEnd = INT_MAX;
+        d.handKept.clear();
         d.holdRepress.clear();
         d.holdRefine = 0;
         d.guideRef.clear();
