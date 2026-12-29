@@ -224,8 +224,15 @@ namespace gucci::ui {
 
         // Settings > Look > Text size as saved. The fonts are loaded for it
         // (the ImGui setup, below) before loadSettings reads the rest.
+        // GucciBot (2026-12-29): with nothing saved yet, by the screen. It was
+        // the same number of pixels on every one, so tiny on a big one.
         float savedTextScale() {
-            return static_cast<float>(Mod::get()->getSavedValue<double>("ui_text_scale", 1.0));
+            double usual = 1.0;
+#if defined(GEODE_IS_WINDOWS)
+            if (auto* view = CCDirector::sharedDirector()->getOpenGLView())
+                usual = std::clamp(std::round(view->getFrameSize().height / 54.0) / 20.0, 1.0, 1.6);
+#endif
+            return static_cast<float>(Mod::get()->getSavedValue<double>("ui_text_scale", usual));
         }
 
         // Nothing but its key opens the menu on Windows (a Mac and phones have
@@ -563,6 +570,7 @@ namespace gucci::ui {
                 return;
             }
             Mod::get()->setSavedValue("start_message_shown", true);
+            Mod::get()->setSavedValue("tour_waiting", true);  // drawTour
             // Now: a game closed from inside a level writes nothing.
             (void)Mod::get()->saveData();
             std::string text = "Pause a level and press the GucciBot button to open the menu";
@@ -3759,6 +3767,14 @@ namespace gucci::ui {
         // Settings > Look's Text size, 0.80x to 2.00x. Past 1.40x the menu's
         // fixed sizes grow with it (Look::roomScale) and the fonts are baked
         // bigger, once the slider is let go (Look::beforeFrame).
+        // The tour (drawTour) turns the pages of the usual menu, so it isn't
+        // there in the small menu and the Windows layout.
+        bool g_tourAsked = false;
+        ImVec2 g_menuFoot;  // the middle of the menu's lower edge
+        bool tourFits() {
+            return !g_compact && !layout::windows();
+        }
+
         void textSizeRow() {
             kit::RowBegin("Text size", nullptr);
             bool const changed =
@@ -3959,6 +3975,12 @@ namespace gucci::ui {
                 kit::RowEnd();
             }
 #endif
+            if (tourFits()) {
+                kit::RowBegin("Quick tour", "What the menu's pages are for");
+                if (kit::Button("Show me"))
+                    g_tourAsked = true;
+                kit::RowEnd();
+            }
             if (kit::SwitchRow("Cycle the accent color", nullptr, &look().accentCycle))
                 saveSettings();
             // While disguised (GBot) it names no themes: the others' names are
@@ -4760,6 +4782,10 @@ namespace gucci::ui {
                 ImGui::End();
                 ImGui::PopStyleVar();
                 return;
+            }
+            {
+                ImVec2 const at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+                g_menuFoot = ImVec2(at.x + size.x * 0.5f, at.y + size.y);
             }
 #if !defined(GEODE_IS_MOBILE)
             // Inside the game's window on the first frame of a launch and
@@ -5697,6 +5723,87 @@ namespace gucci::ui {
                 setOpen(false);
         }
 
+        // GucciBot (2026-12-29): a card that goes through the menu's pages, the
+        // first time the menu opens on a new install (startNoteOnceClear) and
+        // from Settings > Look. It turns the pages itself.
+        void drawTour() {
+            struct Step {
+                char const* page;
+                char const* text;
+            };
+            static constexpr Step kSteps[] = {
+                {"Macro", "Here you record and play. Set the mode to Record and beat the level: dying and practice "
+                          "mode are fine, only what lived stays. Save it, set the mode to Play, and it plays itself."},
+                {"Hacks", "Speed, noclip, hitboxes and the rest. While a cheat is on, safe mode keeps your runs from "
+                          "counting, so nothing reaches your profile or a leaderboard."},
+                {"Calculate", "How many frames you have for each click of a macro, so you see which ones are hard."},
+                {"Pathfinder", "It looks for a way through the level you're in, and hands you the macro."},
+                {"Render", "Makes a video of a macro."},
+                {"Themes", "Pick a look, or make your own."},
+                {"Settings", "Hotkeys, and the menu itself. Can't find something? Type it into the search."},
+            };
+            constexpr int kCount = static_cast<int>(std::size(kSteps));
+            static int s_at = -1;  // -1: not up
+            static bool s_waiting = Mod::get()->getSavedValue<bool>("tour_waiting", false);
+            auto const turnTo = [](int step, int way) {
+                // Past a page that's out of the sidebar (disguised).
+                while (step >= 0 && step < kCount && !setPageByTitle(kSteps[step].page))
+                    step += way;
+                if (step >= 0)
+                    s_at = step < kCount ? step : -1;
+            };
+            if (!tourFits())
+                return;
+            if (s_at < 0) {
+                if (!s_waiting && !g_tourAsked)
+                    return;
+                g_tourAsked = false;
+                turnTo(0, 1);
+                if (s_at < 0)
+                    return;
+            }
+            auto const& io = ImGui::GetIO();
+            float const width = std::max(460.f, std::min(460.f * look().roomScale(), io.DisplaySize.x - 2.f * kMenuMargin));
+            // Right under the menu, or over its foot when there's no room.
+            static float s_tall = 0.f;
+            float const foot = g_menuFoot.y + 10.f;
+            bool const fits = foot + s_tall + kMenuMargin <= io.DisplaySize.y;
+            ImGui::SetNextWindowPos(ImVec2(g_menuFoot.x, fits ? foot : io.DisplaySize.y - kMenuMargin),
+                                    ImGuiCond_Always, ImVec2(0.5f, fits ? 0.f : 1.f));
+            ImGui::SetNextWindowSize(ImVec2(width, 0.f), ImGuiCond_Always);
+            bool open = true;
+            bool const drawn = ImGui::Begin(fmt::format("Quick tour, {} of {}###tour", s_at + 1, kCount).c_str(), &open,
+                                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
+            s_tall = ImGui::GetWindowSize().y;
+            if (drawn) {
+                kit::BeginCard(kSteps[s_at].page, branded(kSteps[s_at].text).c_str());
+                if (s_at == 0)
+                    textSizeRow();
+                ImGui::BeginDisabled(s_at == 0);
+                if (kit::Button("Back"))
+                    turnTo(s_at - 1, -1);
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                bool const last = s_at + 1 == kCount;
+                if (kit::Button(last ? "Done" : "Next", Tone::Accent))
+                    turnTo(s_at + 1, 1);
+                if (!last && s_at >= 0) {
+                    ImGui::SameLine();
+                    if (kit::Button("Skip"))
+                        open = false;
+                }
+                kit::EndCard();
+            }
+            ImGui::End();
+            if (!open)
+                s_at = -1;
+            if (s_at < 0) {
+                s_waiting = false;
+                Mod::get()->setSavedValue("tour_waiting", false);
+                setPageByTitle("Macro");
+            }
+        }
+
         // Juice's song (audio/juice_song.hpp) as the frame ends, on every way
         // out of frame(): it stops the first frame the Credits page isn't drawn.
         struct SongFrameEnd {
@@ -5941,6 +6048,7 @@ namespace gucci::ui {
                     drawWindows();
                 else
                     drawMain();
+                drawTour();
             }
             drawSearchIndex();
         }
