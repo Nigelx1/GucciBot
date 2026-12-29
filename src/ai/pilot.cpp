@@ -269,11 +269,23 @@ namespace gucci::ai::pilot {
         constexpr double kDrawBackS = 0.8;      // up to this much at first,
         constexpr double kDrawBackMaxS = 12.0;  // and up to this much after many tries
         constexpr int kDrawBackDoubles = 60;    // tries without getting further until it's twice as much
+        // The furthest line can be a dead end (a ship too low to turn). So now and then a line that
+        // died this much earlier takes its place, more the longer nothing gets further, and after
+        // a while without luck the furthest one is taken up again.
+        constexpr float kDrawWorse = 30.0f, kDrawWorseMost = 150.0f;
+        constexpr int kDrawWorseGrows = 300, kDrawReturn = 600;
+        // Most levels fall within that many tries or not at all from there: a new line then, from
+        // anywhere on the way. The furthest of all of them is what counts in the end.
+        constexpr int kDrawAgain = 1500;
         constexpr float kDrawTemps[] = {1.0f, 1.0f, 0.7f, 1.0f, 1.0f, 1.5f};
         // Where it's sure and wrong its odds never try the other thing: this share of the tries
         // turns the button around where they leave the line, for a tap's or a flight's length.
         constexpr double kDrawFlips = 0.4;
         constexpr double kDrawFlipMinS = 0.0125, kDrawFlipMaxS = 0.4;
+        // While flying, half of those head for another height instead, up to this far away: single
+        // presses hardly change where a ship goes.
+        constexpr float kDrawHeight = 150.0f;
+        constexpr double kDrawHeadMinS = 0.2, kDrawHeadMaxS = 1.5;
 
         // The human-like retry (2026-11-03): single changes next to a death can
         // stay stuck on it for tens of thousands of attempts. Every kVarietyAfter
@@ -456,13 +468,37 @@ namespace gucci::ai::pilot {
             std::map<uint32_t, bool> m_forced;
             // drawnDeath: the furthest line so far, how far this attempt follows it, and how many
             // tries in a row didn't get further. m_follow is 0 in an attempt that follows nothing.
-            std::vector<uint8_t> m_line;
-            float m_lineX = -1.0f;
-            uint32_t m_lineD = 0;
+            struct Line {
+                std::vector<uint8_t> d;  // the button on every tick, the one it died on included
+                float x = -1.0f;
+                uint32_t died = 0;
+            };
+            Line m_line;  // what the tries leave
+            Line m_top;   // the furthest since the last new beginning
+            Line m_far;   // the furthest of all
+            bool m_anew = false;  // this try begins a new one: it's taken as it comes
+            int m_awayFor = 0;    // tries since m_line was m_top
             uint32_t m_follow = 0;
             bool m_drawnRun = false;
             float m_drawTemp = 1.0f;
             uint32_t m_flipTo = 0;  // from m_follow to here the button is the other way around
+            uint32_t m_headTo = 0;  // from m_follow to here a flying icon heads for m_headBy more
+            float m_headBy = 0.0f, m_headY = 0.0f;
+            double m_odds = 0.0, m_drawSteady = 0.0;  // steadyChoice
+
+            // The button for heading to a height, when the icon is one that flies.
+            bool heads(bool& held) {
+                sim::State now;
+                sim::read(now);
+                auto const& p = now.p[0];
+                if (m_t == m_follow) m_headY = p.y + m_headBy;
+                float const up = p.upsideDown ? -1.0f : 1.0f;
+                bool const rise = up * (m_headY - p.y) > 6.0f * up * p.yVel;  // where it is in 0.1 s
+                if (p.mode == sim::Ship || p.mode == sim::Wave) held = rise;
+                else if (p.mode == sim::Ufo) held = rise && !m_prev;
+                else return false;
+                return true;
+            }
             bool m_flipHeld = false;
             int m_drawFails = 0, m_drawsKept = 0;
             std::map<uint32_t, Snap> m_snaps;
@@ -505,6 +541,22 @@ namespace gucci::ai::pilot {
             double m_netUs = 0.0;
             int m_logsWritten = 0;
             std::string m_logError;
+            struct Slice {  // opt.sliceMs
+                double was = 0.0;
+                void take(double ms) {
+                    if (ms <= 0.0) return;
+                    was = job::sliceMs();
+                    job::setSliceMs(ms);
+                }
+                void back() {
+                    if (was > 0.0) job::setSliceMs(std::exchange(was, 0.0));
+                }
+                ~Slice() { back(); }
+            } m_slice;
+            std::string m_lineFile;  // writeLine
+            bool m_lineSame = false;
+            int m_lineChanges[2] = {};  // of the button: as it was found, and tidied up
+            double m_lineTidyS = 0.0;
 
             // The pilot this run plays with: a copy of the loaded one, or this
             // level's own trained network (self-training, 2026-11-19).
@@ -606,6 +658,7 @@ namespace gucci::ai::pilot {
             }
 
             bool begin() {
+                m_slice.take(opt.sliceMs);
                 auto* pl = PlayLayer::get();
                 if (!pl || !pl->m_level) {
                     error = "the level was left";
@@ -1027,6 +1080,26 @@ namespace gucci::ai::pilot {
                 }
             }
 
+            // The plan that doesn't wander: the odds for a change add up over the last moments, and
+            // it changes once they're enough. A jump's share is spread over the ticks it could be on,
+            // so tick by tick the best guess is mostly "leave it"; drawing finds the jump, and also
+            // makes the presses it gave one in a hundred.
+            int steadyChoice(double const* logp, int count, double enough) {
+                double const keep = std::exp(-1000.0 / (std::max(1.0, opt.steadyMs) * m_tps));
+                double rest = 1.0;
+                for (int i = 1; i < count; i++) {
+                    double const p = std::exp(logp[i]);
+                    double const h = rest > 1e-9 ? std::min(p / rest, 0.999999) : 0.999999;
+                    rest -= p;
+                    m_odds = m_odds * keep - std::log1p(-h);
+                    if (m_odds >= enough) {
+                        m_odds = 0.0;
+                        return i;
+                    }
+                }
+                return 0;
+            }
+
             // The next ticks, by a pilot that decides several at once: its best guess, or a
             // sampled one for the network alone. A variety retry also draws its own.
             void planTicks(float const* out) {
@@ -1038,8 +1111,12 @@ namespace gucci::ai::pilot {
                 auto const chance = [](uint64_t& rng) {
                     return (double)(splitmix(rng) >> 11) * (1.0 / 9007199254740992.0);
                 };
-                m_plan.make(m_prev, alone ? window::pick(logp, count, chance(m_freeRng)) : window::best(logp, count), logp,
-                            m_window);
+                double const enough = m_drawnRun ? m_drawSteady : alone ? 0.0 : opt.steady;
+                m_plan.make(m_prev,
+                            enough > 0.0 ? steadyChoice(logp, count, enough)
+                            : alone      ? window::pick(logp, count, chance(m_freeRng))
+                                         : window::best(logp, count),
+                            logp, m_window);
                 m_drawing = m_varietyOn && m_t >= m_varFrom && m_lastX <= m_varPastX;
                 if (!m_drawing) return;
                 window::logShares(out, count, (double)m_varTemp, logp);
@@ -1085,12 +1162,13 @@ namespace gucci::ai::pilot {
                     auto const o2 = Clock::now();
                     m_obsUs += std::chrono::duration<double, std::micro>(o1 - o0).count();
                     m_netUs += std::chrono::duration<double, std::micro>(o2 - o1).count();
-                    bool const own = following ? m_line[m_t] != 0 : m_window ? m_plan.next() : net::holds(logit);
+                    bool const own = following ? m_line.d[m_t] != 0 : m_window ? m_plan.next() : net::holds(logit);
                     bool held = forcedHere ? m_forced[m_t] : own;
                     if (m_drawnRun && m_t >= m_follow && m_t < m_flipTo) {
-                        if (m_t == m_follow) m_flipHeld = !m_line[m_t];
+                        if (m_t == m_follow) m_flipHeld = !m_line.d[m_t];
                         held = m_flipHeld;
                     }
+                    if (m_drawnRun && m_t >= m_follow && m_t < m_headTo) heads(held);
                     if (m_window) {
                         // What a variety retry drew: where it differs from the plan it's kept
                         // as a forced choice, so the line replays exactly.
@@ -1446,6 +1524,7 @@ namespace gucci::ai::pilot {
                 m_obs.setHistory(s0.h);
                 m_prev = s0.prev;
                 m_plan = s0.plan;
+                m_odds = 0.0;
                 m_drawing = false;
                 m_t = 0;
                 trimRecs();
@@ -1471,42 +1550,66 @@ namespace gucci::ai::pilot {
             // draws its own way from there. The longer nothing gets further, the earlier it leaves:
             // the mistake can be seconds back (a ship too low, a jump into a dead end).
             bool drawnDeath(sim::State const& st, uint32_t D, float x, float pct, std::string const& cause) {
-                double const u1 = drawn01(), u2 = drawn01(), u3 = drawn01(), u4 = drawn01(), u5 = drawn01();
-                bool const further = m_lineX < 0.0f || x > m_lineX + 1.0f;
-                // As far, another way: now and then it goes on from there instead.
-                bool const aside = !further && std::fabs(x - m_lineX) <= 1.0f && u3 < 0.25;
+                double const u1 = drawn01(), u2 = drawn01(), u3 = drawn01(), u4 = drawn01(), u5 = drawn01(),
+                             u6 = drawn01(), u7 = drawn01(), u8 = drawn01(), u9 = drawn01();
                 std::string lead;
-                if (further || aside) {
-                    // What the old line had past the parting belongs to nothing now.
-                    for (auto it = m_snaps.upper_bound(m_drawnRun ? m_follow : D); it != m_snaps.end();) {
+                auto const dropFrom = [&](uint32_t t) {  // saved states of a line that isn't followed any more
+                    for (auto it = m_snaps.upper_bound(t); it != m_snaps.end();) {
                         m_pool.push_back(std::move(it->second.s));
                         it = m_snaps.erase(it);
                     }
-                    if (further && m_lineX >= 0.0f) {
-                        lead = fmt::format("It got past {:.1f}%. ", percentOf(m_lineX));
-                        m_drawsKept++;
-                    }
-                    if (further && x > m_lineX + kProgressX) m_drawFails = 0;
-                    m_line = m_d;
-                    m_lineX = std::max(m_lineX, x);
-                    m_lineD = D;
-                } else {
-                    m_drawFails++;
+                };
+                auto const takeUp = [&](Line const& l) {
+                    size_t same = 0;
+                    while (same < m_line.d.size() && same < l.d.size() && m_line.d[same] == l.d[same]) same++;
+                    dropFrom((uint32_t)same);
+                    m_line = l;
+                    m_awayFor = 0;
+                };
+                bool const further = m_anew || m_top.x < 0.0f || x > m_top.x + 1.0f;
+                double const worse =
+                    std::min<double>(kDrawWorseMost, kDrawWorse * (double)m_drawFails / kDrawWorseGrows) + 0.5;
+                bool const aside = !further && m_drawFails >= kDrawBackDoubles / 2 && u3 < 0.5 &&
+                                   (double)(m_top.x - x) < -worse * std::log(std::max(1e-9, 2.0 * u3));
+                if (further || aside) {
+                    dropFrom(m_drawnRun ? m_follow : D);
+                    m_line = {m_d, x, D};
                 }
-                double const most =
-                    std::min(kDrawBackMaxS, kDrawBackS * std::pow(2.0, (double)m_drawFails / kDrawBackDoubles));
-                double const back = kDrawBackMinS * std::pow(most / kDrawBackMinS, u1);
+                if (further) {
+                    if (m_anew || x > m_top.x + kProgressX) m_drawFails = 0;
+                    m_top = m_line;
+                    m_awayFor = 0;
+                    if (x > m_far.x + 1.0f) {
+                        if (m_far.x >= 0.0f) {
+                            lead = fmt::format("It got past {:.1f}%. ", percentOf(m_far.x));
+                            m_drawsKept++;
+                        }
+                        m_far = m_line;
+                    }
+                }
+                m_anew = false;
+                double back = 0.0;
+                if (!further && ++m_drawFails >= kDrawAgain) {
+                    takeUp(u6 < 0.5 ? m_far : m_top);
+                    m_anew = true;
+                    back = (0.05 + 0.95 * u1) * m_line.died / m_tps;
+                } else {
+                    if (!further && m_line.x < m_top.x - 1.0f && ++m_awayFor >= kDrawReturn) takeUp(m_top);
+                    double const most =
+                        std::min(kDrawBackMaxS, kDrawBackS * std::pow(2.0, (double)m_drawFails / kDrawBackDoubles));
+                    back = kDrawBackMinS * std::pow(most / kDrawBackMinS, u1);
+                }
                 uint32_t const backTicks = std::max<uint32_t>(1, ticksOf(back));
-                uint32_t const from = m_lineD > backTicks ? m_lineD - backTicks : 0;
+                uint32_t const from = m_line.died > backTicks ? m_line.died - backTicks : 0;
                 bool const flip = u4 < kDrawFlips;
                 double const flipS = kDrawFlipMinS * std::pow(kDrawFlipMaxS / kDrawFlipMinS, u5);
 
                 std::string const head =
                     fmt::format("Attempt {} died at {:.1f}% (frame {}): {}.", m_attempt, pct, frameOf(D), cause);
                 std::string const fix =
-                    flip ? fmt::format("{} for {:.2f} s, {:.2f} s before the furthest death",
-                                       from < m_line.size() && m_line[from] ? "letting go" : "holding", flipS, back)
-                         : fmt::format("another way from {:.2f} s before the furthest death", back);
+                    flip ? fmt::format("{} for {:.2f} s, {:.2f} s before the death",
+                                       from < m_line.d.size() && m_line.d[from] ? "letting go" : "holding", flipS, back)
+                         : fmt::format("another way from {:.2f} s before the death", back);
                 std::string const sentence = fmt::format("{} {}Trying {} ({} tries since it last got further).", head,
                                                          lead, fix, m_drawFails);
                 say(sentence);
@@ -1539,6 +1642,8 @@ namespace gucci::ai::pilot {
                 m_drawing = false;
                 m_t = it->first;
                 trimRecs();
+                // The line's inputs up to there: the attempt before had parted from it earlier.
+                m_d.assign(m_line.d.begin(), m_line.d.begin() + std::min<size_t>(m_t, m_line.d.size()));
                 m_d.resize(m_t);
                 m_logit.resize(m_t);
                 m_adv.resize(m_t);
@@ -1558,6 +1663,12 @@ namespace gucci::ai::pilot {
                 m_drawnRun = true;
                 m_follow = from;
                 m_flipTo = flip ? from + std::max<uint32_t>(1, ticksOf(flipS)) : 0;
+                bool const heading = flip && u9 < 0.5;
+                m_headTo = heading ? from + ticksOf(kDrawHeadMinS + (kDrawHeadMaxS - kDrawHeadMinS) * u5) : 0;
+                m_headBy = heading ? kDrawHeight * (float)(4.0 * u9 - 1.0) : 0.0f;
+                // Half of them go on without wandering, each with its own patience.
+                m_odds = 0.0;
+                m_drawSteady = u8 < 0.5 ? 0.25 * std::pow(5.0, u7) : 0.0;
                 m_first = m_t;
                 m_branchAttempt = m_attempt;
                 m_attempt++;
@@ -1566,7 +1677,8 @@ namespace gucci::ai::pilot {
             // From the level and the attempt: the same run draws the same.
             double drawn01() {
                 if (!m_drawnRun && m_attempt == 1)
-                    m_freeRng = ((uint64_t)m_levelId * 0x100000001B3ull) ^ 0xD1B54A32D192ED03ull;
+                    m_freeRng = ((uint64_t)m_levelId * 0x100000001B3ull) ^ 0xD1B54A32D192ED03ull ^
+                                ((uint64_t)opt.seed * 0x9E3779B97F4A7C15ull);
                 return (double)(splitmix(m_freeRng) >> 11) * (1.0 / 9007199254740992.0);
             }
 
@@ -1672,10 +1784,112 @@ namespace gucci::ai::pilot {
 
             // The attempt's practice log (AI contract v2 section 6): rows
             // from the tick it began at to its end.
+            // The line without the presses it doesn't need. Every stretch of holding or letting go
+            // is left out once; when the icon is back on exactly the same way before long, it stays
+            // out. Drawing makes plenty of those (a jump on empty ground), and what's left is what
+            // the level asks for. While flying nothing comes back exactly, so that stays as it was.
+            std::vector<uint8_t> tidy(std::vector<uint8_t> const& line) {
+                constexpr uint32_t kEvery = 60, kWait = 360;
+                struct At {
+                    float x = 0.0f, y = 0.0f, v = 0.0f;
+                    int fired = 0;
+                    uint32_t rest = 0;
+                    bool operator==(At const& o) const {
+                        return x == o.x && y == o.y && v == o.v && rest == o.rest;
+                    }
+                };
+                auto const at = [](sim::State const& st) {
+                    auto const& p = st.p[0];
+                    return At{p.x, p.y, p.yVel, st.fired,
+                              (uint32_t)p.mode | (uint32_t)p.upsideDown << 4 | (uint32_t)p.mini << 5 |
+                                  (uint32_t)p.onGround << 6 | (uint32_t)p.dashing << 7 | (uint32_t)p.button << 8 |
+                                  (uint32_t)p.goingLeft << 9 | (uint32_t)st.count << 10};
+                };
+                uint32_t const n = (uint32_t)line.size();
+                auto const t0 = Clock::now();
+                for (auto it = std::next(m_snaps.begin()); it != m_snaps.end(); it = m_snaps.erase(it))
+                    m_pool.push_back(std::move(it->second.s));
+                bool const before = m_snaps.at(0).prev;
+                std::vector<uint8_t> d = line;
+                std::vector<At> way(n);
+                std::vector<sim::SnapshotPtr> saved;
+                sim::State st;
+                // Plays d from the saved state at or before `from`; `look` says when to stop.
+                auto const play = [&](uint32_t from, bool keep, auto&& button, auto&& look) {
+                    uint32_t const k = std::min<uint32_t>(from / kEvery, saved.empty() ? 0 : (uint32_t)saved.size() - 1);
+                    sim::restore(saved.empty() ? *m_snaps.at(0).s : *saved[k]);
+                    uint32_t t = saved.empty() ? 0 : k * kEvery;
+                    bool prev = t ? d[t - 1] != 0 : before;
+                    for (; t < n; t++) {
+                        if (keep && t % kEvery == 0) {
+                            if (t / kEvery >= saved.size()) saved.push_back(takeSnap());
+                            sim::save(*saved[t / kEvery]);
+                        }
+                        bool const held = button(t);
+                        bool const dead = sim::step(held && !prev ? 1 : 0, held);
+                        prev = held;
+                        sim::read(st);
+                        if (!look(t, dead)) return;
+                    }
+                };
+                auto const its = [&](uint32_t t) { return d[t] != 0; };
+                uint32_t end = n;
+                play(0, true, its, [&](uint32_t t, bool dead) {
+                    way[t] = at(st);
+                    if (dead) end = t;
+                    return !dead;
+                });
+                auto const next = [&](uint32_t t) {  // where the button changes after t
+                    uint32_t e = t + 1;
+                    while (e < end && d[e] == d[t]) e++;
+                    return e;
+                };
+                for (uint32_t a = d[0] != (before ? 1 : 0) ? 0 : next(0); a < end;) {
+                    uint32_t const b = next(a);
+                    if (b >= end || std::chrono::duration<double>(Clock::now() - t0).count() > 4.0) break;
+                    uint32_t back = 0;
+                    play(a, false, [&](uint32_t t) { return t >= a && t < b ? d[t] == 0 : d[t] != 0; },
+                         [&](uint32_t t, bool dead) {
+                             if (dead || t > b + kWait || (t >= a && st.fired != way[t].fired)) return false;
+                             if (t < b || !(at(st) == way[t])) return true;
+                             back = t;
+                             return false;
+                         });
+                    if (back) {
+                        std::fill(d.begin() + a, d.begin() + b, (uint8_t)(d[a] ? 0 : 1));
+                        play(a, true, its, [&](uint32_t t, bool) {
+                            way[t] = at(st);
+                            return t < back;
+                        });
+                        a = next(b);
+                    } else {
+                        a = b;
+                    }
+                }
+                // As a whole once more: it has to end as it did.
+                bool same = false;
+                saved.resize(1);
+                play(0, false, its, [&](uint32_t t, bool dead) {
+                    same = t == end && dead ? true : t + 1 == n && !dead && end == n;
+                    return !dead;
+                });
+                return same ? d : line;
+            }
+
             // log_line: the furthest line once more from the level's start with every tick looked
             // at, as one run to learn from: AI_ROOT\\lines\\<level>.*, in place of the last one.
-            void writeLine(std::vector<uint8_t> const& line, bool completed) {
-                if (!opt.logLine || m_levelId <= 0 || line.empty() || !m_snaps.count(0)) return;
+            void writeLine(std::vector<uint8_t> const& found, bool completed) {
+                if (!opt.logLine || m_levelId <= 0 || found.empty() || !m_snaps.count(0)) return;
+                auto const t0 = Clock::now();
+                auto const line = tidy(found);
+                auto const changes = [](std::vector<uint8_t> const& d) {
+                    int c = 0;
+                    for (size_t i = 1; i < d.size(); i++) c += d[i] != d[i - 1];
+                    return c;
+                };
+                m_lineChanges[0] = changes(found);
+                m_lineChanges[1] = changes(line);
+                m_lineTidyS = std::chrono::duration<double>(Clock::now() - t0).count();
                 auto const& s0 = m_snaps.at(0);
                 sim::restore(*s0.s);
                 m_obs.setHistory(s0.h);
@@ -1732,6 +1946,10 @@ namespace gucci::ai::pilot {
                 std::string const text = h.dump(2);
                 if (!ok || !writeArray(pathOf(".json"), text.data(), text.size()))
                     m_logError = "could not write " + base;
+                else
+                    m_lineFile = base + ".json";
+                // Played again it has to end the same way.
+                m_lineSame = n == line.size() && dead == !completed;
             }
 
             void writeLog(bool completed, int64_t diedTick, float diedX) {
@@ -1928,6 +2146,7 @@ namespace gucci::ai::pilot {
                 m_completed = true;
                 writeLog(true, -1, 0.0f);
                 writeLine(m_d, true);
+                m_slice.back();
                 if (m_learn.on && m_checking) judgeCheck(m_levelLength);  // the trained network's best guess finished it
                 else if (m_attempt > 1) learnFrom(T, m_levelLength, true);  // the last round (slice() runs it after this)
                 m_bestPercent = 100.0f;
@@ -2036,6 +2255,13 @@ namespace gucci::ai::pilot {
                 out["snapshots"] = (int64_t)m_snaps.size();
                 out["observe_us_avg"] = m_ticks ? m_obsUs / (double)m_ticks : 0.0;
                 out["networks_us_avg"] = m_ticks ? m_netUs / (double)m_ticks : 0.0;
+                if (!m_lineFile.empty()) {
+                    out["line"] = m_lineFile;
+                    out["line_ends_the_same"] = m_lineSame;
+                    out["line_changes"] = m_lineChanges[0];
+                    out["line_changes_tidy"] = m_lineChanges[1];
+                    out["line_tidy_seconds"] = m_lineTidyS;
+                }
                 if (opt.logPractice) {
                     out["practice_logs"] = m_logsWritten;
                     if (!m_logError.empty()) out["practice_log_error"] = m_logError;
@@ -2056,6 +2282,7 @@ namespace gucci::ai::pilot {
 
             bool finish(char const* stopped, std::string const& why) {
                 writeLine(m_bestD, false);
+                m_slice.back();
                 sim::end();
                 m_start.release();
                 adoptLive();

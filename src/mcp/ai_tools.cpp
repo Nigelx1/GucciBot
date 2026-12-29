@@ -247,6 +247,10 @@ namespace gucci::mcp {
                        {"save_macro", "string", "name of the macro a finished run is saved as (default AI - <level>; numbered if taken)"},
                        {"log_practice", "boolean", "write practice logs to AI_ROOT\\practice (default false)"},
                        {"log_line", "boolean", "write the furthest line as a run to learn from, AI_ROOT\\lines\\<level> (default false)"},
+                       {"steady", "number", "network alone, best guess: change the button once its odds for that add up to this much (0: off)"},
+                       {"steady_ms", "number", "over how many ms those odds count (default 100)"},
+                       {"seed", "integer", "practice, for a network that decides several ticks at once: other draws (default 0)"},
+                       {"slice_ms", "number", "AI work per frame while it runs, ms (default: unchanged, 10)"},
                        {"judge", "boolean", "play a finished run in the real game to confirm it (default true)"},
                        {"practice", "boolean", "use the hand-written practice rules, like the page's Practice switch (default false here: the network alone; the page's switch is on by default)"},
                        {"temperature", "number", "network alone: sampling temperature of attempts after the first (default 1)"},
@@ -265,6 +269,10 @@ namespace gucci::mcp {
                 if (a.contains("save_macro")) o.saveMacro = a["save_macro"].asString().unwrapOr("");
                 if (a.contains("log_practice")) o.logPractice = a["log_practice"].asBool().unwrapOr(false);
                 if (a.contains("log_line")) o.logLine = a["log_line"].asBool().unwrapOr(false);
+                if (a.contains("steady")) o.steady = a["steady"].asDouble().unwrapOr(o.steady);
+                o.seed = (int)intArg(a, "seed", o.seed);
+                if (a.contains("slice_ms")) o.sliceMs = a["slice_ms"].asDouble().unwrapOr(0.0);
+                if (a.contains("steady_ms")) o.steadyMs = a["steady_ms"].asDouble().unwrapOr(o.steadyMs);
                 if (a.contains("judge")) o.judge = a["judge"].asBool().unwrapOr(true);
                 // Off unless asked: test runs would fill the replays folder.
                 o.saveFurthest = a.contains("save_furthest") && a["save_furthest"].asBool().unwrapOr(false);

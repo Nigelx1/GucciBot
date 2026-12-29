@@ -69,6 +69,11 @@ namespace gucci::ai::pilot {
         std::string saveMacro;      // empty: "AI - <level name>"
         bool logPractice = false;   // write practice logs (AI contract v2 section 6)
         bool logLine = false;       // write the furthest line to AI_ROOT\lines, to learn from
+        // A pilot that decides several ticks at once: how much its odds for a change have to add
+        // up to before it changes (0: its best guess, tick by tick), and over how long they count.
+        double steady = 0.0, steadyMs = 100.0;
+        int seed = 0;  // Practice for such a pilot: other draws, so another run of tries
+        double sliceMs = 0.0;  // work per frame while it runs (0: as it is)
         bool judge = true;          // confirm a completed run in the real game
         // The hand-written practice rules (2026-11-03): the Pathfinder page's
         // Practice switch, on by default there since 2026-11-19 (practiceOn,
