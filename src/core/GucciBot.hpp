@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-29-c: one more card in Macro Tools, one on a new install, text sized for the screen"
+    "2026-12-29-d: Calculate leaves the song alone, the Pathfinder lets go of the button at Stop"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
