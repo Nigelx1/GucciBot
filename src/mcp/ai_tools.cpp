@@ -5,6 +5,7 @@
 #include "mcp_server.hpp"
 
 #include "ai/base.hpp"
+#include "ai/fixer.hpp"
 #include "ai/job.hpp"
 #include "ai/observe.hpp"
 #include "ai/pilot.hpp"
@@ -370,6 +371,30 @@ namespace gucci::mcp {
             [](matjson::Value const& a) {
                 auto out = matjson::Value::object();
                 out["cancelled"] = ai::job::cancel(jobArg(a));
+                return out;
+            },
+        });
+
+        server.addTool({
+            "gucci_macro_fix",
+            "Look for small timing changes that get a saved macro through the open level: it's played in the real "
+            "game and in the simulated copies, and from just before its death presses and releases are moved by a "
+            "tick or more until it gets on. The result plays in the real game before it's saved as a new macro "
+            "(<name>_fixed, or <name>_further when it only gets further). Returns {job}; poll gucci_ai_status.",
+            schemaFor({{"name", "string", "the saved macro"},
+                       {"ext", "string", "the extension it's saved under (optional)"},
+                       {"max_seconds", "number", "how long to search (default 60)"}}),
+            [](matjson::Value const& a) {
+                requireNoOwner();
+                ai::FixOptions o;
+                o.name = a["name"].asString().unwrapOr("");
+                if (a.contains("ext")) o.ext = a["ext"].asString().unwrapOr("");
+                if (a.contains("max_seconds")) o.maxSeconds = a["max_seconds"].asDouble().unwrapOr(60.0);
+                std::string why;
+                auto job = ai::makeFix(o, why);
+                if (!job) throw ToolError(why);
+                auto out = matjson::Value::object();
+                out["job"] = ai::job::submit(std::move(job));
                 return out;
             },
         });

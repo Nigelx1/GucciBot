@@ -26,6 +26,7 @@
 #include "ai/train.hpp"
 #include "ai/window.hpp"
 #include "tools/click_rules.hpp"
+#include "tools/macro_fix.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -723,6 +724,63 @@ void testClicks() {
     }
 }
 
+// The changes tried on a macro that dies (tools/macro_fix.hpp).
+void testFix() {
+    using namespace gucci::fix;
+    Events v{{10, 10, true}, {14, 14, false}, {40, 40, true}, {41, 41, false}, {90, 90, true}, {120, 120, false}};
+    CHECK(shift(v, 1, 0, -4) && v[1].tick == 10);
+    CHECK(!shift(v, 1, 0, -1) && !shift(v, 0, 0, -11) && !shift(v, 1, 0, 31) && v[1].tick == 10);
+    CHECK(shift(v, 1, 0, 4) && shift(v, 2, 1, 49) && v[2].tick == 89 && v[3].tick == 90 && !shift(v, 2, 1, 1));
+    CHECK(shift(v, 2, 1, -49));
+    size_t next = 0;
+    uint8_t presses = 0;
+    bool held = false;
+    play(v, next, 10, presses, held);
+    CHECK(presses == 1 && held && next == 1);
+    play(v, next, 41, presses, held);
+    CHECK(presses == 1 && !held && next == 4);
+
+    // The nearest to the death first, by one tick; what comes after it stays.
+    Tries t(v, 100, 240.0, 7);
+    int first = 0;
+    Events a = t.next(first);
+    CHECK(first == 89 && a[4].tick == 89 && a[4].was == 90 && a[5].tick == 120);
+    a = t.next(first);
+    CHECK(first == 90 && a[4].tick == 91);
+    a = t.next(first);  // the whole click
+    CHECK(first == 89 && a[4].tick == 89 && a[5].tick == 119);
+    int singles = 3, added = 0, gone = 0;
+    for (int n = 0; n < 6000; n++) {
+        bool const single = !t.random();
+        a = t.next(first);
+        singles += single && !t.random();
+        bool fine = !(a == v), down = false;
+        int at = 0;
+        for (auto const& e : a) {
+            fine &= e.tick >= at && e.down != down;
+            at = e.tick;
+            down = e.down;
+            added += e.added && e.down;
+        }
+        gone += a.size() < v.size();
+        for (size_t k = 0; k < std::max(a.size(), v.size()); k++) {  // nothing differs before `first`
+            bool const same = k < a.size() && k < v.size() && a[k] == v[k];
+            if (same) continue;
+            fine &= (k >= a.size() || a[k].tick >= first) && (k >= v.size() || v[k].tick >= first);
+            break;
+        }
+        CHECK(fine);
+        if (!fine) break;
+    }
+    CHECK(singles > 40 && added > 0 && gone > 0);
+
+    // One tick is the smallest move at every rate up to 240, 1/240 s above it.
+    Tries fast({{1000, 1000, true}, {1100, 1100, false}}, 1050, 1000.0, 1);
+    CHECK(fast.next(first)[0].tick == 996);
+    Tries none({}, 50, 240.0, 1);  // no clicks at all: it adds one
+    CHECK(none.next(first).size() == 2 && none.random());
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) {
         dir = argv[1];
@@ -736,6 +794,7 @@ int main(int argc, char** argv) {
     }
     testExpansion();
     testClicks();
+    testFix();
     testMlp("pilot", false);
     testMlp("critic", true);
     testSteps();

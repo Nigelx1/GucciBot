@@ -9,6 +9,7 @@
 #include "ui/look.hpp"
 #include "ui/pages.hpp"
 #include "ui/ui.hpp"
+#include "ai/fixer.hpp"
 
 #include "core/GucciBot.hpp"
 #include "legacy/game.hpp"
@@ -665,6 +666,67 @@ namespace gucci::ui::pages {
             message(s.oldMsg);
         }
 
+        // ------------------------------------------------------------ Fix
+
+        struct FixState {
+            Pick name;
+            int job = 0;  // the run that's going, 0 for none
+            Message msg;
+        };
+        FixState g_fix;
+
+        void fixCard() {
+            auto& s = g_fix;
+            std::string line;
+            if (s.job) try {
+                auto const now = gucci::ai::job::status(s.job);
+                auto const state = now["state"].asString().unwrapOr("");
+                line = now["progress"].asString().unwrapOr("");
+                if (state == "done")
+                    s.msg = {now["result"]["text"].asString().unwrapOr(""),
+                             now["result"]["good"].asBool().unwrapOr(false) ? Tone::Good : Tone::Warn};
+                else if (state == "failed")
+                    s.msg = {now["error"].asString().unwrapOr("") == "cancelled"
+                                 ? std::string("Stopped.")
+                                 : now["error"].asString().unwrapOr(""),
+                             Tone::Bad};
+                if (state == "done" || state == "failed") s.job = 0;
+            } catch (std::exception const&) {
+                s.job = 0;
+            }
+
+            kit::BeginCard("Fix", "Move a few clicks of a macro that dies, until it gets through.");
+            ImGui::BeginDisabled(s.job != 0);
+            macroRow("Macro", "fixMacro", s.name);
+            int seconds = Mod::get()->getSavedValue<int>("macro_tools_fix_seconds", 60);
+            if (kit::SliderRow("Search for up to", "It stops as soon as the macro gets through", &seconds, 10, 600,
+                               "%d s"))
+                Mod::get()->setSavedValue<int>("macro_tools_fix_seconds", seconds);
+            ImGui::EndDisabled();
+            if (s.job) {
+                if (kit::Button("Stop")) gucci::ai::job::cancel(s.job);
+                kit::Hint(line.c_str());
+            } else {
+                ImGui::BeginDisabled(s.name.empty());
+                if (kit::Button("Fix it", Tone::Accent)) {
+                    s.msg = {};
+                    std::string why;
+                    if (auto* gb = GucciEngine::get(); gb->isPlaying()) gb->setModeFromMenu(GucciEngine::Mode::Idle);
+                    auto job = gucci::ai::makeFix({s.name.name, s.name.ext, (double)seconds}, why);
+                    if (job) s.job = gucci::ai::job::submit(std::move(job));
+                    else s.msg = {why, Tone::Bad};
+                }
+                ImGui::EndDisabled();
+                kit::Hint(s.name.empty() ? "Pick a macro."
+                                         : "Open its level first; it goes back to the start. Your macro stays as it "
+                                           "is, the result is saved as a new one.");
+            }
+            message(s.msg);
+            kit::EndCard();
+        }
+
+        // ------------------------------------------------------------ Edit
+
         void editCard() {
             auto* gb = GucciEngine::get();
             auto& s = g_edit;
@@ -778,6 +840,7 @@ namespace gucci::ui::pages {
         diffCard();
         trimCard();
         mergeCard();
+        fixCard();
         editCard();
     }
 
