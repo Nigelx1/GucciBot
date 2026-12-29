@@ -701,6 +701,56 @@ namespace gucci::edit {
         return finish(a, std::move(d));
     }
 
+    Draft setInto(Actions const& a, Model const& m, uint32_t key, Edge e, double into) {
+        if (auto why = notEditable(m))
+            return refuse(*why);
+        uint32_t const idx = itemOfKey(m, key);
+        if (idx == kNone)
+            return refuse("That input is not in the macro any more.");
+        Item const& it = m.items[idx];
+        uint32_t const at = e == Edge::Press ? it.press : it.release;
+        if (at == kNone)
+            return refuse(e == Edge::Press ? "This one has no press." : "This one has no release.");
+        uint32_t const frame = a[at].m_frame;
+        if (!(into >= 0.0 && into < 1.0))
+            return refuse("It has to land inside its own frame. For more than that, change the frame.");
+
+        Draft d;
+        d.result = a;
+        d.result[at].m_subtick = into;
+        // The frame's inputs around it, up to the next action that isn't one: the
+        // ones on the edge first, then the ones inside, the earliest first.
+        size_t lo = at, hi = static_cast<size_t>(at) + 1;
+        while (lo > 0 && a[lo - 1].m_frame == frame && a[lo - 1].isInput())
+            lo--;
+        while (hi < a.size() && a[hi].m_frame == frame && a[hi].isInput())
+            hi++;
+        std::vector<uint32_t> order;
+        for (size_t i = lo; i < hi; i++)
+            order.push_back(static_cast<uint32_t>(i));
+        std::stable_sort(order.begin(), order.end(), [&](uint32_t x, uint32_t y) {
+            return d.result[x].m_subtick < d.result[y].m_subtick;
+        });
+        auto const laneOf = [&](uint32_t i) { return (a[i].m_player2 ? 3 : 0) + static_cast<int>(a[i].m_type) - 1; };
+        for (size_t i = 0; i < order.size(); i++)
+            for (size_t j = i + 1; j < order.size(); j++)
+                if (order[i] > order[j] && laneOf(order[i]) == laneOf(order[j]))
+                    return refuse("That would swap it with another " + std::string(laneName(it.lane)) +
+                                  " input on frame " + num(frame) + ".");
+        Actions const part(d.result.begin() + static_cast<std::ptrdiff_t>(lo),
+                           d.result.begin() + static_cast<std::ptrdiff_t>(hi));
+        uint32_t first = it.key();
+        for (size_t i = 0; i < order.size(); i++) {
+            d.result[lo + i] = part[order[i] - lo];
+            if (order[i] == it.key())
+                first = static_cast<uint32_t>(lo + i);
+        }
+        d.selection.push_back(first);
+        d.label = "Moved the " + std::string(laneName(it.lane)) + (e == Edge::Press ? " press" : " release") +
+                  " inside frame " + num(frame);
+        return finish(a, std::move(d));
+    }
+
     Draft remove(Actions const& a, Model const& m, std::span<uint32_t const> keys) {
         if (auto why = notEditable(m))
             return refuse(*why);

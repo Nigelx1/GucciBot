@@ -297,6 +297,31 @@ int main() {
         std::printf("edit fuzz: %d moves, %d edge sets, %d adds (%d refused)\n", moves, edges, adds, refusedAdds);
     }
 
+    // -------------------------------------------------- where inside its frame
+    {
+        Actions a{in(10, true), in(10, false), in(10, true, true), ev(12, T::Death), in(20, true), in(24, false)};
+        Model m = build(a);
+        auto d = setInto(a, m, 0, Edge::Press, 0.5);
+        CHECK(!d.ok);  // its own release is on the frame's edge
+        d = setInto(a, m, 0, Edge::Release, 0.5);
+        CHECK(d.ok && d.result.size() == a.size() && sorted(d.result));
+        // Player 2's press on the edge is played first now.
+        CHECK(d.ok && d.result[1].m_player2 && !d.result[2].m_holding && d.result[2].m_subtick == 0.5);
+        CHECK(d.ok && d.selection == one(0));
+        if (d.ok) {
+            Model n = build(d.result);
+            auto e = setInto(d.result, n, 0, Edge::Press, 0.25);
+            CHECK(e.ok && e.result[0].m_player2 && e.result[1].m_subtick == 0.25 && e.result[2].m_subtick == 0.5);
+            CHECK(e.ok && e.selection == one(1));
+            CHECK(!setInto(d.result, n, 0, Edge::Press, 0.75).ok);  // past its release
+        }
+        CHECK(!setInto(a, m, 4, Edge::Press, 1.0).ok);
+        CHECK(!setInto(a, m, 4, Edge::Press, -0.1).ok);
+        CHECK(!setInto(a, m, 4, Edge::Press, 0.0).ok);  // changes nothing
+        auto g = setInto(a, m, 4, Edge::Release, 0.999);
+        CHECK(g.ok && g.result[5].m_subtick == 0.999 && g.result[4].m_subtick == 0.0);
+    }
+
     std::printf(fails ? "frame editor: %d case(s), %d FAILED\n" : "frame editor: %d cases, all passed\n", cases,
                 fails);
     return fails ? 1 : 0;

@@ -128,6 +128,10 @@ namespace gucci::edit {
     // Puts a click's press and release on these frames (a stretch or a
     // shorten from either end). press == release is a tap inside one frame.
     Draft setEdges(Actions const& a, Model const& m, uint32_t key, uint32_t press, uint32_t release);
+    // Where inside its frame a press or a release lands (gb::Action::m_subtick,
+    // 0 <= into < 1; 0 is the frame's edge). The frame's inputs are put in the
+    // order they're played in; refused when that would swap two of one button.
+    Draft setInto(Actions const& a, Model const& m, uint32_t key, Edge e, double into);
     Draft remove(Actions const& a, Model const& m, std::span<uint32_t const> keys);
     // A new click in `lane`, pressed at `press` and released `hold` frames later.
     Draft addClick(Actions const& a, Model const& m, int lane, uint32_t press, uint32_t hold);

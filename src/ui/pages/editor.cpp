@@ -106,6 +106,11 @@ namespace gucci::ui::pages {
             uint32_t fieldsKey = ed::kNone;
             uint64_t fieldsFor = 0;
             int fieldPress = 0, fieldRelease = 0;
+            // A macro with sub-tick inputs: where inside its frame each edge
+            // lands, in microseconds, and how long those frames are.
+            bool offsets = false;
+            double pressIn = 0.0, releaseIn = 0.0;
+            double pressTick = 1.0, releaseTick = 1.0;
             int moveBy = 10;
 
             int addLane = 0, addAt = 1, addHold = 1;
@@ -163,6 +168,7 @@ namespace gucci::ui::pages {
         void rebuild(State& s, Actions const& a) {
             s.model = ed::build(a);
             s.report = macrocheck::check(a);
+            s.offsets = std::any_of(a.begin(), a.end(), [](gb::Action const& x) { return x.isInput() && x.m_subtick > 0.0; });
             s.problemKeys.clear();
             if (!s.report.findings.empty()) {
                 std::vector<uint32_t> itemOfAction(a.size(), ed::kNone);
@@ -386,7 +392,28 @@ namespace gucci::ui::pages {
                 uint32_t const e = ed::holdEnd(a, s.model, it);
                 return e == ed::kLastFrame ? std::max<double>(s.model.lastFrame, ed::firstFrame(a, it)) + 30.0 : e;
             }
-            return ed::lastFrame(a, it);
+            return ed::lastFrame(a, it) + (it.release != ed::kNone ? a[it.release].m_subtick : 0.0);
+        }
+
+        // Where it starts, to the spot inside its frame.
+        double barStart(Actions const& a, ed::Item const& it) {
+            return ed::firstFrame(a, it) + a[it.key()].m_subtick;
+        }
+
+        // How long the frame an action is on lasts, in microseconds.
+        double tickMicros(Actions const& a, uint32_t at) {
+            double tps = GucciEngine::get()->replay.m_initialTPS;
+            for (uint32_t i = 0; i < at && i < a.size(); ++i)
+                if (a[i].m_type == gb::ActionType::TPS && a[i].m_tps > 0.0)
+                    tps = a[i].m_tps;
+            return 1e6 / (tps > 0.0 ? tps : 240.0);
+        }
+
+        // " + 1234.56 us" after a frame number, when it lands inside the frame.
+        std::string intoNote(Actions const& a, uint32_t at) {
+            if (at == ed::kNone || !(a[at].m_subtick > 0.0))
+                return {};
+            return fmt::format(" + {:.2f} \xC2\xB5s", a[at].m_subtick * tickMicros(a, at));
         }
 
         // Bars narrower than a pixel or two are merged into runs, so a long
@@ -457,7 +484,7 @@ namespace gucci::ui::pages {
             auto const& L = s.model.lanes[static_cast<size_t>(lane)];
             for (size_t j = lo; j < hi && j < L.size(); ++j) {
                 ed::Item const& it = s.model.items[L[j]];
-                float x0 = v.x(ed::firstFrame(a, it));
+                float x0 = v.x(barStart(a, it));
                 float x1 = v.x(barEnd(s, a, it));
                 if (x1 - x0 < 3.f)
                     x1 = x0 + 3.f;
@@ -503,20 +530,20 @@ namespace gucci::ui::pages {
             switch (it.kind) {
                 case ed::Kind::Click: {
                     uint32_t const r = ed::lastFrame(a, it);
-                    out = fmt::format("{} click\nPress {}, release {} (held {} frame{})", who, f, r, r - f,
-                                      r - f == 1 ? "" : "s");
+                    out = fmt::format("{} click\nPress {}{}, release {}{} (held {} frame{})", who, f, intoNote(a, it.press), r,
+                                      intoNote(a, it.release), r - f, r - f == 1 ? "" : "s");
                     break;
                 }
                 case ed::Kind::Press: {
                     uint32_t const e = ed::holdEnd(a, s.model, it);
                     out = e == ed::kLastFrame
-                              ? fmt::format("{} press at {}\nNever released: held to the end", who, f)
-                              : fmt::format("{} press at {}\nHeld until {}, where a death or restart lets go", who, f,
-                                            e);
+                              ? fmt::format("{} press at {}{}\nNever released: held to the end", who, f, intoNote(a, it.press))
+                              : fmt::format("{} press at {}{}\nHeld until {}, where a death or restart lets go", who, f,
+                                            intoNote(a, it.press), e);
                     break;
                 }
                 case ed::Kind::Release:
-                    out = fmt::format("{} release at {}\nNo press before it", who, f);
+                    out = fmt::format("{} release at {}{}\nNo press before it", who, f, intoNote(a, it.release));
                     break;
             }
             if (std::binary_search(s.problemKeys.begin(), s.problemKeys.end(), it.key()))
@@ -863,7 +890,7 @@ namespace gucci::ui::pages {
                     uint32_t const key = it.key();
                     bool const isSel = selected(s, key);
                     bool const problem = std::binary_search(s.problemKeys.begin(), s.problemKeys.end(), key);
-                    float x0 = v.x(ed::firstFrame(a, it));
+                    float x0 = v.x(barStart(a, it));
                     float x1 = v.x(barEnd(s, a, it));
                     ImU32 col = it.kind == ed::Kind::Click ? (lane >= 3 ? colClickP2 : colClick)
                                 : it.kind == ed::Kind::Press ? colLonePress
@@ -1115,6 +1142,23 @@ namespace gucci::ui::pages {
             ed::Item const& it = s.model.items[idx];
             s.fieldPress = static_cast<int>(ed::firstFrame(a, it));
             s.fieldRelease = static_cast<int>(ed::lastFrame(a, it));
+            if (!s.offsets)
+                return;
+            auto const into = [&](uint32_t at, double& tick) {
+                tick = at != ed::kNone ? tickMicros(a, at) : 1.0;
+                return at != ed::kNone ? a[at].m_subtick * tick : 0.0;
+            };
+            s.pressIn = into(it.kind == ed::Kind::Release ? it.release : it.press, s.pressTick);
+            s.releaseIn = into(it.release, s.releaseTick);
+        }
+
+        // The row for where inside its frame an edge lands. True once it's typed.
+        bool intoRow(const char* label, const char* id, double& us, double tick) {
+            kit::RowBegin(label, fmt::format("Microseconds after the frame's edge. This frame lasts {:.2f} \xC2\xB5s", tick).c_str());
+            kit::InputDouble(id, &us, 0.0, "%.2f");
+            bool const done = ImGui::IsItemDeactivatedAfterEdit();
+            kit::RowEnd();
+            return done;
         }
 
         void nudgeRow(State& s) {
@@ -1147,16 +1191,24 @@ namespace gucci::ui::pages {
                     kit::InputInt("press", &s.fieldPress, 0);
                     bool const pressDone = ImGui::IsItemDeactivatedAfterEdit();
                     kit::RowEnd();
+                    bool const pressInDone = s.offsets && intoRow("Press, inside it", "pressin", s.pressIn, s.pressTick);
                     kit::RowBegin("Release", "Frame it comes back up");
                     kit::InputInt("release", &s.fieldRelease, 0);
                     bool const releaseDone = ImGui::IsItemDeactivatedAfterEdit();
                     kit::RowEnd();
+                    bool const releaseInDone =
+                        s.offsets && intoRow("Release, inside it", "releasein", s.releaseIn, s.releaseTick);
                     if ((pressDone || releaseDone) && canEdit(s)) {
                         uint32_t const np = pressDone ? static_cast<uint32_t>(std::max(0, s.fieldPress)) : p;
                         uint32_t const nr = releaseDone ? static_cast<uint32_t>(std::max(0, s.fieldRelease)) : r;
                         if (np != p || nr != r)
                             commit(s, ed::setEdges(a, s.model, key, np, nr));
                         s.fieldsKey = ed::kNone;  // show what the macro holds now
+                    } else if ((pressInDone || releaseInDone) && canEdit(s)) {
+                        commit(s, pressInDone
+                                      ? ed::setInto(a, s.model, key, ed::Edge::Press, s.pressIn / s.pressTick)
+                                      : ed::setInto(a, s.model, key, ed::Edge::Release, s.releaseIn / s.releaseTick));
+                        s.fieldsKey = ed::kNone;
                     }
                     kit::Hint(fmt::format("The press can go from {} ({}); the release up to {} ({}).", pr.lo, pr.loWhy,
                                           rr.hi, rr.hiWhy)
@@ -1166,6 +1218,12 @@ namespace gucci::ui::pages {
                     kit::InputInt("frame", &s.fieldPress, 0);
                     bool const done = ImGui::IsItemDeactivatedAfterEdit();
                     kit::RowEnd();
+                    if (s.offsets && intoRow("Inside it", "framein", s.pressIn, s.pressTick) && canEdit(s)) {
+                        commit(s, ed::setInto(a, s.model, key,
+                                              it.kind == ed::Kind::Release ? ed::Edge::Release : ed::Edge::Press,
+                                              s.pressIn / s.pressTick));
+                        s.fieldsKey = ed::kNone;
+                    }
                     if (done && canEdit(s)) {
                         int64_t const delta = static_cast<int64_t>(s.fieldPress) - ed::firstFrame(a, it);
                         if (delta != 0)
