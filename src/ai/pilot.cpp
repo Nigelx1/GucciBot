@@ -276,6 +276,10 @@ namespace gucci::ai::pilot {
         constexpr int kDrawWorseGrows = 300, kDrawReturn = 600;
         // Most levels fall within that many tries or not at all from there: a new line then, from
         // anywhere on the way. The furthest of all of them is what counts in the end.
+        // Finished runs the real game may refuse, and the seconds it may spend on them (the
+        // game stands still while it plays one), before Practice stops at the last one.
+        constexpr int kJudgeTries = 10;
+        constexpr double kJudgeSeconds = 40.0;
         constexpr int kDrawAgain = 1500;
         constexpr float kDrawTemps[] = {1.0f, 1.0f, 0.7f, 1.0f, 1.0f, 1.5f};
         // Where it's sure and wrong its odds never try the other thing: this share of the tries
@@ -500,6 +504,8 @@ namespace gucci::ai::pilot {
                 return true;
             }
             bool m_flipHeld = false;
+            int m_refused = 0;  // finished runs the real game died on
+            double m_judgeSeconds = 0.0;
             int m_drawFails = 0, m_drawsKept = 0;
             std::map<uint32_t, Snap> m_snaps;
             std::vector<sim::SnapshotPtr> m_pool;
@@ -2141,17 +2147,74 @@ namespace gucci::ai::pilot {
                 return fmt::format(" Its furthest run ({:.1f}%) is saved as \"{}\".", m_bestPercent, s.name);
             }
 
-            bool onComplete(sim::State const&) {
+            // Played in the real game from the same start. The words for it, and what the
+            // result says about it in `j`.
+            std::string judgeRun(std::vector<TickInput> judged, absense::judge::Result& r, float& x, matjson::Value& j) {
+                absense::judge::Options jo;
+                jo.maxMs = 8000.0;
+                std::vector<TraceSample> trace;
+                // The real game notes the end a little after the copies do (2026-11-03:
+                // Clutterfunk survived all T ticks with no death and no level end), so the
+                // judge gets a released tail of up to two seconds to reach it.
+                judged.resize(judged.size() + (uint32_t)std::max(60, 2 * (int)m_tps));
+                sim::suspend();  // the live game's state back in place
+                auto const from = Clock::now();
+                r = absense::judge::run(judged, (int)judged.size(), &trace, jo);
+                m_judgeSeconds += std::chrono::duration<double>(Clock::now() - from).count();
+                sim::resume();
+                x = trace.empty() ? 0.0f : trace.back().x;
+                j = matjson::Value::object();
+                j["ran"] = r.ran;
+                j["refused"] = m_refused;  // finished runs it died on before this one
+                if (!r.ran) {
+                    j["error"] = r.error;
+                } else {
+                    j["completed"] = r.complete;
+                    j["died"] = r.died;
+                    j["survived_ticks"] = r.survived;
+                    j["died_x"] = r.died ? matjson::Value((double)x) : matjson::Value(nullptr);
+                    j["died_percent"] = r.died ? matjson::Value((double)percentOf(x)) : matjson::Value(nullptr);
+                    if (r.died) j["killer_id"] = r.killerId;
+                    j["stopped_by_clock"] = r.stoppedByClock;
+                }
+                if (r.ran && r.complete) return "The real game played it to the end too.";
+                if (r.ran && r.died)
+                    return fmt::format("In the real game it died at {:.1f}%: the simulation and the game disagree there.",
+                                       percentOf(x));
+                return "The real game could not check it: " + (r.ran ? std::string("it ran out of time") : r.error);
+            }
+
+            // GucciBot (2026-12-28): the real game has the last word. A finished run it dies on
+            // counts as a death where the game had it, and Practice goes on from there.
+            bool refused(sim::State st, absense::judge::Result const& r, float x) {
+                m_refused++;
+                m_t = std::min((uint32_t)std::max(0, r.survived) + 1, m_t);
+                m_d.resize(m_t);
+                m_logit.resize(m_t);
+                m_adv.resize(m_t);
+                if (opt.logPractice) {
+                    m_stateRows.resize((size_t)m_t * obs::kStateDim);
+                    m_scanRows.resize((size_t)m_t * obs::kScanDim);
+                    m_tokRows.resize((size_t)m_t * obs::kTokDim);
+                    m_metaRows.resize((size_t)m_t * obs::kMetaDim);
+                    m_geoRows.resize((size_t)m_t * obs::kGeoDim);
+                    m_actRows.resize(m_t);
+                }
+                // What was further than this came after a place the game doesn't get past.
+                m_stack.clear();
+                m_tryIdx = -1;
+                m_top = m_far = {};
+                m_bestX = x - 1.0f;
+                st.p[0].x = x;
+                st.killerId = r.killerId;
+                st.killerUid = r.killerUid;
+                st.killerX = r.killerX;
+                st.killerY = r.killerY;
+                return onDeath(st);
+            }
+
+            bool onComplete(sim::State const& st) {
                 uint32_t const T = m_t;
-                m_completed = true;
-                writeLog(true, -1, 0.0f);
-                writeLine(m_d, true);
-                m_slice.back();
-                if (m_learn.on && m_checking) judgeCheck(m_levelLength);  // the trained network's best guess finished it
-                else if (m_attempt > 1) learnFrom(T, m_levelLength, true);  // the last round (slice() runs it after this)
-                m_bestPercent = 100.0f;
-                m_bestX = m_levelLength;
-                m_bestAttempt = m_attempt;
                 say(fmt::format("Attempt {} finished the level ({} ticks).", m_attempt, T));
                 // The inputs, one a tick, for the macro and the judge.
                 std::vector<TickInput> inputs(T);
@@ -2162,6 +2225,28 @@ namespace gucci::ai::pilot {
                     inputs[t].presses = h && !prev ? 1 : 0;
                     prev = h;
                 }
+                matjson::Value j;
+                std::string verdict;
+                if (opt.judge) {
+                    absense::judge::Result r;
+                    float x = 0.0f;
+                    verdict = judgeRun(inputs, r, x, j);
+                    if (r.ran && r.died && opt.practice && m_refused < kJudgeTries &&
+                        m_judgeSeconds < kJudgeSeconds && m_attempt < opt.maxAttempts &&
+                        secondsUsed() < opt.maxSeconds) {
+                        say(verdict + " Practice goes on from there.");
+                        return refused(st, r, x);
+                    }
+                }
+                m_completed = true;
+                writeLog(true, -1, 0.0f);
+                writeLine(m_d, true);
+                m_slice.back();
+                if (m_learn.on && m_checking) judgeCheck(m_levelLength);  // the trained network's best guess finished it
+                else if (m_attempt > 1) learnFrom(T, m_levelLength, true);  // the last round (slice() runs it after this)
+                m_bestPercent = 100.0f;
+                m_bestX = m_levelLength;
+                m_bestAttempt = m_attempt;
                 sim::end();
                 auto out = baseResult("completed");
                 // Saved as a GucciBot macro (frame labels: tick t is frame F + 1 + t),
@@ -2182,37 +2267,9 @@ namespace gucci::ai::pilot {
                                         utf8(s.path.filename())));
                     }
                 }
-                // Played in the real game from the same start.
                 if (opt.judge) {
-                    absense::judge::Options jo;
-                    jo.maxMs = 8000.0;
-                    std::vector<TraceSample> trace;
-                    // The real game notes the end a little after the copies do (2026-11-03:
-                    // Clutterfunk survived all T ticks with no death and no level end), so the
-                    // judge gets a released tail of up to two seconds to reach it.
-                    std::vector<TickInput> judged = inputs;
-                    judged.resize(T + (uint32_t)std::max(60, 2 * (int)m_tps));
-                    auto const r = absense::judge::run(judged, (int)judged.size(), &trace, jo);
-                    auto j = matjson::Value::object();
-                    j["ran"] = r.ran;
-                    if (!r.ran) {
-                        j["error"] = r.error;
-                    } else {
-                        j["completed"] = r.complete;
-                        j["died"] = r.died;
-                        j["survived_ticks"] = r.survived;
-                        float const x = trace.empty() ? 0.0f : trace.back().x;
-                        j["died_x"] = r.died ? matjson::Value((double)x) : matjson::Value(nullptr);
-                        j["died_percent"] = r.died ? matjson::Value((double)percentOf(x)) : matjson::Value(nullptr);
-                        if (r.died) j["killer_id"] = r.killerId;
-                        j["stopped_by_clock"] = r.stoppedByClock;
-                    }
                     out["judge"] = j;
-                    if (r.ran && r.complete) say("The real game played it to the end too.");
-                    else if (r.ran && r.died)
-                        say(fmt::format("In the real game it died at {:.1f}%: the simulation and the game disagree there.",
-                                        percentOf(trace.empty() ? 0.0f : trace.back().x)));
-                    else say("The real game could not check it: " + (r.ran ? std::string("it ran out of time") : r.error));
+                    say(verdict);
                 }
                 m_start.release();
                 result = out;
