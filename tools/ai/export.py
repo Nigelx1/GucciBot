@@ -199,7 +199,7 @@ def check_golden(gbnn_path, golden=None, dtype=np.float32):
     return ok, worst, len(doc["cases"])
 
 
-def export_model(model, layout_hash, gbnn_path, golden_inputs, atol=1e-5, note=""):
+def export_model(model, layout_hash, gbnn_path, golden_inputs, atol=GOLDEN_TOLERANCE["abs"], note=""):
     """Writes <model>.gbnn and <model>.golden.json; returns a summary dict.
 
     Checks before returning: the file reads back to the same bytes, and the
