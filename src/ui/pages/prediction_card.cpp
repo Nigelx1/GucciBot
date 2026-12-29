@@ -61,6 +61,16 @@ namespace gucci::ui::pages {
                                                   "tick: faster, less exact",
                                &gb->pathMoveStepInterval, 1, 30, "%d ticks"))
                 mod->setSavedValue<int>("hack_trajectory_move_interval", gb->pathMoveStepInterval);
+            if (kit::SwitchRow("Spam line", "A third line, yellow: where clicking over and over from here would take you",
+                               &gb->pathSpam))
+                saveSwitch("hack_trajectory_spam", gb->pathSpam);
+            if (gb->pathSpam) {
+                if (kit::SliderRow("Hold for", "How long each of those clicks stays down", &gb->pathSpamHold, 1, 120,
+                                   "%d ticks"))
+                    mod->setSavedValue<int>("hack_trajectory_spam_hold", gb->pathSpamHold);
+                if (kit::SliderRow("Let go for", "How long until the next one", &gb->pathSpamRelease, 1, 120, "%d ticks"))
+                    mod->setSavedValue<int>("hack_trajectory_spam_release", gb->pathSpamRelease);
+            }
             kit::FeatureEnd();
         }
         if (changed)

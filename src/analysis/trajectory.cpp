@@ -136,6 +136,13 @@ namespace gucci {
 
     void TrajectoryPredictionService::onRealTick() {
         auto* pl = PlayLayer::get();
+        if (pl && GucciEngine::get()->pathSpam)
+            for (int i = 0; i < 2; i++) {
+                auto* p = i ? pl->m_player2 : pl->m_player1;
+                bool const down = p && jumpHeld(p);
+                m_spam.since[i] = down == m_spam.down[i] ? std::min(m_spam.since[i] + 1, 1 << 20) : 1;
+                m_spam.down[i] = down;
+            }
         // Nothing made yet, nothing to keep fresh. Absense's pathfinder keeps
         // its own copies fresh while it runs.
         // Nor while the AI pilot's session has them (src/ai/sim.hpp).
@@ -206,6 +213,7 @@ namespace gucci {
             m_haveSync = false;
             m_step[0].valid = m_step[1].valid = false;
             m_suppressed = false;
+            m_spam = {};
             return;
         }
         auto* gb = GucciEngine::get();
@@ -223,6 +231,7 @@ namespace gucci {
             // after that when it is off).
             if (m.exists())
                 m.update(pl);
+            hideSpam(pl);
             return;
         }
         if (!m.exists()) {
@@ -233,6 +242,86 @@ namespace gucci {
         ts.enabled = true;
         applySettings();
         m.update(pl);
+        if (gb->pathSpam)
+            drawSpam(pl);
+        else
+            hideSpam(pl);
+    }
+
+    namespace {
+        // Its own node, one layer above the path preview's.
+        cocos2d::CCDrawNode* spamNode(PlayLayer* pl, bool create) {
+            auto* parent = pl->m_objectLayer;
+            if (!parent)
+                return nullptr;
+            auto* node = static_cast<cocos2d::CCDrawNode*>(parent->getChildByID("spam-line"_spr));
+            if (node || !create)
+                return node;
+            node = cocos2d::CCDrawNode::create();
+            node->setID("spam-line"_spr);
+            node->setBlendFunc({GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
+            parent->addChild(node, 10000);
+            return node;
+        }
+    } // namespace
+
+    void TrajectoryPredictionService::hideSpam(PlayLayer* pl) {
+        if (!m_spam.drawn)
+            return;
+        m_spam.drawn = false;
+        if (auto* node = spamNode(pl, false))
+            node->clear();
+    }
+
+    void TrajectoryPredictionService::drawSpam(PlayLayer* pl) {
+        auto* gb = GucciEngine::get();
+        if (!pl->m_player1 || pl->m_player1->m_isDead) {
+            hideSpam(pl);
+            return;
+        }
+        int const hold = std::clamp(gb->pathSpamHold, 1, 120), up = std::clamp(gb->pathSpamRelease, 1, 120);
+        int const ticks = pathTicks(pl);
+        // Once a tick is enough: nothing moves between two of them.
+        Key const key{static_cast<uint32_t>(pl->m_gameState.m_currentProgress), gb->updater.m_resetCount, pl};
+        if (m_spam.drawn && key == m_spam.key && hold == m_spam.hold && up == m_spam.up && ticks == m_spam.ticks)
+            return;
+        if (!ready(pl, pl->m_player1))
+            return;  // the copies are taken: the last line a little longer
+        auto* node = spamNode(pl, true);
+        if (!node)
+            return;
+        node->clear();
+        m_spam.key = key;
+        m_spam.hold = hold;
+        m_spam.up = up;
+        m_spam.ticks = ticks;
+        m_spam.drawn = true;
+        float const width = (float)SLSettings::get()->trajectory.width / std::max(0.05f, pl->m_gameState.m_cameraZoom);
+        for (int i = 0; i < 2; i++) {
+            auto* p = i ? pl->m_player2 : pl->m_player1;
+            if (!p || (i && !pl->m_gameState.m_isDualMode))
+                continue;
+            // The rhythm goes on from how the button is: the rest of its part of
+            // it, or a change right away when it has been like that for longer.
+            bool const down = jumpHeld(p);
+            int const since = down == m_spam.down[i] ? m_spam.since[i] : 0;
+            std::vector<std::pair<int, bool>> events;
+            int at = 1 + std::max(0, (down ? hold : up) - since);
+            for (bool next = !down; at <= ticks; next = !next) {
+                events.emplace_back(at, next);
+                at += next ? hold : up;
+            }
+            std::vector<cocos2d::CCPoint> path;
+            if (survivesScript(pl, p, ticks, events, &path) < 0)
+                continue;
+            cocos2d::ccColor4F const color = i ? cocos2d::ccColor4F{1.f, 0.55f, 0.15f, 1.f} : cocos2d::ccColor4F{1.f, 0.85f, 0.2f, 1.f};
+            cocos2d::CCPoint last = p->getPosition();
+            for (auto const& to : path) {
+                if (last.getDistance(to) < 90.f)  // not across a teleport
+                    node->drawSegment(last, to, width, color);
+                last = to;
+            }
+        }
     }
 
     // ------------------------------------------------------------ survival

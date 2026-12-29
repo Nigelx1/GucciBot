@@ -203,6 +203,7 @@ namespace gucci::testset {
                 // Hacks (Hacks > Gameplay and Visual).
                 v.push_back(engineBool("hack_force_platformer", [e]() -> bool& { return e()->hackForcePlatformer; }));
                 v.push_back(engineBool("hack_no_mirror", [e]() -> bool& { return e()->noMirrorEffect; }));
+                v.push_back(engineBool("hack_trajectory_spam", [e]() -> bool& { return e()->pathSpam; }));
                 v.push_back(engineBool("hack_no_mirror_recording_only",
                                        [e]() -> bool& { return e()->noMirrorRecordingOnly; }));
                 // Layout mode (Hacks > Visual): it takes the levels opened

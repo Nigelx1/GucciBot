@@ -1058,6 +1058,11 @@ namespace gucci {
         // frames instead of every one, trading accuracy for speed.
         bool pathMovingObjects = true;
         int pathMoveStepInterval = 1;
+        // The spam line beside them: clicking over and over from here on, each
+        // click held and let go for this many ticks.
+        bool pathSpam = false;
+        int pathSpamHold = 1;
+        int pathSpamRelease = 1;
         // Pathfinder v2 step 1: draw, per frame, whether pressing would change
         // anything at all from here. Diagnostic only -- the search does not
         // consult it yet. See the Pathfinder tab.

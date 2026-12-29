@@ -3659,6 +3659,9 @@ namespace gucci {
         // default it reads into the save, so the old one holds "off" for everyone.
         pathMovingObjects = pick(true, "hack_trajectory_moving2", nullptr);
         pathMoveStepInterval = std::clamp(pick(1, "hack_trajectory_move_interval", nullptr), 1, 30);
+        pathSpam = pick(false, "hack_trajectory_spam", nullptr);
+        pathSpamHold = std::clamp(pick(1, "hack_trajectory_spam_hold", nullptr), 1, 120);
+        pathSpamRelease = std::clamp(pick(1, "hack_trajectory_spam_release", nullptr), 1, 120);
         layoutMode = pick(false, "hack_layout_mode", "hack_layoutMode");
         noMirrorEffect = pick(false, "hack_no_mirror", "hack_noMirror");
         // Default Look (analysis/ac/default_look.hpp), under 1.7's keys so a

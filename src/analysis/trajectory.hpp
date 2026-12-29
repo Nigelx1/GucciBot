@@ -138,6 +138,19 @@ namespace gucci {
             float rotation = 0.f;
         };
         Step m_step[2];
+
+        // The spam line: the button pressed and let go in a rhythm from here on.
+        void drawSpam(PlayLayer* pl);
+        void hideSpam(PlayLayer* pl);
+        struct SpamLine {
+            Key key{};  // what it was drawn for
+            int hold = 0, up = 0, ticks = 0;
+            bool drawn = false;
+            // Each player's button, and for how many ticks it has been like that.
+            bool down[2] = {};
+            int since[2] = {};
+        };
+        SpamLine m_spam;
     };
 
 } // namespace gucci
