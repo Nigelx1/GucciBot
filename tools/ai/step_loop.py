@@ -275,13 +275,14 @@ class Player:
 
     def pick(self):
         """A level: one in four at random, else likelier the longer it lives there (up to 10 s). With --group:
-        one of the group's."""
+        one of the group's, but --whole-pool of the visits go anywhere, so it keeps what it knows."""
         lv = [(k, v) for k, v in self.f.levels().items() if self.failed.get(k, 0) < 2]
         if self.group:
             order = [k for k, _ in sorted(lv, key=lambda x: (stars(x[0], x[1]["name"]), x[0]))]
             self.group.fill([k for n, k in enumerate(order) if n % self.args.games == self.args.game % self.args.games])
-            lid = self.group.pick()
-            return lid, dict(lv)[lid]
+            if self.rng.random() >= self.args.whole_pool:
+                lid = self.group.pick()
+                return lid, dict(lv)[lid]
         if self.rng.random() < 0.25:
             return self.rng.choice(lv)
         return self.rng.choices(lv, [min(10.0, max(0.25, float(v["alive"]))) for _, v in lv])[0]
@@ -317,10 +318,10 @@ class Player:
     def rollout(self):
         lid, info = self.pick()
         a, g = self.args, self.game
-        if self.group and a.line_seconds > 0 and not info.get("human"):
-            lv = self.group.st["now"].get(str(lid))
+        if a.line_seconds > 0 and not info.get("human"):
+            lv = self.group.st["now"].get(str(lid)) if self.group else None
             have = self.f.line_info().get(lid)
-            if lv and lv["visits"] % LINE_EVERY == 0 and not (have and have[1]):
+            if have is None or (lv and lv["visits"] % LINE_EVERY == 0 and not have[1]):
                 a.practice_seconds = a.line_seconds
                 self.practice(lid, info)
         t0 = time.time()
@@ -525,10 +526,12 @@ def main(argv=None):
     ap.add_argument("--group", type=int, default=0,
                     help="play: this many levels at a time, easy ones first, until it beats them (0: the whole pool)")
     ap.add_argument("--line-seconds", type=float, default=0,
-                    help="play, with --group: Practice on a level without a human run, for starting points along its "
-                         "furthest line (0: none)")
+                    help="play: Practice first on a level without a human run or a line, for starting points along its "
+                         "furthest line; with --group again now and then (0: none)")
     ap.add_argument("--games", type=int, default=1, help="play, with --group: how many games share the levels")
     ap.add_argument("--rehearse", type=float, default=0.25, help="play, with --group: visits to levels it has beaten")
+    ap.add_argument("--whole-pool", type=float, default=0.0,
+                    help="play, with --group: visits to any level of the pool, so it doesn't forget the others")
     ap.add_argument("--patience", type=int, default=48,
                     help="play, with --group: visits without getting further before another level takes its place")
     background.add_args(ap)

@@ -1336,6 +1336,7 @@ class StepTests(unittest.TestCase):
 
     def test_group(self):
         """--group: a few levels at a time, easy ones first, until they're beaten; the forgotten come back."""
+        import argparse
         import random
         import step_loop
         self.assertEqual([step_loop.stars(8, "Time Machine"), step_loop.stars(5000, "x (3 stars)"),
@@ -1372,6 +1373,15 @@ class StepTests(unittest.TestCase):
             self.assertEqual(again.pick(), 13)  # rehearsing
             again.fill([12, 13])  # a level that left the pool leaves the group
             self.assertEqual(sorted(again.st["now"]), ["12"])
+            pool = {k: {"name": "x (1 stars)", "alive": 1.0} for k in range(1011, 1031)}
+            for share, some in ((0.0, 2), (0.5, 12)):  # --whole-pool: some visits go anywhere
+                player = argparse.Namespace(
+                    f=argparse.Namespace(levels=lambda: pool), failed={}, rng=random.Random(1),
+                    args=argparse.Namespace(games=1, game=0, whole_pool=share),
+                    group=step_loop.Group(os.path.join(d, f"{share}.json"), 2, 8, 0.0, random.Random(1)))
+                picks = [step_loop.Player.pick(player)[0] for _ in range(200)]
+                self.assertEqual(len(set(picks)) > some, share > 0)
+                self.assertGreater(sum(k in (1011, 1012) for k in picks), 90)
 
     def test_lines_from_practice(self):
         """The furthest line of a level is kept, its last second before a death never learned from."""
