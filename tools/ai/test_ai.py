@@ -1334,6 +1334,45 @@ class StepTests(unittest.TestCase):
                                                 "died_tick": died, "percent": percent, "layout_hash": layout_hash})
         return base + ".json"
 
+    def test_group(self):
+        """--group: a few levels at a time, easy ones first, until they're beaten; the forgotten come back."""
+        import random
+        import step_loop
+        self.assertEqual([step_loop.stars(8, "Time Machine"), step_loop.stars(5000, "x (3 stars)"),
+                          step_loop.stars(5000, "a macro")], [8, 3, 20])
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "group.json")
+            g = step_loop.Group(path, 2, 8, 0.0, random.Random(1))
+            g.fill([11, 12, 13, 14])
+            self.assertEqual(sorted(g.st["now"]), ["11", "12"])
+            seen = []
+            for n in range(1, 9):
+                lid = g.pick()
+                seen.append(lid)
+                look = g.visited(lid, n)
+                self.assertEqual(look, g.st["now"][str(lid)]["visits"] % step_loop.CHECK_EVERY == 0)
+            self.assertEqual(seen, [11, 12] * 4)  # the one that waited longest
+            self.assertEqual(g.checked(11, 40.0, 30.0, 10), "")
+            self.assertEqual(g.checked(12, 100.0, 90.0, 10), "beaten")
+            g.fill([11, 12, 13, 14])
+            self.assertEqual(sorted(g.st["now"]), ["11", "13"])
+            for n in range(20, 28):
+                g.visited(11, n)
+            self.assertEqual(g.checked(11, 40.0, 31.0, 30), "later")  # stuck: another one's turn
+            g.fill([11, 12, 13, 14])
+            self.assertEqual(sorted(g.st["now"]), ["13", "14"])
+            self.assertEqual(g.checked(12, 100.0, 95.0, 31), "")
+            self.assertEqual(g.checked(12, 20.0, 25.0, 32), "forgotten")
+            self.assertEqual(g.checked(13, 100.0, 100.0, 33), "beaten")
+            g.fill([11, 12, 13, 14])
+            self.assertEqual(sorted(g.st["now"]), ["12", "14"])  # the forgotten one before the stuck one
+            g.save()
+            again = step_loop.Group(path, 2, 8, 1.0, random.Random(1))
+            self.assertEqual(again.st, g.st)
+            self.assertEqual(again.pick(), 13)  # rehearsing
+            again.fill([12, 13])  # a level that left the pool leaves the group
+            self.assertEqual(sorted(again.st["now"]), ["12"])
+
     def test_lines_from_practice(self):
         """The furthest line of a level is kept, its last second before a death never learned from."""
         import argparse

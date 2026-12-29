@@ -15,6 +15,10 @@ episodes over through AI_ROOT\\<name>\\queue. The learner takes them once there
 are --batch decisions, makes one PPO update (steps.Learner), and puts the new
 pilot in AI_ROOT\\<name>\\play. A level where it lives longer gets more playing
 time: there's more to learn than where every try ends within half a second.
+With --group N a game works on N levels at a time, the easy ones first, until
+the pilot beats them alone, and keeps coming back to those it has beaten
+(2026-12-28: half an hour on four levels taught it to finish two of them;
+the same time spread over 454 taught it nothing you could see).
 Every --exam-minutes the first game plays a COLD EXAM instead: how far it gets
 from the start in 30 attempts, no practice, on the easiest exam levels.
 
@@ -29,6 +33,7 @@ import datetime
 import json
 import os
 import random
+import re
 import shutil
 import sys
 import time
@@ -48,6 +53,91 @@ START_ALONE = {"start": 0.4, "human": 0.0, "frontier": 0.6}
 # A level's line from Practice is replaced by one that's further, or at most this many percent less far (it's
 # from a newer pilot), or by any after this many seconds.
 LINE_CLOSE, LINE_OLD = 3.0, 4 * 3600
+
+
+# The stars of GD's own levels, for the order of --group; the other names end in "(N stars)".
+MAIN_STARS = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 12: 12, 13: 10, 14: 14, 15: 12,
+              16: 12, 17: 10, 18: 14, 19: 10, 20: 15, 21: 12, 22: 12}
+CHECK_EVERY = 4        # visits between two looks at how far it gets alone
+CHECK_ATTEMPTS = 10    # the best guess, then sampled ones
+LINE_EVERY = 24        # visits between two runs of Practice on a level it hasn't finished yet
+BETTER = 2.0           # percent further than before counts as getting better
+FORGOTTEN = 60.0       # a beaten level where it gets no further than this comes back
+
+
+def stars(lid, name):
+    if lid in MAIN_STARS:
+        return MAIN_STARS[lid]
+    m = re.search(r"\((\d+) stars?\)", name)
+    return int(m.group(1)) if m else 20  # no stars in the name: other people's macros, mostly demons
+
+
+class Group:
+    """The levels a game works on now: a few at a time, easy ones first, until the pilot beats them alone."""
+
+    def __init__(self, path, size, patience, rehearse, rng):
+        self.path, self.size, self.patience, self.rehearse, self.rng = path, size, patience, rehearse, rng
+        self.st = gbai.read_json(path) if os.path.exists(path) else {"now": {}, "beaten": {}, "later": {}}
+
+    def save(self):
+        gbai.write_json_atomic(self.path, self.st)
+
+    def fill(self, order):
+        """`order`: the levels it may use, the easy ones first. The forgotten come back first, then new ones, then
+        those it was stuck on, the one waiting longest first."""
+        st, may = self.st, {str(k) for k in order}
+        for part in st.values():
+            for k in [k for k in part if k not in may]:
+                del part[k]
+        waiting = sorted(st["later"], key=lambda k: st["later"][k]["since"])
+        new = [str(k) for k in order if not any(str(k) in part for part in st.values())]
+        for k in [k for k in waiting if st["later"][k].get("forgotten")] + new + \
+                 [k for k in waiting if not st["later"][k].get("forgotten")]:
+            if len(st["now"]) >= self.size:
+                break
+            st["later"].pop(k, None)
+            st["now"][k] = {"visits": 0, "best": 0.0, "best_at": 0, "last": 0.0}
+
+    def pick(self):
+        st = self.st
+        if st["beaten"] and (not st["now"] or self.rng.random() < self.rehearse):
+            return int(self.rng.choice(sorted(st["beaten"])))
+        return int(min(st["now"], key=lambda k: (st["now"][k]["last"], int(k))))
+
+    def visited(self, lid, now):
+        """A visit is over. True: time to look how far it gets alone."""
+        lv = self.st["now"].get(str(lid)) or self.st["beaten"].get(str(lid))
+        if lv is None:
+            return False
+        lv["visits"], lv["last"] = lv["visits"] + 1, now
+        return lv["visits"] % CHECK_EVERY == 0
+
+    def checked(self, lid, first, average, now):
+        """How far its best guess got alone, and its attempts on average. Returns what that means for the level."""
+        st, k = self.st, str(lid)
+        if k in st["beaten"]:
+            st["beaten"][k]["average"] = round(average, 1)
+            if first < 100 and average < FORGOTTEN:
+                st["beaten"].pop(k)
+                st["later"][k] = {"since": now, "average": round(average, 1), "forgotten": True}
+                return "forgotten"
+            return ""
+        lv = st["now"].get(k)
+        if lv is None:
+            return ""
+        lv["average"] = round(average, 1)
+        if first >= 100:
+            st["now"].pop(k)
+            st["beaten"][k] = {"visits": lv["visits"], "took": lv["visits"], "since": now, "last": now,
+                               "average": round(average, 1)}
+            return "beaten"
+        if average > lv["best"] + BETTER:
+            lv["best"], lv["best_at"] = round(average, 1), lv["visits"]
+        elif lv["visits"] - lv["best_at"] >= self.patience:
+            st["now"].pop(k)
+            st["later"][k] = {"since": now, "average": round(average, 1)}
+            return "later"
+        return ""
 
 
 class Folder:
@@ -154,6 +244,8 @@ class Player:
         self.rng = random.Random(time.time() + args.game)
         self.seed = int(time.time()) % 1000000 * 100 + args.game
         self.lid, self.failed = None, {}  # the level it's on, and how often one didn't open
+        self.group = Group(os.path.join(folder.dir, f"group_{args.game}.json"), args.group, args.patience,
+                           args.rehearse, self.rng) if args.group else None
         self.spent = {"practice": 0.0, "rollout": 0.0}  # seconds on each
 
     def ensure(self):
@@ -182,20 +274,27 @@ class Player:
                 self.log(f"closing the game: {e}")
 
     def pick(self):
-        """A level: one in four at random, else likelier the longer it lives there (up to 10 s)."""
+        """A level: one in four at random, else likelier the longer it lives there (up to 10 s). With --group:
+        one of the group's."""
         lv = [(k, v) for k, v in self.f.levels().items() if self.failed.get(k, 0) < 2]
+        if self.group:
+            order = [k for k, _ in sorted(lv, key=lambda x: (stars(x[0], x[1]["name"]), x[0]))]
+            self.group.fill([k for n, k in enumerate(order) if n % self.args.games == self.args.game % self.args.games])
+            lid = self.group.pick()
+            return lid, dict(lv)[lid]
         if self.rng.random() < 0.25:
             return self.rng.choice(lv)
         return self.rng.choices(lv, [min(10.0, max(0.25, float(v["alive"]))) for _, v in lv])[0]
 
-    def practice(self):
-        """Practice on a level: its rules on top of the pilot get past where it dies alone. The furthest line is
-        what the learner learns from (steps.Lines)."""
-        lv = [(k, v) for k, v in self.f.levels().items() if self.failed.get(k, 0) < 2]
+    def practice(self, lid=None, info=None):
+        """Practice on a level: its rules on top of the pilot get past where it dies alone. The furthest line gives
+        starting points all over the level (--group), or is what the learner learns from (steps.Lines)."""
         have = self.f.line_info()
-        new = [x for x in lv if x[0] not in have]
-        lid, info = self.rng.choice(new) if new else self.rng.choices(
-            lv, [have[k][2] * (0.3 if have[k][1] else 1.0) for k, _ in lv])[0]
+        if lid is None:
+            lv = [(k, v) for k, v in self.f.levels().items() if self.failed.get(k, 0) < 2]
+            new = [x for x in lv if x[0] not in have]
+            lid, info = self.rng.choice(new) if new else self.rng.choices(
+                lv, [have[k][2] * (0.3 if have[k][1] else 1.0) for k, _ in lv])[0]
         a, g = self.args, self.game
         try:
             orchestrate.open_level(g, lid, settle=0.5)
@@ -218,6 +317,12 @@ class Player:
     def rollout(self):
         lid, info = self.pick()
         a, g = self.args, self.game
+        if self.group and a.line_seconds > 0 and not info.get("human"):
+            lv = self.group.st["now"].get(str(lid))
+            have = self.f.line_info().get(lid)
+            if lv and lv["visits"] % LINE_EVERY == 0 and not (have and have[1]):
+                a.practice_seconds = a.line_seconds
+                self.practice(lid, info)
         t0 = time.time()
         try:
             orchestrate.open_level(g, lid, settle=0.5)
@@ -226,9 +331,11 @@ class Player:
             raise
         self.seed += 1
         tag = f"{rl_name(a.name)}_g{a.game}_{self.seed}_"
+        line = os.path.exists(os.path.join(self.f.lines, f"{lid}.json"))
         job = g.call("gucci_ai_rollout", level_id=lid, seconds=a.seconds, max_ticks=a.max_ticks,
                      temperature=1.0, seed=self.seed, max_episode_seconds=a.max_episode_seconds,
-                     start_mix=START_HUMAN if info.get("human") else START_ALONE, tag=tag, slice_ms=a.slice_ms)["job"]
+                     start_mix=START_HUMAN if info.get("human") or line else START_ALONE, tag=tag,
+                     slice_ms=a.slice_ms, **({"run_dir": self.f.lines} if line else {}))["job"]
         st = orchestrate.wait_job(g, job, a.seconds + 300, f"level {lid}", lambda *_: None, poll=0.5)
         if st.get("state") != "done":
             raise RuntimeError(f"the rollout on {lid} {st.get('state')}: {st.get('error')}")
@@ -242,6 +349,24 @@ class Player:
                  f"({r['ticks'] / r['tps'] / max(1, r['episodes']):.2f} s each), {r['ticks_per_second']:.0f} ticks/s, "
                  f"{r['ticks'] / max(1e-9, time.time() - t0):.0f}/s with opening the level, "
                  f"{r['completions']} finished, from the start up to {r['best_percent_from_start']:.1f}%")
+        if self.group:
+            if self.group.visited(lid, time.time()):
+                self.alone(lid, info["name"])
+            self.group.save()
+
+    def alone(self, lid, name):
+        """How far it gets on the open level from the start, without Practice."""
+        job = self.game.call("gucci_ai_play", max_attempts=CHECK_ATTEMPTS, max_seconds=20, practice=False,
+                             judge=False)["job"]
+        r = orchestrate.wait_job(self.game, job, 120, f"alone {lid}", lambda *_: None, poll=0.2).get("result") or {}
+        got = [float(x["percent"]) for x in r.get("deaths") or []] + ([100.0] if r.get("completed") else [])
+        if not got:
+            return
+        what = self.group.checked(lid, got[0], sum(got) / len(got), time.time())
+        st = self.group.st
+        self.log(f"alone, {name}: best guess {got[0]:.1f}%, on average {sum(got) / len(got):.1f}%"
+                 f"{' -> ' + what if what else ''} ({len(st['beaten'])} beaten, {len(st['now'])} now, "
+                 f"{len(st['later'])} later)")
 
     def exam(self):
         """How far it gets from the start, best of EXAM_ATTEMPTS, on the easiest exam levels (never trained on) and on
@@ -397,6 +522,15 @@ def main(argv=None):
     ap.add_argument("--slice-ms", type=float, default=30, help="play: AI work per game frame")
     ap.add_argument("--max-game-mb", type=float, default=3000)
     ap.add_argument("--exam-minutes", type=float, default=90)
+    ap.add_argument("--group", type=int, default=0,
+                    help="play: this many levels at a time, easy ones first, until it beats them (0: the whole pool)")
+    ap.add_argument("--line-seconds", type=float, default=0,
+                    help="play, with --group: Practice on a level without a human run, for starting points along its "
+                         "furthest line (0: none)")
+    ap.add_argument("--games", type=int, default=1, help="play, with --group: how many games share the levels")
+    ap.add_argument("--rehearse", type=float, default=0.25, help="play, with --group: visits to levels it has beaten")
+    ap.add_argument("--patience", type=int, default=48,
+                    help="play, with --group: visits without getting further before another level takes its place")
     background.add_args(ap)
     args = ap.parse_args(argv)
 
