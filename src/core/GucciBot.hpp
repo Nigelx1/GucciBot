@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-29-a (Pathfinder: one more setting for both engines, off by default)"
+    "2026-12-29-b (Frame Editor: two more fields for some macros. Show Trajectory: one more line, off by default)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
