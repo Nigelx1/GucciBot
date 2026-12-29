@@ -100,6 +100,20 @@ class $modify(AbsPlayerObject, PlayerObject) {
             PlayerObject::playSpiderDashEffect(p0, p1);
     }
 
+    // GucciBot (2026-12-28): a copy's landing goes by where the block is drawn
+    // when the copy is there, not by where the screen shows it now.
+#if !defined(GEODE_IS_IOS)
+    void checkSnapJumpToObject(GameObject* object) {
+        auto* pl = GJBaseGameLayer::get();
+        if (!object || !pl || !Bot::get()->trajectory().isFakePlayer(this))
+            return PlayerObject::checkSnapJumpToObject(object);
+        float const shown = object->m_obPosition.x;
+        object->m_obPosition.x = phys::drawnX(pl, object, m_lastPosition.x);
+        PlayerObject::checkSnapJumpToObject(object);
+        object->m_obPosition.x = shown;
+    }
+#endif
+
     void ringJump(RingObject* ring, bool unk) {
         if (Bot::get()->trajectory().isFakePlayer(this))
             phys::ringJump(this, ring);

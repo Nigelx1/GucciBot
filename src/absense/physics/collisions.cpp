@@ -544,6 +544,18 @@ void collisionCheckObjects(GJBaseGameLayer* pl, PlayerObject* player,
                 activateForTrajectory(obj, player);
                 phys::flipGravity(player, !player->m_isUpsideDown);
                 break;
+            case GameObjectType::InverseMirrorPortal:
+            case GameObjectType::NormalMirrorPortal: {
+                // GucciBot: only the screen turns over, but see flipScreen.
+                if (pl->m_isEditor || !world::canActivate(pl, player, obj)) break;
+                bool const on = object->m_objectType == GameObjectType::InverseMirrorPortal;
+                player->m_lastPortalPos = object->getPosition();
+                player->m_lastActivatedPortal = object;
+                activateForTrajectory(obj, player);
+                phys::flipScreen(pl, on, object->m_hasNoEffects);
+                pl->gameEventTriggered(on ? GJGameEvent::PortalFlip : GJGameEvent::PortalUnFlip, 0, 0);
+                break;
+            }
             case GameObjectType::DualPortal:
             case GameObjectType::SoloPortal:
                 // 0x215840 / 0x2157b6: the contact rule first, the portal is

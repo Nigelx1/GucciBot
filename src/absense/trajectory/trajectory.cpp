@@ -105,6 +105,7 @@ bool Trajectory::iterate(GJBaseGameLayer* pl, PlayerObject* player, int mode,
         pl->m_gameState.m_currentProgress++;
         // pl->m_gameState.m_unkUint2++;
         pl->m_gameState.m_unkUint5 += (int)roundf(timeWarp * 1000.0f);
+        phys::advanceFlip(pl, physicsDt);
     }
 
     player->m_totalTime += physicsDt;

@@ -222,7 +222,7 @@
 #include <limits>
 
 #include "absense/compat/bot.hpp"
-#include "absense/compat/bot.hpp"
+#include "absense/physics/gjbasegamelayer.hpp"
 #include "absense/world/def.hpp"
 #include "absense/world/offsets.hpp"
 #include "absense/world/rotate.hpp"
@@ -263,6 +263,7 @@ void advanceClock(GJBaseGameLayer* pl) {
     pl->m_gameState.GB_FIELD(m_unkDouble3, m_bestTime) += physicsDt / timeWarp;
     pl->m_gameState.m_currentProgress++;
     pl->m_gameState.m_unkUint5 += (int)roundf(timeWarp * 1000.0f);
+    phys::advanceFlip(pl, physicsDt);
 }
 
 // ------------------------------------------------------------ commands

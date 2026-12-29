@@ -9,6 +9,7 @@
 #include "absense/world/world.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace phys {
 cocos2d::CCArray* getGroup(GJBaseGameLayer* pl, int groupID) {
@@ -253,5 +254,61 @@ void teleportPlayer(GJBaseGameLayer* pl, TeleportPortalObject* object,
     if (object->m_snapGround) {
         player->m_lastGroundedPos = player->getPosition();
     }
+}
+
+namespace {
+constexpr float kFlipSeconds = 0.4f;
+constexpr float kFlipRate = 1.2f;  // cocos' ease in and out
+
+float eased(float s) {
+    s *= 2.0f;
+    return s < 1.0f ? 0.5f * std::pow(s, kFlipRate) : 1.0f - 0.5f * std::pow(2.0f - s, kFlipRate);
+}
+
+float uneased(float v) {
+    return v < 0.5f ? 0.5f * std::pow(2.0f * v, 1.0f / kFlipRate)
+                    : 1.0f - 0.5f * std::pow(2.0f * (1.0f - v), 1.0f / kFlipRate);
+}
+}  // namespace
+
+void flipScreen(GJBaseGameLayer* pl, bool flipped, bool atOnce) {
+    auto& gs = pl->m_gameState;
+    if (gs.GB_FIELD(m_unkBool10, m_isFlipped) == flipped) return;
+    gs.GB_FIELD(m_unkBool10, m_isFlipped) = flipped;
+    float& progress = gs.GB_FIELD(m_levelFlipping, m_levelFlipProgress);
+    if (atOnce) {
+        progress = flipped ? 1.0f : 0.0f;
+    } else {
+        if (progress <= 0.0f || progress >= 1.0f) progress = flipped ? 1e-5f : 0.99999f;
+        gs.GB_FIELD(m_unkBool12, m_isFlipping) = true;
+    }
+}
+
+void advanceFlip(GJBaseGameLayer* pl, float seconds) {
+    auto& gs = pl->m_gameState;
+    float& progress = gs.GB_FIELD(m_levelFlipping, m_levelFlipProgress);
+    if (progress <= 0.0f || progress >= 1.0f) return;
+    bool const flipped = gs.GB_FIELD(m_unkBool10, m_isFlipped);
+    float const s = uneased(flipped ? progress : 1.0f - progress) + seconds / kFlipSeconds;
+    if (s >= 1.0f) {
+        progress = flipped ? 1.0f : 0.0f;
+        gs.GB_FIELD(m_unkBool12, m_isFlipping) = false;
+    } else {
+        float const v = std::clamp(eased(s), 1e-5f, 0.99999f);
+        progress = flipped ? v : 1.0f - v;
+    }
+}
+
+float drawnX(GJBaseGameLayer* pl, GameObject* object, float playerX) {
+    auto const& gs = pl->m_gameState;
+    // Where it really is: the copies are ahead of the screen, so what the
+    // screen does to it now (the flip, the level's fade-in moves) isn't theirs.
+    float const x = object->getRealPosition().x;
+    float const progress = gs.GB_FIELD(m_levelFlipping, m_levelFlipProgress);
+    if (progress <= 0.0f || progress >= 1.0f) return x;
+    float const turned = gs.GB_FIELD(m_unkBool10, m_isFlipped) ? progress : 1.0f - progress;
+    float const width = cocos2d::CCDirector::get()->getWinSize().width / std::max(0.01f, gs.m_cameraZoom);
+    float const cameraX = playerX + 75.0f - width / 2.0f;
+    return x + (width - 2.0f * (x - cameraX)) * turned;
 }
 }  // namespace phys
