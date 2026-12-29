@@ -25,6 +25,7 @@
 #include "ai/obs_core.hpp"
 #include "ai/train.hpp"
 #include "ai/window.hpp"
+#include "tools/click_rules.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -639,6 +640,89 @@ namespace {
 
 } // namespace
 
+// Clicking the way a finger can (tools/click_rules.hpp).
+struct Tick {
+    uint8_t presses = 0;
+    bool held = false;
+};
+
+void testClicks() {
+    using namespace gucci::clicks;
+    std::vector<uint8_t> none;
+    auto const no = [&](size_t i) { return none[i] != 0; };
+    // The most clicks in any one second, and the shortest press and pause (not the first or last one).
+    auto const measure = [](std::vector<uint8_t> const& d, int second, int& most, int& least) {
+        most = 0;
+        least = 1 << 30;
+        std::vector<size_t> at;
+        for (size_t i = 1; i < d.size(); i++)
+            if (d[i] != d[i - 1]) at.push_back(i);
+        for (size_t k = 1; k < at.size(); k++) least = std::min(least, (int)(at[k] - at[k - 1]));
+        std::vector<size_t> press;
+        for (size_t i = 0; i < d.size(); i++)
+            if (d[i] && (i == 0 || !d[i - 1])) press.push_back(i);
+        for (size_t a = 0, b = 0; b < press.size(); b++) {
+            while (press[b] - press[a] >= (size_t)second) a++;
+            most = std::max(most, (int)(b - a + 1));
+        }
+    };
+    Rules const r(8, 25.0, 240.0);
+    CHECK(r.on() && r.most == 8 && r.second == 240 && r.least == 6);
+    CHECK(!Rules().on() && !Rules(0, 1000.0 / 240.0, 240.0).on() && Rules(0, 25.0, 1000.0).least == 25);
+    // One tap becomes a press of the shortest length; without rules it stays a tap.
+    std::vector<Tick> tap(20);
+    tap[3].presses = 1;
+    auto same = tap;
+    byHand(Rules(), 0, no, false, same);
+    CHECK(same[3].presses == 1 && !same[3].held);
+    CHECK(legal(r, 0, no, false, tap.data(), tap.size()) == 3);
+    byHand(r, 0, no, false, tap);
+    int held = 0;
+    for (auto const& t : tap) held += t.held;
+    CHECK(tap[3].presses == 1 && tap[3].held && tap[8].held && !tap[9].held && held == 6);
+    CHECK(legal(r, 0, no, false, tap.data(), tap.size()) == tap.size());
+    // Eight clicks in the second before: the ninth waits until the first is a second old.
+    std::vector<uint8_t> before(240);
+    for (int c = 0; c < 8; c++)
+        for (int k = 0; k < 10; k++) before[(size_t)(10 + c * 25 + k)] = 1;
+    auto const was = [&](size_t i) { return before[i] != 0; };
+    std::vector<Tick> hold(60, Tick{0, true});
+    hold[0].presses = 1;
+    CHECK(legal(r, before.size(), was, false, hold.data(), hold.size()) == 0);
+    byHand(r, before.size(), was, false, hold);
+    CHECK(!hold[9].held && hold[10].held && hold[10].presses == 1);
+    CHECK(wait(r, before.size(), was) == 10 && wait(r, 16, was) == 0 && wait(r, 12, was) == 4 && wait(r, 0, was) == 0);
+    // Whatever goes in, what comes out keeps to the rules, over every seam.
+    uint32_t seed = 7;
+    auto const draw = [&] { return seed = seed * 1664525u + 1013904223u, seed >> 16; };
+    for (int run = 0; run < 200; run++) {
+        double const tps = run % 3 == 0 ? 240.0 : run % 3 == 1 ? 60.0 : 1000.0;
+        Rules const q((int)(draw() % 14), (double)(draw() % 50), tps);
+        std::vector<uint8_t> all;
+        bool now = false;
+        for (int part = 0; part < 4; part++) {
+            std::vector<Tick> script(150 + draw() % 400);
+            int const often = 1 + (int)(draw() % 20);
+            bool want = now;
+            for (auto& t : script) {
+                if ((int)(draw() % 20) < often) want = !want;
+                t.held = want;
+                t.presses = draw() % 16 == 0 ? (uint8_t)(draw() % 3) : 0;
+            }
+            auto const at = [&](size_t i) { return all[i] != 0; };
+            byHand(q, all.size(), at, now, script);
+            if (q.on()) CHECK(legal(q, all.size(), at, now, script.data(), script.size()) == script.size());
+            for (auto const& t : script) all.push_back(t.held ? 1 : 0);
+            now = script.back().held;
+        }
+        if (!q.on()) continue;
+        int most = 0, least = 0;
+        measure(all, q.second, most, least);
+        CHECK(q.most == 0 || most <= q.most);
+        CHECK(least >= q.least);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) {
         dir = argv[1];
@@ -651,6 +735,7 @@ int main(int argc, char** argv) {
         CHECK(text.find(std::string("\"layout_hash\": \"") + kGoldenHash + "\"") != std::string::npos);
     }
     testExpansion();
+    testClicks();
     testMlp("pilot", false);
     testMlp("critic", true);
     testSteps();
