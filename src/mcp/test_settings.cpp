@@ -13,6 +13,7 @@
 #include "audio/clicks.hpp"
 #include "core/GucciBot.hpp"
 #include "core/runaway.hpp"
+#include "hooks/count_music.hpp"
 #include "hacks/autoclicker.hpp"
 #include "hacks/hitborders.hpp"
 #include "visual/counter.hpp"
@@ -674,6 +675,12 @@ namespace gucci::testset {
                              [] { return matjson::Value(absense::stuckWork()); },
                              [](matjson::Value const& val, bool) {
                                  absense::setStuckWork(wantBool("pf_stuck_work", val));
+                             }});
+                // GucciBot (2026-12-29): hooks/count_music.hpp, to compare a count with and without it.
+                v.push_back({"count_song", "bool", Store::Memory,
+                             [] { return matjson::Value(gucci::countmusic::s_leftAlone); },
+                             [](matjson::Value const& val, bool) {
+                                 gucci::countmusic::s_leftAlone = wantBool("count_song", val);
                              }});
                 // GucciBot (2026-11-15, pf2 lane): a dead end at the search's
                 // own start with no frame before it stops the run after a few
