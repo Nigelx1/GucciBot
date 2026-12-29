@@ -2,7 +2,8 @@
 
 #include <Geode/Geode.hpp>
 
-#include "absense/compat/bot.hpp"
+#include <cmath>
+
 #include "absense/compat/bot.hpp"
 #include "absense/trajectory/trajectory.hpp"
 #include "absense/world/materialize.hpp"
@@ -70,6 +71,20 @@ void flipGravity(PlayerObject* player, bool gravity) {
 
         flipGravityInner(p2, !gravity);
     }
+}
+
+// Less than 35 apart up and down (two balls of full size) and one of them on
+// the ground: the other one's gravity turns, and it leaves at a speed of 2.
+void repellPlayers(GJBaseGameLayer* pl, PlayerObject* p1, PlayerObject* p2) {
+    if (!pl->m_gameState.m_isDualMode || !p1->m_isBall || !p2->m_isBall) return;
+    if (pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode) return;
+    if (p1->m_isUpsideDown != p2->m_isUpsideDown) return;
+    float const reach = p1->getScale() * 30.0f * 0.5f + p2->getScale() * 30.0f * 0.5f + 5.0f;
+    if (!(reach > std::fabs(p1->getPositionY() - p2->getPositionY()))) return;
+    PlayerObject* const pushed = p1->m_isOnGround2 ? p2 : (p2->m_isOnGround2 ? p1 : nullptr);
+    if (!pushed) return;
+    flipGravityInner(pushed, !pushed->m_isUpsideDown);
+    pushed->setYVelocity(pushed->m_isUpsideDown ? 2.0 : -2.0, 0);
 }
 
 void propellPlayer(PlayerObject* player, float force, bool, int) {

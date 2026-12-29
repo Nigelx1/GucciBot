@@ -630,6 +630,9 @@ TrajectoryPlayerData Trajectory::runPrediction(GJBaseGameLayer* pl,
             if (copies.count == 2 && drawOther && !breakIterationP2) readLineTick(other);
         }
         storeCeiling(pl);
+        // As in Sim::step: two balls on the same side push each other away.
+        if (copies.count == 2 && !breakIterationP1 && !breakIterationP2)
+            phys::repellPlayers(pl, m_fakePlayer1, m_fakePlayer2);
         // GJBaseGameLayer::update 0x238990: the contacts no copy touched on
         // this tick are forgotten (a prediction with the World only), after the
         // spawn walk of a prediction that steps the triggers.
@@ -2860,6 +2863,8 @@ struct Trajectory::Sim : Trajectory::Copies {
             pl->m_gameState.m_timeModRelated2 = queuedMod2;
         }
         storeCeiling(pl);
+        // GucciBot (2026-12-28): two balls on the same side push each other away.
+        if (count == 2 && !t->m_deadP1 && !t->m_deadP2) phys::repellPlayers(pl, t->m_fakePlayer1, t->m_fakePlayer2);
         // The spawn walk, when no copy's tick got as far as it (world/fire.cpp (w)).
         if (worldStep && run.walks && !run.walked) world::checkSpawnObjects(run);
         // GJBaseGameLayer::update 0x238990: forget the pads, portals and
