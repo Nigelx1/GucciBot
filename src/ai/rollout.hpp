@@ -39,6 +39,8 @@ namespace gucci::ai::rollout {
         std::string runDir;             // another folder of runs, for a level without a human one
         std::string tag = "rollout";    // file names: <tag>_<n>
         double sliceMs = 0.0;           // > 0: the AI's slice per frame while this runs
+        int clicksPerSecond = 0;        // clicking like a person (tools/click_rules.hpp; 0: no limit)
+        double shortestClickMs = 0.0;
         int64_t levelId = 0;            // checked against the open level (0: any)
     };
 

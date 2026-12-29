@@ -11,6 +11,7 @@
 #include "core/GucciBot.hpp"
 #include "core/platform.hpp"
 #include "legacy/game.hpp"
+#include "tools/click_rules.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -222,6 +223,8 @@ namespace gucci::ai::rollout {
             uint32_t m_epTicks = 0;
             uint32_t m_nextFrontier = 0;
             bool m_prev = false;
+            clicks::Rules m_rules;        // clicking like a person (off: anything goes)
+            std::vector<uint8_t> m_down;  // the episode's button, a tick at a time (with rules only)
             float m_x = 0.0f, m_epX0 = 0.0f, m_epMaxX = 0.0f, m_frontierX = 0.0f;
             double m_epReturn = 0.0;
             int32_t m_ep = 0;
@@ -314,6 +317,7 @@ namespace gucci::ai::rollout {
                 }
                 m_tps = GucciEngine::get()->updater.getTps();
                 m_obs.setTps(m_tps);
+                m_rules = clicks::Rules(opt.clicksPerSecond, opt.shortestClickMs, m_tps);
                 sim::State st;
                 sim::read(st);
                 m_levelLength = st.levelLength > 0.0f ? st.levelLength : pl->m_levelLength;
@@ -397,6 +401,7 @@ namespace gucci::ai::rollout {
                 }
                 m_epKind = kind;
                 m_epTicks = 0;
+                m_down.clear();
                 m_nextFrontier = (uint32_t)std::max(30.0, std::round(0.5 * m_tps));
                 m_epX0 = m_epMaxX = m_x;
                 m_epReturn = 0.0;
@@ -477,8 +482,15 @@ namespace gucci::ai::rollout {
                     int32_t const t0 = (int32_t)m_t;
                     bool dead = false, completed = false;
                     float r = 0.0f;
+                    bool const before = m_prev;
                     for (int i = 0; i < K && !dead && !completed; i++) {
-                        bool const held = m_window ? plan.next() : choice != 0;
+                        bool held = m_window ? plan.next() : choice != 0;
+                        if (m_rules.on()) {
+                            if (held != m_prev &&
+                                !clicks::mayChange(m_rules, m_down.size(), [&](size_t k) { return m_down[k] != 0; }))
+                                held = m_prev;
+                            m_down.push_back(held ? 1 : 0);
+                        }
                         dead = sim::step(held && !m_prev ? 1 : 0, held);
                         sim::read(st);
                         m_obs.after(st.p[0].button);
@@ -497,7 +509,8 @@ namespace gucci::ai::rollout {
                     m_scan.insert(m_scan.end(), rec.scan, rec.scan + obs::kScanDim);
                     m_tok.insert(m_tok.end(), rec.tok, rec.tok + obs::kTokDim);
                     m_geo.insert(m_geo.end(), rec.geo, rec.geo + obs::kGeoDim);
-                    m_act.push_back((uint8_t)choice);
+                    // A change the rules let nothing come of: marked, so nothing is learned from it.
+                    m_act.push_back((uint8_t)(m_rules.on() && m_window && choice > 0 && m_prev == before ? choice | 0x80 : choice));
                     m_logp.push_back((float)lp);
                     m_reward.push_back(r);
                     m_done.push_back(0);
@@ -542,6 +555,10 @@ namespace gucci::ai::rollout {
                 h["pilot_hash"] = m_pilotHash;
                 h["pilot_file"] = m_pilotPath;
                 h["temperature"] = opt.temperature;
+                if (m_rules.on()) {
+                    h["clicks_per_second"] = opt.clicksPerSecond;
+                    h["shortest_click_ms"] = opt.shortestClickMs;
+                }
                 h["seed"] = (int64_t)opt.seed;
                 h["human_run"] = m_run.id;
                 h["build"] = GB_BUILD_LABEL;

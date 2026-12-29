@@ -9,6 +9,7 @@ same playing time, and a change still lands on its exact tick.
     python tools/ai/steps.py imitate        # its start: what humans did (the
                                             # training levels' runs, exam levels left out)
     python tools/ai/steps.py update --files A.json B.json    # one PPO update
+    python tools/ai/steps.py widen --hidden 512,512          # room for more, playing as before
 
 step_loop.py plays and learns in a loop. Files under AI_ROOT\\<--name>\\:
 start.pt (the imitation start), ppo.pt (both networks, both optimizers, the
@@ -44,7 +45,7 @@ def defaults():
                 lr_min=1e-5, lr_max=4e-4, target_kl=0.01, entropy=0.002, entropy_floor=0.08, entropy_cap=0.0,
                 entropy_over=0.004, imitation=0.1, imitation_decay=0.99, imitation_least=0.0, imitation_off=0.004,
                 finish=1.0, grad_clip=0.5, warmup_epochs=4, human_ticks=300000, reuse=1.0, reuse_updates=12, seed=0,
-                line_steps=200, line_batch=2048, lr_lines=1e-4, line_rows=6000)
+                line_steps=200, line_batch=2048, lr_lines=1e-4, line_rows=6000, flip_cost=0.0)
 
 
 def folder(root, name, *parts):
@@ -289,6 +290,26 @@ def load_state(root, name, cfg, log=print):
     return actor, critic, opt_a, opt_c, st
 
 
+def widen(net, hidden, seed=0):
+    """The same function in a wider network of the same kind: the old units as they are, the new ones listening to
+    everything, and nothing listening to them yet (their outgoing weights start at 0)."""
+    hidden = [int(h) for h in hidden]
+    if len(hidden) != len(net.hidden) or any(a < b for a, b in zip(hidden, net.hidden)):
+        raise gbai.DataError(f"{hidden} doesn't hold {net.hidden}")
+    torch.manual_seed(seed)
+    new = models.StepPilot(net.n_in, hidden, net.ticks) if isinstance(net, models.StepPilot) else \
+        type(net)(net.n_in, hidden)
+    with torch.no_grad():
+        new.in_mean.copy_(net.in_mean)
+        new.in_std.copy_(net.in_std)
+        for a, b in zip(net.layers, new.layers):
+            out, into = a.weight.shape
+            b.weight[:out, into:] = 0.0
+            b.weight[:out, :into] = a.weight
+            b.bias[:out] = a.bias
+    return new
+
+
 def save_state(root, name, actor, critic, opt_a, opt_c, st):
     models.save_checkpoint(os.path.join(folder(root, name), "ppo.pt"), {
         "actor_config": actor.config(), "actor_state": actor.state_dict(),
@@ -369,6 +390,13 @@ class Learner:
                 raise gbai.DataError(f"a rollout of {h.get('level_id')} was played by another kind of pilot")
         gamma = c["gamma"] ** self.ticks
         rew, died = rewards(d, c["finish"])
+        # A change the click rules let nothing come of (marked by the game): nothing to learn there.
+        counts = d["act"] < 128
+        d["act"] = d["act"] & 127
+        if c["flip_cost"]:
+            # Most presses change nothing, so nothing ever told it to leave them out: it pressed more and more at
+            # random (the entropy went from 0.2 to 0.45 in a day). A little lost for each says: only when it helps.
+            rew = rew - np.float32(c["flip_cost"]) * ((d["act"] > 0) & counts)
         rows = Rows(d["state"], d["scan"], d["tok"], d["geo"])
         act, old, temp = (torch.from_numpy(d["act"].astype(np.int64)), torch.from_numpy(d["logp"]),
                           torch.from_numpy(d["temp"])[:, None])
@@ -407,11 +435,12 @@ class Learner:
         # level only doesn't get to push the others out. The clipped ratio is
         # to the odds of the pilot that played them, so old play counts less
         # the more the pilot has changed since.
-        new, mine = n, {"act": act, "old": old, "temp": temp, "A": A, "R": R}
+        W = torch.from_numpy(counts.astype(np.float32))
+        new, mine = n, {"act": act, "old": old, "temp": temp, "A": A, "R": R, "W": W}
         fresh = rows
         if self.past:
             rows = Rows.join([rows] + [p["rows"] for p in self.past])
-            act, old, temp, A, R = (torch.cat([v] + [p[k] for p in self.past]) for k, v in mine.items())
+            act, old, temp, A, R, W = (torch.cat([v] + [p[k] for p in self.past]) for k, v in mine.items())
             n = len(act)
         w, Xh, yh = self.imitation()
         for g in self.opt_a.param_groups:
@@ -425,7 +454,8 @@ class Learner:
                 logp = logs.gather(1, act[idx][:, None])[:, 0]
                 diff = logp - old[idx]
                 ratio = torch.exp(diff)
-                pl = -torch.min(ratio * A[idx], torch.clamp(ratio, 1 - c["clip"], 1 + c["clip"]) * A[idx]).mean()
+                pl = -(torch.min(ratio * A[idx], torch.clamp(ratio, 1 - c["clip"], 1 + c["clip"]) * A[idx]) *
+                       W[idx]).sum() / W[idx].sum().clamp(min=1.0)
                 ent = -(logs.exp() * logs).sum(1).mean()
                 loss = pl
                 if float(ent.detach()) < c["entropy_floor"]:
@@ -497,7 +527,9 @@ def main(argv=None):
     p.add_argument("--hidden", default="256,256")
     u = sub.add_parser("update")
     u.add_argument("--files", nargs="+", required=True)
-    for q in (p, u):
+    v = sub.add_parser("widen")
+    v.add_argument("--hidden", default="512,512", help="both networks of ppo.pt, wider, playing as before")
+    for q in (p, u, v):
         q.add_argument("--root", default=None)
         q.add_argument("--name", default="steps", help="its folder under AI_ROOT")
         background.add_args(q)
@@ -506,6 +538,12 @@ def main(argv=None):
     root = gbai.ai_root(args.root)
     if args.cmd == "imitate":
         imitate(root, args.name, args.ticks, models.parse_ints(args.hidden), args.count, args.epochs)
+    elif args.cmd == "widen":
+        actor, critic, _, _, st = load_state(root, args.name, defaults())
+        actor, critic = (widen(n, models.parse_ints(args.hidden)) for n in (actor, critic))
+        save_state(root, args.name, actor, critic, torch.optim.Adam(actor.parameters(), lr=st["lr"]),
+                   torch.optim.Adam(critic.parameters(), lr=defaults()["lr_critic"]), st)
+        print(f"{args.name}: {actor.config()}")
     else:
         files = [f for g in args.files for f in glob.glob(g)]
         print(json.dumps(Learner(root, args.name).update(files), indent=1))

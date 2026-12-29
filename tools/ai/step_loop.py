@@ -287,6 +287,11 @@ class Player:
             return self.rng.choice(lv)
         return self.rng.choices(lv, [min(10.0, max(0.25, float(v["alive"]))) for _, v in lv])[0]
 
+    def rules(self):
+        """Clicking like a person (--clicks, --shortest-ms), for every way of playing."""
+        a = self.args
+        return {k: v for k, v in (("clicks_per_second", a.clicks), ("shortest_click_ms", a.shortest_ms)) if v}
+
     def practice(self, lid=None, info=None):
         """Practice on a level: its rules on top of the pilot get past where it dies alone. The furthest line gives
         starting points all over the level (--group), or is what the learner learns from (steps.Lines)."""
@@ -304,7 +309,7 @@ class Player:
             raise
         self.seed += 1
         job = g.call("gucci_ai_play", max_attempts=10 ** 6, max_seconds=a.practice_seconds, practice=True,
-                     judge=False, log_line=True, seed=self.seed % 10 ** 6, slice_ms=a.slice_ms)["job"]
+                     judge=False, log_line=True, seed=self.seed % 10 ** 6, slice_ms=a.slice_ms, **self.rules())["job"]
         st = orchestrate.wait_job(g, job, a.practice_seconds + 120, f"practice {lid}", lambda *_: None, poll=0.25)
         if st.get("state") != "done":
             raise RuntimeError(f"practice on {lid} {st.get('state')}: {st.get('error')}")
@@ -336,7 +341,7 @@ class Player:
         job = g.call("gucci_ai_rollout", level_id=lid, seconds=a.seconds, max_ticks=a.max_ticks,
                      temperature=1.0, seed=self.seed, max_episode_seconds=a.max_episode_seconds,
                      start_mix=START_HUMAN if info.get("human") or line else START_ALONE, tag=tag,
-                     slice_ms=a.slice_ms, **({"run_dir": self.f.lines} if line else {}))["job"]
+                     slice_ms=a.slice_ms, **self.rules(), **({"run_dir": self.f.lines} if line else {}))["job"]
         st = orchestrate.wait_job(g, job, a.seconds + 300, f"level {lid}", lambda *_: None, poll=0.5)
         if st.get("state") != "done":
             raise RuntimeError(f"the rollout on {lid} {st.get('state')}: {st.get('error')}")
@@ -358,7 +363,7 @@ class Player:
     def alone(self, lid, name):
         """How far it gets on the open level from the start, without Practice."""
         job = self.game.call("gucci_ai_play", max_attempts=CHECK_ATTEMPTS, max_seconds=20, practice=False,
-                             judge=False)["job"]
+                             judge=False, **self.rules())["job"]
         r = orchestrate.wait_job(self.game, job, 120, f"alone {lid}", lambda *_: None, poll=0.2).get("result") or {}
         got = [float(x["percent"]) for x in r.get("deaths") or []] + ([100.0] if r.get("completed") else [])
         if not got:
@@ -380,7 +385,7 @@ class Player:
             try:
                 orchestrate.open_level(self.game, x[0], settle=0.5)
                 job = self.game.call("gucci_ai_play", max_attempts=EXAM_ATTEMPTS, max_seconds=60, practice=False,
-                                     judge=False)["job"]
+                                     judge=False, **self.rules())["job"]
                 st = orchestrate.wait_job(self.game, job, 400, f"exam {x[1]}", lambda *_: None, poll=0.5)
                 pct = (st.get("result") or {}).get("best_percent")
                 row[x[1]] = None if pct is None else round(float(pct), 1)
@@ -530,6 +535,8 @@ def main(argv=None):
                          "furthest line; with --group again now and then (0: none)")
     ap.add_argument("--games", type=int, default=1, help="play, with --group: how many games share the levels")
     ap.add_argument("--rehearse", type=float, default=0.25, help="play, with --group: visits to levels it has beaten")
+    ap.add_argument("--clicks", type=int, default=0, help="play: at most this many clicks in any one second (0: any)")
+    ap.add_argument("--shortest-ms", type=float, default=0, help="play: no press or pause shorter than this")
     ap.add_argument("--whole-pool", type=float, default=0.0,
                     help="play, with --group: visits to any level of the pool, so it doesn't forget the others")
     ap.add_argument("--patience", type=int, default=48,

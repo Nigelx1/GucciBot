@@ -1334,6 +1334,23 @@ class StepTests(unittest.TestCase):
                                                 "died_tick": died, "percent": percent, "layout_hash": layout_hash})
         return base + ".json"
 
+    def test_widen(self):
+        """A wider network plays exactly as the one it came from, and its new units can learn."""
+        import torch
+        import models
+        import rl_ppo
+        import steps
+        torch.manual_seed(1)
+        x = torch.randn(64, 494)
+        for net in (models.StepPilot(494, (32, 24)), rl_ppo.Value(494, (32, 24))):
+            net.in_mean.fill_(0.5)
+            wide = steps.widen(net, (48, 40))
+            self.assertTrue(torch.allclose(net(x), wide(x), atol=1e-5))
+            wide(x).square().mean().backward()
+            self.assertGreater(float(wide.layers[-1].weight.grad[:, 24:].abs().max()), 0.0)
+        with self.assertRaises(gbai.DataError):
+            steps.widen(net, (16, 40))
+
     def test_group(self):
         """--group: a few levels at a time, easy ones first, until they're beaten; the forgotten come back."""
         import argparse
@@ -1452,8 +1469,15 @@ class StepTests(unittest.TestCase):
             self.assertGreater(right[-1], right[0] + 0.4, right)
             self.assertEqual([len(p["act"]) for p in learner.past], [125] * 12)  # a sample of the last twelve updates
             self.assertEqual(st["decisions"], 1500)
-            again = steps.Learner(root, "s", {"imitation": 0.0}, quiet)  # and it carries on from its file
+            again = steps.Learner(root, "s", {"imitation": 0.0, "entropy": 0.0}, quiet)  # it carries on from its file
             self.assertEqual(again.st["iteration"], 14)
+            # Changes the click rules let nothing come of teach the pilot nothing (only what a place is worth).
+            d.update(act=np.full(n, 1 + 128, np.uint8), logp=logs[:, 1])
+            again.opt_a = torch.optim.Adam(again.actor.parameters(), lr=1e-3)  # (without the last steps' momentum)
+            was = [p.clone() for p in (*again.actor.parameters(), *again.critic.parameters())]
+            again.update([self.write_rollout(root, "marked", "00" * 8, d)])
+            same = [torch.equal(p, q) for p, q in zip(was, (*again.actor.parameters(), *again.critic.parameters()))]
+            self.assertEqual(same, [True] * 4 + [False] * 6)
 
     def test_guesses_less_above_the_cap(self):
         """Play that says nothing (every episode ends the same way): with a cap the odds get clearer, without they don't."""

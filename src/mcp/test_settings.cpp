@@ -604,6 +604,10 @@ namespace gucci::testset {
                 // The Pathfinder page's engine (AI or Search): read where it's used
                 // (ai/pilot.cpp engineAi), so a test can show the Search's rows.
                 v.push_back(live("pf_engine_ai", LiveType::Bool));
+                // Click like a person (tools/click_rules_saved.hpp), read when a run starts.
+                v.push_back(live("pf_by_hand", LiveType::Bool));
+                v.push_back(live("pf_by_hand_clicks", LiveType::Int, 3, 20));
+                v.push_back(live("pf_by_hand_ms", LiveType::Int, 5, 60));
                 // The AI card's Practice (on by default since 2026-11-19, build
                 // -h: a missing key reads as on), through its own getter and
                 // setter for the same reason as exact start flags.

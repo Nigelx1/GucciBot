@@ -249,6 +249,8 @@ namespace gucci::mcp {
                        {"log_line", "boolean", "write the furthest line as a run to learn from, AI_ROOT\\lines\\<level> (default false)"},
                        {"steady", "number", "network alone, best guess: change the button once its odds for that add up to this much (0: off)"},
                        {"steady_ms", "number", "over how many ms those odds count (default 100)"},
+                       {"clicks_per_second", "integer", "at most this many clicks in any one second (0: no limit)"},
+                       {"shortest_click_ms", "number", "no press or pause shorter than this (0: no limit)"},
                        {"seed", "integer", "practice, for a network that decides several ticks at once: other draws (default 0)"},
                        {"slice_ms", "number", "AI work per frame while it runs, ms (default: unchanged, 10)"},
                        {"judge", "boolean", "play a finished run in the real game to confirm it (default true)"},
@@ -273,6 +275,8 @@ namespace gucci::mcp {
                 o.seed = (int)intArg(a, "seed", o.seed);
                 if (a.contains("slice_ms")) o.sliceMs = a["slice_ms"].asDouble().unwrapOr(0.0);
                 if (a.contains("steady_ms")) o.steadyMs = a["steady_ms"].asDouble().unwrapOr(o.steadyMs);
+                if (a.contains("clicks_per_second")) o.clicksPerSecond = (int)a["clicks_per_second"].asInt().unwrapOr(0);
+                if (a.contains("shortest_click_ms")) o.shortestClickMs = a["shortest_click_ms"].asDouble().unwrapOr(0.0);
                 if (a.contains("judge")) o.judge = a["judge"].asBool().unwrapOr(true);
                 // Off unless asked: test runs would fill the replays folder.
                 o.saveFurthest = a.contains("save_furthest") && a["save_furthest"].asBool().unwrapOr(false);
@@ -305,6 +309,8 @@ namespace gucci::mcp {
                        {"max_episode_seconds", "number", "game seconds before an episode is cut (default 30)"},
                        {"start_mix", "object", "{start, human, frontier} weights (default 0.4, 0.4, 0.2)"},
                        {"run_dir", "string", "a folder of other runs (Practice's lines), for a level without a human one"},
+                       {"clicks_per_second", "integer", "at most this many clicks in any one second (0: no limit)"},
+                       {"shortest_click_ms", "number", "no press or pause shorter than this (0: no limit)"},
                        {"tag", "string", "file name prefix (default rollout)"},
                        {"slice_ms", "number", "AI work per frame while it runs, ms (default: unchanged, 10)"}}),
             [](matjson::Value const& a) {
@@ -317,6 +323,8 @@ namespace gucci::mcp {
                 o.seed = (uint64_t)intArg(a, "seed", 1);
                 if (a.contains("max_episode_seconds"))
                     o.maxEpisodeSeconds = a["max_episode_seconds"].asDouble().unwrapOr(o.maxEpisodeSeconds);
+                o.clicksPerSecond = (int)intArg(a, "clicks_per_second", 0);
+                if (a.contains("shortest_click_ms")) o.shortestClickMs = a["shortest_click_ms"].asDouble().unwrapOr(0.0);
                 if (a.contains("start_mix") && a["start_mix"].isObject()) {
                     auto const& m = a["start_mix"];
                     o.mixStart = m.contains("start") ? m["start"].asDouble().unwrapOr(0.0) : 0.0;
