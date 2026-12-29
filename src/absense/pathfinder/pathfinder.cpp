@@ -788,6 +788,18 @@ void AbsensePathfinder::stop(const std::string& reason, bool leavingLevel) {
             auto* gb = gucci::GucciEngine::get();
             auto const mode = static_cast<gucci::GucciEngine::Mode>(m_savedMode);
             if (gb->mode != mode) gb->setMode(mode);
+            // GucciBot (2026-12-29): stopped in the middle of a recording, the
+            // player goes on from here. The button the search still held comes up:
+            // held on, it kept the cube jumping, and the player's own next press
+            // went into the recording as a second one.
+            if (mode == gucci::GucciEngine::Mode::Recording && !m_completed && !leavingLevel) {
+                auto* pl = PlayLayer::get();
+                pl->m_queuedButtons.clear();
+                for (bool const player2 : {false, true}) {
+                    if (playerHeld(player2) && (!player2 || separateNow()))
+                        pl->queueButton(1, false, bot->replaySystem().sideFor(pl, player2), 0.0);
+                }
+            }
         }
     }
     releaseAnchors();
