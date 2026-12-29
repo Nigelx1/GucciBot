@@ -2152,6 +2152,7 @@ namespace gucci::ai::pilot {
             std::string judgeRun(std::vector<TickInput> judged, absense::judge::Result& r, float& x, matjson::Value& j) {
                 absense::judge::Options jo;
                 jo.maxMs = 8000.0;
+                jo.mayTakeMs = 30000.0;  // a heavy level (2026-12-28: 7,000 to 10,000 ticks in the 8 s)
                 std::vector<TraceSample> trace;
                 // The real game notes the end a little after the copies do (2026-11-03:
                 // Clutterfunk survived all T ticks with no death and no level end), so the

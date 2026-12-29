@@ -70,6 +70,8 @@ namespace absense::judge {
         std::vector<float>* tickUs = nullptr;
         // The run stops after this many milliseconds of playing (0: no limit).
         double maxMs = 0.0;
+        // Past maxMs it goes on when, at the speed so far, it's through within this many (0: never).
+        double mayTakeMs = 0.0;
         // GucciBot (2026-11-12): called after each tick played (1 for the
         // first), with the game standing as that tick left it.
         std::function<void(int)> perTick;

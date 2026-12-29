@@ -207,10 +207,12 @@ namespace absense::judge {
             if (s_died || s_complete)
                 break;
             r.survived = i + 1;
-            if (options.maxMs > 0.0 && i + 1 < n &&
-                std::chrono::duration<double, std::milli>(Clock::now() - playStart).count() >= options.maxMs) {
-                r.stoppedByClock = true;
-                break;
+            if (options.maxMs > 0.0 && i + 1 < n) {
+                double const used = std::chrono::duration<double, std::milli>(Clock::now() - playStart).count();
+                if (used >= options.maxMs && used / (i + 1) * n > options.mayTakeMs) {
+                    r.stoppedByClock = true;
+                    break;
+                }
             }
         }
 
