@@ -308,6 +308,7 @@ namespace gucci::mcp {
                        {"seed", "integer", "random seed (default 1)"},
                        {"max_episode_seconds", "number", "game seconds before an episode is cut (default 30)"},
                        {"start_mix", "object", "{start, human, frontier} weights (default 0.4, 0.4, 0.2)"},
+                       {"again", "number", "how often a death is followed by another try from up to 0.8 s before it, 0-1 (default 0)"},
                        {"run_dir", "string", "a folder of other runs (Practice's lines), for a level without a human one"},
                        {"clicks_per_second", "integer", "at most this many clicks in any one second (0: no limit)"},
                        {"shortest_click_ms", "number", "no press or pause shorter than this (0: no limit)"},
@@ -331,6 +332,7 @@ namespace gucci::mcp {
                     o.mixHuman = m.contains("human") ? m["human"].asDouble().unwrapOr(0.0) : 0.0;
                     o.mixFrontier = m.contains("frontier") ? m["frontier"].asDouble().unwrapOr(0.0) : 0.0;
                 }
+                if (a.contains("again")) o.again = std::clamp(a["again"].asDouble().unwrapOr(0.0), 0.0, 0.98);
                 if (a.contains("run_dir")) o.runDir = a["run_dir"].asString().unwrapOr("");
                 if (a.contains("tag")) o.tag = a["tag"].asString().unwrapOr(o.tag);
                 for (char& c : o.tag)

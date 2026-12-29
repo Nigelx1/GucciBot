@@ -341,7 +341,7 @@ class Player:
         job = g.call("gucci_ai_rollout", level_id=lid, seconds=a.seconds, max_ticks=a.max_ticks,
                      temperature=1.0, seed=self.seed, max_episode_seconds=a.max_episode_seconds,
                      start_mix=START_HUMAN if info.get("human") or line else START_ALONE, tag=tag,
-                     slice_ms=a.slice_ms, **self.rules(), **({"run_dir": self.f.lines} if line else {}))["job"]
+                     slice_ms=a.slice_ms, **self.rules(), **({"again": a.again} if a.again > 0 else {}), **({"run_dir": self.f.lines} if line else {}))["job"]
         st = orchestrate.wait_job(g, job, a.seconds + 300, f"level {lid}", lambda *_: None, poll=0.5)
         if st.get("state") != "done":
             raise RuntimeError(f"the rollout on {lid} {st.get('state')}: {st.get('error')}")
@@ -537,6 +537,7 @@ def main(argv=None):
     ap.add_argument("--rehearse", type=float, default=0.25, help="play, with --group: visits to levels it has beaten")
     ap.add_argument("--clicks", type=int, default=0, help="play: at most this many clicks in any one second (0: any)")
     ap.add_argument("--shortest-ms", type=float, default=0, help="play: no press or pause shorter than this")
+    ap.add_argument("--again", type=float, default=0, help="play: how often a death is followed by another try from shortly before it (0-1)")
     ap.add_argument("--whole-pool", type=float, default=0.0,
                     help="play, with --group: visits to any level of the pool, so it doesn't forget the others")
     ap.add_argument("--patience", type=int, default=48,

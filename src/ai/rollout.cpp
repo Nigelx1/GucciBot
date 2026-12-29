@@ -210,6 +210,13 @@ namespace gucci::ai::rollout {
             Point m_origin;                  // tick 0
             std::vector<Point> m_human;      // along the human run
             std::vector<Point> m_frontier;   // furthest points reached, newest last
+            // Trying again (Options::again): the episode's last 0.8 s, a point every
+            // 0.05 s, so an episode after a death can start shortly before it.
+            static constexpr size_t kTrail = 16;
+            std::vector<Point> m_trail;
+            std::vector<sim::SnapshotPtr> m_spare;
+            uint32_t m_nextTrail = 0;
+            bool m_diedLast = false;
             HumanRun m_run;
             bool m_humanPhase = false;
             uint32_t m_ht = 0;
@@ -218,7 +225,7 @@ namespace gucci::ai::rollout {
 
             // the episode
             bool m_inEpisode = false;
-            int m_epKind = 0;  // 0 start, 1 human, 2 frontier
+            int m_epKind = 0;  // 0 start, 1 human, 2 frontier, 3 shortly before the last death
             uint32_t m_t = 0;  // tick from the level's start
             uint32_t m_epTicks = 0;
             uint32_t m_nextFrontier = 0;
@@ -242,8 +249,8 @@ namespace gucci::ai::rollout {
             int64_t m_decisions = 0;
             int m_episodes = 0, m_deaths = 0, m_completions = 0, m_truncated = 0;
             double m_returnSum = 0.0, m_progressSum = 0.0;
-            int m_kindCount[3] = {}, m_kindDone[3] = {};
-            double m_kindProgress[3] = {};
+            int m_kindCount[4] = {}, m_kindDone[4] = {};
+            double m_kindProgress[4] = {};
             float m_bestFromStart = 0.0f;
             double m_entropySum = 0.0;
 
@@ -276,6 +283,26 @@ namespace gucci::ai::rollout {
                 m_prev = p.prev;
                 m_t = p.tick;
                 m_x = p.x;
+            }
+
+            void cutTrail(size_t keep) {
+                while (m_trail.size() > keep) {
+                    m_spare.push_back(std::move(m_trail.back().s));
+                    m_trail.pop_back();
+                }
+            }
+
+            void leaveTrail() {
+                if (m_trail.size() >= kTrail) {
+                    m_spare.push_back(std::move(m_trail.front().s));
+                    m_trail.erase(m_trail.begin());
+                }
+                m_trail.emplace_back();
+                if (!m_spare.empty()) {
+                    m_trail.back().s = std::move(m_spare.back());
+                    m_spare.pop_back();
+                }
+                savePoint(m_trail.back());
             }
 
             bool begin() {
@@ -379,9 +406,13 @@ namespace gucci::ai::rollout {
                 }
             }
 
+            uint32_t trailEvery() const { return (uint32_t)std::max(4.0, std::round(0.05 * m_tps)); }
+
             void startEpisode() {
+                bool const again = m_diedLast && !m_trail.empty() && uniform(m_rng) < opt.again;
+                m_diedLast = false;
                 double const total = std::max(1e-9, opt.mixStart + opt.mixHuman + opt.mixFrontier);
-                double u = uniform(m_rng) * total;
+                double u = again ? 0.0 : uniform(m_rng) * total;
                 int kind = 0;
                 if (u >= opt.mixStart) {
                     u -= opt.mixStart;
@@ -390,7 +421,17 @@ namespace gucci::ai::rollout {
                 if (kind == 1 && m_human.empty()) kind = 0;
                 // The newest frontier point is where it keeps dying: start a little before it.
                 if (kind == 2 && m_frontier.size() < 2) kind = 0;
-                if (kind == 0) {
+                if (again) {
+                    kind = 3;
+                    cutTrail(std::min(m_trail.size(), 1 + (size_t)(uniform(m_rng) * (double)m_trail.size())));
+                    loadPoint(m_trail.back());
+                    m_nextTrail = trailEvery();
+                } else {
+                    cutTrail(0);
+                    m_nextTrail = 0;
+                }
+                if (kind == 3) {
+                } else if (kind == 0) {
                     loadPoint(m_origin);
                 } else if (kind == 1) {
                     loadPoint(m_human[(size_t)(uniform(m_rng) * (double)m_human.size()) % m_human.size()]);
@@ -416,6 +457,7 @@ namespace gucci::ai::rollout {
                 }
                 m_inEpisode = false;
                 m_episodes++;
+                m_diedLast = died;
                 if (died) m_deaths++;
                 if (completed) m_completions++;
                 if (truncated && !died && !completed) m_truncated++;
@@ -458,6 +500,10 @@ namespace gucci::ai::rollout {
                             m_frontier.emplace_back();
                         }
                         savePoint(m_frontier.back());
+                    }
+                    if (opt.again > 0.0 && m_epTicks >= m_nextTrail) {
+                        leaveTrail();
+                        m_nextTrail = m_epTicks + trailEvery();
                     }
                     m_obs.observe(rec);
                     obs::expand(rec, x);
@@ -593,9 +639,9 @@ namespace gucci::ai::rollout {
                 out["decisions"] = m_decisions;
                 out["window"] = m_window;
                 out["best_percent_from_start"] = (double)m_bestFromStart;
-                char const* names[3] = {"start", "human", "frontier"};
+                char const* names[4] = {"start", "human", "frontier", "again"};
                 auto kinds = matjson::Value::object();
-                for (int k = 0; k < 3; k++) {
+                for (int k = 0; k < 4; k++) {
                     auto o = matjson::Value::object();
                     o["episodes"] = m_kindCount[k];
                     o["completions"] = m_kindDone[k];
