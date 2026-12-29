@@ -3190,6 +3190,11 @@ void Trajectory::Copies::enterDual(PlayerObject* by, GameObject* portal) {
         pl->playerWillSwitchMode(by, portal);
     }
     t->m_fakePlayer2->m_isBeingSpawnedByDualPortal = false;
+    // GucciBot (2026-12-28): quiet only while it was being set up, as in the
+    // game (copyAttributes 0x4feba8 in GD 2.2091 clears it again): with it on,
+    // the game's own flipGravity (0x4f855a) doesn't halve the y speed, so a
+    // ball's press sent this copy off at twice the speed.
+    partner->m_maybeReducedEffects = lead->m_maybeReducedEffects;
 }
 
 // ... and the branch that turns it off (0x216b3d).
