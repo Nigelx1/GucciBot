@@ -331,7 +331,8 @@ namespace {
 
     std::string sampleText(TraceSample const& s) {
         return fmt::format("x={:.3f} y={:.3f} vy={:.3f}{}{}{}{}", s.x, s.y, s.yVel, s.held ? " H" : "",
-                           s.onGround ? " G" : "", s.dead ? " DEAD" : "", sampleState(s));
+                           s.onGround ? " G" : "", s.dead ? " DEAD" : "", sampleState(s)) +
+               (s.dual ? fmt::format(" | 2: x={:.3f} y={:.3f}", s.x2, s.y2) : std::string());
     }
 }  // namespace
 
@@ -1645,7 +1646,9 @@ matjson::Value absense::simVsReal(std::vector<ScriptTick> const& script, int tic
     size_t const n = std::min(sim.size(), real.size());
     int first = -1;
     for (size_t i = 0; i < n; i++) {
-        if (std::fabs(sim[i].x - real[i].x) > 0.01f || std::fabs(sim[i].y - real[i].y) > 0.01f ||
+        bool const second = sim[i].dual && real[i].dual &&
+                            (std::fabs(sim[i].x2 - real[i].x2) > 0.01f || std::fabs(sim[i].y2 - real[i].y2) > 0.01f);
+        if (std::fabs(sim[i].x - real[i].x) > 0.01f || std::fabs(sim[i].y - real[i].y) > 0.01f || second ||
             sim[i].dead != real[i].dead) {
             first = sim[i].tick;
             break;

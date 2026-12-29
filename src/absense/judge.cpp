@@ -179,6 +179,11 @@ namespace absense::judge {
                 s.mode = (int8_t)Trajectory::modeOf(p);
                 s.mini = p->m_vehicleSize != 1.0f;
                 s.speed = p->m_playerSpeed;
+                if (pl->m_gameState.m_isDualMode && pl->m_player2) {  // GucciBot (2026-12-28)
+                    s.dual = true;
+                    s.x2 = pl->m_player2->getPositionX();
+                    s.y2 = pl->m_player2->getPositionY();
+                }
                 trace->push_back(s);
             }
             if (options.perTick) options.perTick(i + 1);
