@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-28-g (AI: Practice for other networks keeps the right inputs, and one more number in the new part's text)"
+    "2026-12-28-h (AI: Practice checks its runs in the real game first, and two fixes for parts with two players)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
