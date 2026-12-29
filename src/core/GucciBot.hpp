@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-28-f: an editor playtest on phones and Mac, Practice for other networks, and one more switch for the frame stepper"
+    "2026-12-28-g (AI: Practice for other networks keeps the right inputs, and one more number in the new part's text)"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
