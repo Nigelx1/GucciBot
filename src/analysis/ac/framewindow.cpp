@@ -1036,6 +1036,18 @@ size_t FrameWindowAnalyzer::nextSampleFor(size_t idx) const {
     return NO_INDEX;
 }
 
+// The ticks it has played, in level time, over the time they took.
+double FrameWindowAnalyzer::speed() const {
+    double const wall = std::chrono::duration<double>(Clock::now() - m_runStart).count();
+    if (!m_running || wall < 1.0 || m_baseTps <= 0.0) return 0.0;
+    return static_cast<double>(m_stepCount) / m_baseTps / wall;
+}
+
+std::string FrameWindowAnalyzer::statusLine() const {
+    double const x = this->speed();
+    return x >= 1.5 ? fmt::format("{} ({:.0f}x speed)", m_status, x) : m_status;
+}
+
 size_t FrameWindowAnalyzer::prevSampleFor(size_t idx) const {
     for (size_t i = idx; i-- > 0;)
         if (m_samples[i].player2 == m_samples[idx].player2) return i;

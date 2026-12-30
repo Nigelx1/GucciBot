@@ -457,6 +457,10 @@ class FrameWindowAnalyzer {
                    : 0.0f;
     }
     std::string const& status() const { return m_status; }
+    // GucciBot (2026-12-29): how many times faster than the level itself the
+    // run has gone so far (0 in its first second), and status() with it.
+    double speed() const;
+    std::string statusLine() const;
     // GucciBot: seconds since the run started (0 when none is running).
     double elapsedSeconds() const {
         return m_running ? std::chrono::duration<double>(std::chrono::steady_clock::now() - m_runStart).count() : 0.0;

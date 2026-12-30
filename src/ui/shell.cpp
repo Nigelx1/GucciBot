@@ -5605,6 +5605,8 @@ namespace gucci::ui {
                         timing += capped ? ", the time cap stops it in " + clock(left)
                                          : ", about " + clock(left) + " to go";
                     }
+                    if (double const x = fw.speed(); x >= 1.5)
+                        timing += fmt::format(", {:.0f}x speed", x);
                     ImGui::TextDisabled("%s", timing.c_str());
                     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + boxW);
                     ImGui::TextUnformatted(fw.status().c_str());

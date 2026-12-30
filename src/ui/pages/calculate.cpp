@@ -232,7 +232,7 @@ namespace gucci::ui::pages {
                 // What it's doing is in the corner box over the level too
                 // (ui/shell.cpp drawOverlay), with the room for it.
                 std::string const done = fmt::format("{:.0f}%", fw.progress() * 100.f);
-                kit::Progress(fw.progress(), compact ? done.c_str() : fw.status().c_str());
+                kit::Progress(fw.progress(), compact ? done.c_str() : fw.statusLine().c_str());
                 kit::Gap(0.25f);
                 if (kit::Button("Cancel", Tone::Bad, width))
                     gb->cancelAnalysis();

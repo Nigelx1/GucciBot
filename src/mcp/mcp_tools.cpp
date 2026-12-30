@@ -1892,7 +1892,7 @@ namespace gucci::mcp {
                         if (fw.returning())
                             out["return_frame"] = (int64_t)fw.returnFrame();
                         out["stage"] = fw.stage();
-                        out["status"] = fw.status();
+                        out["status"] = fw.statusLine();
                         out["index"] = (int64_t)fw.progressIndex();
                         out["total"] = (int64_t)fw.progressTotal();
                         out["progress"] = (double)fw.progress();
