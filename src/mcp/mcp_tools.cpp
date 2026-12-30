@@ -1961,6 +1961,7 @@ namespace gucci::mcp {
                                 e["suggestion"] = (double)mk.suggestion;
                                 e["suggest_alignments"] = (int64_t)mk.suggestAlignments;
                                 e["suggest_coverage"] = (double)mk.suggestCoverage;
+                                if (mk.suggestAtLeast) e["suggest_at_least"] = true;
                             }
                             if (mk.dependent > 0.f) {
                                 e["dependent"] = (double)mk.dependent;

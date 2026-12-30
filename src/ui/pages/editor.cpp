@@ -513,6 +513,13 @@ namespace gucci::ui::pages {
                 if (mk.suggestion <= 0.f || mk.frame != frame || mk.player2 != player2 || mk.release != release)
                     continue;
                 float const strict = mk.cbf && mk.subframe > 0.f ? mk.subframe : static_cast<float>(mk.window);
+                if (mk.suggestAlignments == 1)
+                    return fmt::format("\nMy suggestion is {:g} frame{}{}{} (Calculate counts {:g}).\nThe input after it "
+                                       "pins this one: with that one free to move a little too, this {} has that much "
+                                       "room.",
+                                       mk.suggestion, mk.suggestion == 1.f ? "" : "s",
+                                       mk.suggestAtLeast ? " or more" : "", release ? " for the release" : "",
+                                       std::round(strict * 100.f) / 100.f, release ? "release" : "click");
                 return fmt::format("\nMy suggestion is {:g} frame{}{} (Calculate counts {:g}).\nThe input before it pins "
                                    "this one: moved across its own window, it leaves this {} {:g} in {:.0f}% of {} "
                                    "alignments (Juice's Alignment-Independent method).",

@@ -474,11 +474,12 @@ namespace gucci::ui::pages {
                         "input is also counted "
                         "Juice's way (his Alignment-Independent method: the input before it moved across its own "
                         "window), and when that comes out wider the Frame Editor flags the click: \"my suggestion is "
-                        "x frames\"",
+                        "x frames\". A tight click that the input after it pins, its own release for one, is "
+                        "counted with that one free to move too",
                         &FW::suggestEnabled)) {
                 slider("Suspicious at", "A strict window this small or smaller", &FW::suggestBelow,
                        "%d frames or fewer");
-                slider("Move the one before", "How far either way the input before it is moved", &FW::suggestZ,
+                slider("Move the others", "How far either way the inputs around it are moved", &FW::suggestZ,
                        "up to %d frames");
                 kit::FeatureEnd();
             }
@@ -1440,9 +1441,10 @@ namespace gucci::ui::pages {
                 if (suggested(in))
                     waiting++;
             if (waiting > 0)
-                kit::Note(fmt::format("{} suspicious click{} came out wider counted Juice's way: the My suggestion "
-                                      "column has {}.",
-                                      waiting, waiting == 1 ? "" : "s", waiting == 1 ? "it" : "them")
+                kit::Note(fmt::format("{} suspicious click{} came out wider with the inputs around {} moved: the My "
+                                      "suggestion column has {}.",
+                                      waiting, waiting == 1 ? "" : "s", waiting == 1 ? "it" : "them",
+                                      waiting == 1 ? "it" : "them")
                               .c_str(),
                           Tone::Accent);
             if (kit::SwitchRow("Only rows with a suggestion", nullptr, &s_onlySuggested))
@@ -1559,8 +1561,15 @@ namespace gucci::ui::pages {
                         ImGui::TableNextColumn();
                         if (mk && suggested(in)) {
                             ImGui::TextColored(look().pal.accent, "%s",
-                                               fmt::format("{:g} frames", mk->suggestion).c_str());
-                            if (ImGui::IsItemHovered())
+                                               fmt::format("{:g}{} frames", mk->suggestion,
+                                                           mk->suggestAtLeast ? "+" : "")
+                                                   .c_str());
+                            if (ImGui::IsItemHovered() && mk->suggestAlignments == 1)
+                                kit::Tooltip("My suggestion is %g frames%s (Calculate counts %g): the input after "
+                                             "it is what pins this one, and with that one free to move a little too, "
+                                             "this one has that much room.",
+                                             mk->suggestion, mk->suggestAtLeast ? " or more" : "", strictOf(*mk));
+                            else if (ImGui::IsItemHovered())
                                 kit::Tooltip("My suggestion is %g frames (Calculate counts %g): with the input "
                                              "before it moved across its own window, %.0f%% of %d positions "
                                              "give it that (Juice's Alignment-Independent method).",
@@ -1670,11 +1679,17 @@ namespace gucci::ui::pages {
                 if (in.mark >= 0 && in.mark < static_cast<int>(fw.results().size())) {
                     auto const& mk = fw.results()[static_cast<size_t>(in.mark)];
                     if (mk.suggestion > strictOf(mk) + 0.01f) {
-                        kit::Note(fmt::format("Calculate counts {:g}. My suggestion is {:g} frames: with the input "
-                                              "before it moved across its own window, {:.0f}% of {} positions give "
-                                              "this one {:g} (Juice's Alignment-Independent method).",
-                                              strictOf(mk), mk.suggestion, mk.suggestCoverage * 100.f,
-                                              mk.suggestAlignments, mk.suggestion)
+                        kit::Note((mk.suggestAlignments == 1
+                                       ? fmt::format("Calculate counts {:g}. My suggestion is {:g} frames{}: the "
+                                                     "input after it is what pins this one, and with that one free to "
+                                                     "move a little too, this one has that much room.",
+                                                     strictOf(mk), mk.suggestion, mk.suggestAtLeast ? " or more" : "")
+                                       : fmt::format("Calculate counts {:g}. My suggestion is {:g} frames: with the "
+                                                     "input before it moved across its own window, {:.0f}% of {} "
+                                                     "positions give this one {:g} (Juice's Alignment-Independent "
+                                                     "method).",
+                                                     strictOf(mk), mk.suggestion, mk.suggestCoverage * 100.f,
+                                                     mk.suggestAlignments, mk.suggestion))
                                       .c_str(),
                                   Tone::Accent);
                         ImGui::BeginDisabled(fw.running());

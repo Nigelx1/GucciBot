@@ -80,9 +80,12 @@ struct FrameWindowMark {
     // only (see beginSuggestPass): its window taken over every alignment of
     // the input before it. 0 = no suggestion. Calculate's count stays
     // `window`; the frame editor flags this ("my suggestion is x frames").
+    // suggestAlignments 1: the one before stayed, only the input after it moved.
     float suggestion = 0.f;
     int suggestAlignments = 0;
     float suggestCoverage = 0.f;
+    // Its window goes as far as the search looks: this wide, or wider.
+    bool suggestAtLeast = false;
     // GucciBot: a window typed by hand (Manual Frame Windows, Juice's idea),
     // and Calculate's own count under it, which Clear goes back to. A hand
     // entry survives the next Calculate run.
@@ -816,6 +819,7 @@ class FrameWindowAnalyzer {
 
     static constexpr size_t NO_INDEX = static_cast<size_t>(-1);
     size_t nextSampleFor(size_t idx) const;
+    size_t prevSampleFor(size_t idx) const;
     size_t prevActionFor(size_t ai, bool player2) const;
     size_t nextActionFor(size_t ai, bool player2) const;
     size_t pairedReleaseFor(size_t ai, bool tickGroups = true) const;
@@ -1416,12 +1420,17 @@ class FrameWindowAnalyzer {
     // ---- GucciBot: Juice's Alignment-Independent method, as Calculate's
     // suggestion for suspicious clicks (framewindow.cpp, beginSuggestPass).
     struct SuggestClick {
-        size_t a = 0;      // the sample before it
+        size_t a = 0;      // the sample before it (NO_INDEX: none)
         size_t b = 0;      // the suspicious click's sample
         size_t markB = 0;  // its result
         std::vector<double> alignments;  // where the one before goes, in frames from its own
         int64_t res = 1;    // the click's shifts per frame: CBF slots for a sub-tick click
         double strict = 0;  // Calculate's own count for it, in frames
+        // GucciBot (2026-12-29): the alignment (the last one, a 0) with the one
+        // before where the macro has it and only the input after it free, for a
+        // click Juice's way has no answer for. NO_INDEX: not measured.
+        size_t own = static_cast<size_t>(-1);
+        uint32_t base = 0;  // the frame its tests start from
     };
 
     std::vector<SuggestClick> m_sugClicks;
@@ -1452,6 +1461,9 @@ class FrameWindowAnalyzer {
     std::string m_sugFinishMessage;
 
     bool beginSuggestPass(std::string message);
+    int64_t suggestReach() const;
+    int64_t suggestOwnReach() const;
+    bool pinnedFromBehind(size_t sample) const;
     bool stepSuggest(PlayLayer* pl);
     void startSuggestAlignment();
     bool nextSuggestShift(int64_t& shift);

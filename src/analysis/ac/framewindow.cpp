@@ -1036,6 +1036,12 @@ size_t FrameWindowAnalyzer::nextSampleFor(size_t idx) const {
     return NO_INDEX;
 }
 
+size_t FrameWindowAnalyzer::prevSampleFor(size_t idx) const {
+    for (size_t i = idx; i-- > 0;)
+        if (m_samples[i].player2 == m_samples[idx].player2) return i;
+    return NO_INDEX;
+}
+
 size_t FrameWindowAnalyzer::prevActionFor(size_t ai, bool player2) const {
     auto const& actions = Bot::get()->replaySystem().m_actionAtom.m_actions;
     for (size_t k = ai; k-- > 0;)
@@ -7345,9 +7351,40 @@ void FrameWindowAnalyzer::finishDependentPair() {
 // the same resolution: a coarse scan at DEP_SCAN_PER_TICK points a tick, then
 // the window's edges bisected. (The first version skipped sub-tick clicks
 // altogether, so on VSC it found nothing: Nigel's test, 2026-10-21.)
+//
+// GucciBot (2026-12-29): a click can be pinned by the input after it too. A
+// press is tested past its own release: a wave press whose release stays where
+// the macro has it has a third of a frame, and six once the release comes a
+// little later. So a click Juice's way has no answer for (no input near before
+// it, one that can't move, or windows that move along with it) is measured once
+// more, with the input before it where the macro has it and only the one after
+// it free, both up to suggestOwnReach frames.
 
 static int64_t suggestZ() {
     return std::clamp<int64_t>(SLSettings::get()->frameWindow.suggestZ, 1, 8);
+}
+
+// How far the click, and the input after it, go: Z, but for the measurement
+// with only the input after it free (own) at least 6 frames at 240 TPS, 25 ms.
+// With less than that the search, not the level, sets most of those windows.
+int64_t FrameWindowAnalyzer::suggestOwnReach() const {
+    return std::clamp<int64_t>(std::max<int64_t>(suggestZ(), std::llround(6.0 * m_baseTps / 240.0)), 1, 24);
+}
+
+int64_t FrameWindowAnalyzer::suggestReach() const {
+    return m_sugAlign == m_sugClicks[m_sugCursor].own ? this->suggestOwnReach() : suggestZ();
+}
+
+// Whether the count played sample's tests past the input after it, so that
+// input's timing can be what pins it: a press's own release (legReach passes
+// over it), or any with Check Past Next Input.
+bool FrameWindowAnalyzer::pinnedFromBehind(size_t sample) const {
+    size_t const ai = m_samples[sample].actionIndex;
+    size_t const next = this->nextActionFor(ai, m_samples[sample].player2);
+    if (next == NO_INDEX) return false;
+    if (m_originalFrames[next] - m_originalFrames[ai] > static_cast<uint32_t>(m_horizon))
+        return false;
+    return m_checkPastNext->inner() || this->pairedReleaseFor(ai) == next;
 }
 
 bool FrameWindowAnalyzer::beginSuggestPass(std::string message) {
@@ -7356,6 +7393,7 @@ bool FrameWindowAnalyzer::beginSuggestPass(std::string message) {
         mk.suggestion = 0.f;
         mk.suggestAlignments = 0;
         mk.suggestCoverage = 0.f;
+        mk.suggestAtLeast = false;
     }
     if (!fw.suggestEnabled) return false;
 
@@ -7371,26 +7409,29 @@ bool FrameWindowAnalyzer::beginSuggestPass(std::string message) {
                                      MAX_RESOLVABLE_SLOTS);
     }
 
+    // GucciBot (2026-12-29): the clicks only the input after them goes along
+    // for.
+    auto const addAlone = [&](SuggestClick click) {
+        if (!this->pinnedFromBehind(click.b)) return;
+        size_t const aiB = m_samples[click.b].actionIndex;
+        double const at = static_cast<double>(m_originalFrames[aiB]) + m_originalOffsets[aiB];
+        click.alignments.assign(1, 0.0);
+        click.own = 0;
+        click.base = static_cast<uint32_t>(
+            std::max(0.0, std::floor(at) - static_cast<double>(this->suggestOwnReach()) - 1.0));
+        m_sugClicks.push_back(std::move(click));
+    };
+
     m_sugClicks.clear();
-    for (size_t a = 0; a < m_samples.size(); a++) {
-        size_t const b = this->nextSampleFor(a);
-        if (b == NO_INDEX) continue;
+    for (size_t b = 0; b < m_samples.size(); b++) {
         if (!this->inProbeRange(b)) continue;
-        if (m_samples[b].frame - m_samples[a].frame >
-            static_cast<uint32_t>(m_horizon))
-            continue;
-
-        size_t const ra = this->resultFor(a);
         size_t const rb = this->resultFor(b);
-        if (ra == NO_INDEX || rb == NO_INDEX) continue;
-
-        auto const& ma = m_results[ra];
+        if (rb == NO_INDEX) continue;
         auto const& mb = m_results[rb];
-        if (ma.desynced || mb.desynced || mb.hidden || mb.unbounded) continue;
-        if (ma.window <= 0 || mb.window <= 0) continue;
+        if (mb.desynced || mb.hidden || mb.unbounded || mb.window <= 0) continue;
         // GucciBot (2026-10-23): nor with a wide mark (Max Window): see
         // beginDependentPass.
-        if (ma.wide || mb.wide) continue;
+        if (mb.wide) continue;
 
         double const strict = mb.cbf && mb.subframe > 0.f
                                   ? static_cast<double>(mb.subframe)
@@ -7398,11 +7439,24 @@ bool FrameWindowAnalyzer::beginSuggestPass(std::string message) {
         if (strict > static_cast<double>(below)) continue;
 
         SuggestClick click;
+        size_t const a = this->prevSampleFor(b);
         click.a = a;
         click.b = b;
         click.markB = rb;
         click.res = mb.cbf ? cbfRes : 1;
         click.strict = strict;
+
+        size_t const ra = a == NO_INDEX ? NO_INDEX : this->resultFor(a);
+        if (ra == NO_INDEX || m_samples[b].frame - m_samples[a].frame >
+                                  static_cast<uint32_t>(m_horizon)) {
+            addAlone(std::move(click));
+            continue;
+        }
+        auto const& ma = m_results[ra];
+        if (ma.desynced || ma.window <= 0 || ma.wide) {
+            addAlone(std::move(click));
+            continue;
+        }
         // Where the input before it goes: every whole frame its own window
         // allows, or for one Calculate measured sub-tick, DEP_POINTS spread
         // across its window as the dependent pass places it (a tight input
@@ -7427,12 +7481,24 @@ bool FrameWindowAnalyzer::beginSuggestPass(std::string message) {
         // An input before it that can't move gives nothing to compare.
         if (click.alignments.size() < 2) {
             FWLOG("[fw][suggest] click {} ({:.2f} frames): the input before it "
-                  "can't move, nothing to compare",
+                  "can't move",
                   b + 1, strict);
+            addAlone(std::move(click));
             continue;
         }
+        // The dependent pass's checkpoint: a frame before the earliest the
+        // input before the click can go.
+        size_t const aiA = m_samples[a].actionIndex;
+        click.base = static_cast<uint32_t>(
+            std::max(0.0, std::floor(static_cast<double>(m_originalFrames[aiA]) +
+                                     m_originalOffsets[aiA] + click.alignments.front()) -
+                              1.0));
         m_sugClicks.push_back(std::move(click));
     }
+    // GucciBot (2026-12-29): in the order their tests start. One that starts
+    // before the last checkpoint costs a trip from the start of the level.
+    std::stable_sort(m_sugClicks.begin(), m_sugClicks.end(),
+                     [](SuggestClick const& x, SuggestClick const& y) { return x.base < y.base; });
 
     if (m_sugClicks.empty()) {
         FWLOG("[fw][suggest] no suspicious clicks to count Juice's way");
@@ -7473,21 +7539,15 @@ bool FrameWindowAnalyzer::stepSuggest(PlayLayer* pl) {
                                                 "(Frame Editor).",
                                                 flagged, flagged == 1 ? "" : "s")
                                   : std::string(" No suspicious click came out wider "
-                                                "counted Juice's way.");
+                                                "with the inputs around it moved.");
         this->finish(std::move(m_sugFinishMessage), true);
         return true;
     }
 
     auto const& click = m_sugClicks[m_sugCursor];
-    size_t const aiA = m_samples[click.a].actionIndex;
 
     if (!m_sugBaseReady) {
-        // The dependent pass's checkpoint: a frame before the earliest the
-        // input before the click can go.
-        double const earliest = static_cast<double>(m_originalFrames[aiA]) +
-                                m_originalOffsets[aiA] + click.alignments.front();
-        uint32_t const base = static_cast<uint32_t>(
-            std::max(0.0, std::floor(earliest) - 1.0));
+        uint32_t const base = click.base;
 
         if (!m_sugAdvancing) {
             cbf::Engine::get()->reset();
@@ -7563,7 +7623,7 @@ bool FrameWindowAnalyzer::stepSuggest(PlayLayer* pl) {
         m_sugWidths.push_back(width);
         FWLOG("[fw][suggest] click {} with click {} at {:+.2f}: window {:.2f} "
               "({} of {} scan shifts tried)",
-              click.b + 1, click.a + 1, click.alignments[m_sugAlign], width,
+              click.b + 1, click.a == NO_INDEX ? 0 : click.a + 1, click.alignments[m_sugAlign], width,
               std::count_if(m_sugViable.begin(), m_sugViable.end(),
                             [](signed char v) { return v >= 0; }),
               m_sugScan.size());
@@ -7587,20 +7647,21 @@ bool FrameWindowAnalyzer::stepSuggest(PlayLayer* pl) {
 
 void FrameWindowAnalyzer::startSuggestAlignment() {
     auto const& click = m_sugClicks[m_sugCursor];
-    size_t const aiA = m_samples[click.a].actionIndex;
     size_t const aiB = m_samples[click.b].actionIndex;
     auto const origin = [this](size_t k) {
         return static_cast<double>(m_originalFrames[k]) + m_originalOffsets[k];
     };
 
     double const res = static_cast<double>(click.res);
-    double const aPos = origin(aiA) + click.alignments[m_sugAlign];
+    double const aPos = click.a == NO_INDEX ? -1.0
+                                            : origin(m_samples[click.a].actionIndex) +
+                                                  click.alignments[m_sugAlign];
     double const bPos = origin(aiB);
 
     // The click's own shifts, in res units: within Z frames, after the input
     // before it (where it now is), not before the level, and before the input
     // after it -- startDependentPoint's bounds.
-    int64_t const reach = suggestZ() * click.res;
+    int64_t const reach = this->suggestReach() * click.res;
     int64_t lo = -reach, hi = reach;
     lo = std::max<int64_t>(lo, static_cast<int64_t>(std::floor((aPos - bPos) * res)) + 1);
     lo = std::max<int64_t>(lo, static_cast<int64_t>(std::ceil(-bPos * res)));
@@ -7734,7 +7795,7 @@ void FrameWindowAnalyzer::buildSuggestContinuation(int64_t clickShift) {
         return static_cast<double>(m_originalFrames[k]) + m_originalOffsets[k];
     };
 
-    int64_t const z = suggestZ();
+    int64_t const z = this->suggestReach();
     double const bPos = origin(aiB) + static_cast<double>(clickShift) /
                                           static_cast<double>(click.res);
     double const cPos = origin(aiC);
@@ -7757,7 +7818,6 @@ void FrameWindowAnalyzer::buildSuggestContinuation(int64_t clickShift) {
 
 void FrameWindowAnalyzer::launchSuggestLeg() {
     auto const& click = m_sugClicks[m_sugCursor];
-    size_t const aiA = m_samples[click.a].actionIndex;
     size_t const aiB = m_samples[click.b].actionIndex;
 
     cbf::Engine::get()->reset();
@@ -7769,11 +7829,14 @@ void FrameWindowAnalyzer::launchSuggestLeg() {
         return static_cast<double>(m_originalFrames[k]) + m_originalOffsets[k];
     };
 
-    double const aShift = click.alignments[m_sugAlign];
-    this->placeAt(aiA, origin(aiA) + aShift);
-    if (size_t const rel = this->pairedReleaseFor(aiA);
-        rel != NO_INDEX && rel != aiB)
-        this->placeAt(rel, origin(rel) + aShift);
+    if (m_sugAlign != click.own) {
+        size_t const aiA = m_samples[click.a].actionIndex;
+        double const aShift = click.alignments[m_sugAlign];
+        this->placeAt(aiA, origin(aiA) + aShift);
+        if (size_t const rel = this->pairedReleaseFor(aiA);
+            rel != NO_INDEX && rel != aiB)
+            this->placeAt(rel, origin(rel) + aShift);
+    }
 
     this->placeAt(aiB, origin(aiB) + static_cast<double>(m_sugShift) /
                                          static_cast<double>(click.res));
@@ -7826,12 +7889,13 @@ void FrameWindowAnalyzer::recordSuggestLeg(bool survived) {
 }
 
 void FrameWindowAnalyzer::finishSuggestClick() {
-    auto const& click = m_sugClicks[m_sugCursor];
+    auto& click = m_sugClicks[m_sugCursor];
     auto& mk = m_results[click.markB];
 
     // Juice's grouping: windows within half again of the group's smallest
     // count as one size; a window of 0 only groups with 0.
     std::vector<double> w = m_sugWidths;
+    if (click.own != NO_INDEX) w.resize(click.own);
     std::sort(w.begin(), w.end());
     size_t bestStart = 0, bestLen = 0;
     bool tie = false;
@@ -7865,16 +7929,35 @@ void FrameWindowAnalyzer::finishSuggestClick() {
     // alignments isn't dominant. A suggestion under half a frame wider than
     // Calculate's own count says nothing new.
     bool const dominant = !tie && bestLen * 2 >= w.size() && w.size() >= 2;
-    if (dominant && median >= click.strict + 0.5)
+    double own = 0.0;
+    if (dominant && median >= click.strict + 0.5) {
         mk.suggestion = static_cast<float>(std::round(median * 100.0) / 100.0);
+    } else if (this->pinnedFromBehind(click.b)) {
+        if (click.own == NO_INDEX) {
+            // No answer that way: once more, with only the input after it free.
+            click.own = click.alignments.size();
+            click.alignments.push_back(0.0);
+            m_sugAlign = click.own;
+            this->startSuggestAlignment();
+            return;
+        }
+        own = m_sugWidths[click.own];
+        if (own >= click.strict + 0.5) {
+            mk.suggestion = static_cast<float>(std::round(own * 100.0) / 100.0);
+            mk.suggestAlignments = 1;
+            mk.suggestCoverage = 1.f;
+            int64_t const reach = this->suggestOwnReach() * click.res;
+            mk.suggestAtLeast = m_sugScan[m_sugLeft] <= -reach || m_sugScan[m_sugRight] >= reach;
+        }
+    }
 
     std::string all;
     for (double x : m_sugWidths)
         all += fmt::format("{}{:.2f}", all.empty() ? "" : " ", x);
     log::info("[fw][suggest] click {} (frame {}): strict {:.2f}, Juice's way {:.2f} "
-              "over {} alignment(s) [{}], group {}/{}{}",
+              "over {} alignment(s) [{}], group {}/{}, the one after it free {}{}",
               click.b + 1, mk.frame, click.strict, median, w.size(), all, bestLen,
-              w.size(),
+              w.size(), click.own == NO_INDEX ? "-" : fmt::format("{:.2f}", own),
               mk.suggestion > 0.f ? " -> suggested" : tie ? " (tie)" : "");
 
     m_sugCursor++;
@@ -8605,6 +8688,7 @@ struct StoredMark {
     float suggestion = 0.f;
     int suggestAlignments = 0;
     float suggestCoverage = 0.f;
+    bool suggestAtLeast = false;
     bool manual = false;
     bool hadAuto = false;
     int autoWindow = 0;
@@ -8703,6 +8787,7 @@ static matjson::Value markToJson(StoredMark const& m) {
         {"suggestion", (double)m.suggestion},
         {"suggestAlignments", (int64_t)m.suggestAlignments},
         {"suggestCoverage", (double)m.suggestCoverage},
+        {"suggestAtLeast", m.suggestAtLeast},
         // GucciBot: a window typed by hand, and Calculate's count under it.
         {"manual", m.manual},
         {"hadAuto", m.hadAuto},
@@ -8907,6 +8992,7 @@ static bool fromJson(std::string const& text, StoredResults& out) {
             m.suggestion = (float)jreal(j, "suggestion", m.suggestion);
             m.suggestAlignments = (int)jnum(j, "suggestAlignments", m.suggestAlignments);
             m.suggestCoverage = (float)jreal(j, "suggestCoverage", m.suggestCoverage);
+            m.suggestAtLeast = jbool(j, "suggestAtLeast", m.suggestAtLeast);
             m.manual = jbool(j, "manual", m.manual);
             m.hadAuto = jbool(j, "hadAuto", m.hadAuto);
             m.steered = jbool(j, "steered", m.steered);
@@ -9007,7 +9093,8 @@ bool FrameWindowAnalyzer::writeResults(std::filesystem::path const& path,
                              mk.position.x, mk.position.y, mk.dependent,
                              mk.dependentMin, mk.dependentMax,
                              mk.dependentCoverage, mk.suggestion,
-                             mk.suggestAlignments, mk.suggestCoverage, mk.manual,
+                             mk.suggestAlignments, mk.suggestCoverage,
+                             mk.suggestAtLeast, mk.manual,
                              mk.hadAuto, mk.autoWindow, mk.autoSubframe,
                              mk.autoCbf});
         out.marks.back().steered = mk.steered;
@@ -9119,6 +9206,7 @@ bool FrameWindowAnalyzer::loadResults(std::filesystem::path const& path) {
         mk.suggestion = sm.suggestion;
         mk.suggestAlignments = sm.suggestAlignments;
         mk.suggestCoverage = sm.suggestCoverage;
+        mk.suggestAtLeast = sm.suggestAtLeast;
         mk.manual = sm.manual;
         mk.hadAuto = sm.hadAuto;
         mk.autoWindow = sm.autoWindow;
