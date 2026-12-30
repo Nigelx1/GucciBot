@@ -3064,7 +3064,7 @@ namespace gucci::ui {
             auto const s = absense::status();
             if (!s.running && !absense::startPending()) {
                 ImGui::BeginDisabled(!PlayLayer::get() || legit::on());  // a pathfinder run is a cheat
-                if (kit::Button("Start", Tone::Accent, -1.f))
+                if (kit::Button(fromStart ? "Start" : "Take over from here", Tone::Accent, -1.f))
                     absense::requestStart(fromStart);
                 ImGui::EndDisabled();
             } else if (kit::Button("Stop", Tone::Bad, -1.f)) {
@@ -3078,7 +3078,10 @@ namespace gucci::ui {
                 kit::Note(s.message.c_str(), Tone::Muted);
 
             kit::Section("Settings");
-            if (kit::SwitchRow("Start from the beginning", nullptr, &fromStart))
+            if (kit::SwitchRow("Start from the beginning",
+                               "Off, it takes over where you are. In a recording its clicks go after yours, and Stop "
+                               "gives the level back to you",
+                               &fromStart))
                 absense::setStartFromBeginning(fromStart);
             // Off / Route ideas (step R4) / Route drives (docs/ROUTE_ENGINE_PLAN.md
             // step 5), saved with the mod.
