@@ -1,7 +1,7 @@
 #pragma once
 
 #define GB_BUILD_LABEL                                                                    \
-    "2026-12-29-e: Calculate, one more case for suspicious clicks"
+    "2026-12-29-f: one more number while Calculate runs, a clearer Start button"
 
 #include <Geode/Geode.hpp>
 #include "core/geode_compat.hpp" // gucci::stdPath
